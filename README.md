@@ -1,0 +1,178 @@
+# wLauncher
+
+A small keyboard launcher for Windows that does three things: open apps, find
+files and folders in the folders you choose, and browse what you copied. There
+is no settings window; everything is one commented config file.
+
+## Install
+
+wLauncher is a Rust program, so it needs [Rust](https://rustup.rs). From this
+folder:
+
+```powershell
+.\install.ps1
+```
+
+The script builds the optimised program, copies it to
+`%LOCALAPPDATA%\Programs\wLauncher`, adds a Start Menu shortcut and starts it in
+the background, so the hotkeys work straight away. Run it again after a change
+to update the installed copy. It is a PowerShell script, so from another shell
+such as Git Bash run `pwsh -File install.ps1`.
+
+- To start wLauncher when you sign in, set `start_at_login = true` in the
+  config.
+- `.\install.ps1 -Uninstall` removes the program, the shortcut and the sign-in
+  entry. It keeps the config and the clipboard history.
+
+To try a build without installing it:
+
+```powershell
+cargo build --release
+.\target\release\wLauncher.exe
+```
+
+## Command line
+
+Starting wLauncher by hand opens the launcher. From then on it stays in the
+background and the hotkeys bring it up. Starting it again, or with a flag, talks
+to the copy that is already running:
+
+| Command                  | What it does                                    |
+| ------------------------ | ----------------------------------------------- |
+| `wLauncher`              | Open the launcher, starting wLauncher if needed |
+| `wLauncher --clipboard`  | Open the clipboard history                      |
+| `wLauncher --background` | Start without opening the window, as at sign-in |
+| `wLauncher --quit`       | Stop the running copy                           |
+
+The flags let another tool own the keys: bind a key in AutoHotkey or a window
+manager to `wLauncher --clipboard` and set that hotkey to `""` in the config.
+The install does not put wLauncher on `PATH`, so another tool calls it by its
+full path.
+
+This PC builds with the GNU toolchain
+(`rustup default stable-x86_64-pc-windows-gnu`), which needs no Visual Studio
+Build Tools. The MSVC toolchain works too.
+
+## Keys
+
+| Keys                           | Action                                      |
+| ------------------------------ | ------------------------------------------- |
+| `Alt + Space`                  | Open or close the launcher                  |
+| `Alt + Shift + V`              | Open or close the clipboard history         |
+| `Up`, `Down`, `Ctrl + J/K/N/P` | Move the selection                          |
+| `Page Up`, `Page Down`         | Move the selection by six rows              |
+| `Tab`                          | Switch between apps and clipboard           |
+| `Enter`                        | Open the item, or paste the clipboard entry |
+| `Ctrl + Enter`                 | Show a file in its folder, or copy an entry |
+| `Ctrl + D` or `Ctrl + Delete`  | Delete the selected clipboard entry         |
+| `Esc`                          | Clear the query, then close                 |
+
+Both hotkeys are set in the config. Typing a `\` or `/` searches whole paths, so
+`docs\rep` finds `D:\Docs\Report.pdf`. The launcher also lists its own commands:
+Clipboard History, Clear Clipboard History, Open wLauncher Config, Reindex Apps
+and Files, and Quit wLauncher.
+
+## Config
+
+The config lives at `%APPDATA%\wLauncher\config.toml`. wLauncher writes it on
+first run with every option explained;
+[config.default.toml](config.default.toml) is that file. Run **Open wLauncher
+Config** from the launcher to edit it.
+
+An edit takes effect the next time the window opens, hotkeys included. A mistake
+never stops wLauncher: it falls back to the defaults and names the problem and
+its line in a banner at the top of the window.
+
+The option that matters most is the list of search folders:
+
+```toml
+[files]
+folders = ['D:\Projects', '~\Documents', '~\Downloads']
+max_depth = 5
+exclude = [".git", "node_modules", "target", "*.tmp"]
+```
+
+Only these folders are ever read. They are scanned at start, every
+`refresh_minutes`, and each time the window opens, so a file saved a moment ago
+is found.
+
+## Clipboard history
+
+wLauncher records text, pictures, and files copied in Explorer, which covers
+PDFs, documents and anything else: for files it keeps the paths, not copies.
+`Enter` puts the entry back on the clipboard and pastes it into the window you
+came from.
+
+- History is stored unencrypted in `%LOCALAPPDATA%\wLauncher\clipboard`. Set
+  `enabled = false` under `[clipboard]` to record nothing.
+- Copies that a password manager marks as private are skipped.
+- Copying the same thing again moves it to the top instead of repeating it.
+
+## Where things are kept
+
+| What                    | Where                                    |
+| ----------------------- | ---------------------------------------- |
+| Config                  | `%APPDATA%\wLauncher\config.toml`        |
+| Clipboard history       | `%LOCALAPPDATA%\wLauncher\clipboard`     |
+| How often you open what | `%LOCALAPPDATA%\wLauncher\usage.json`    |
+| Problems, if any        | `%LOCALAPPDATA%\wLauncher\wLauncher.log` |
+
+Setting the `WLAUNCHER_HOME` environment variable moves all of it into that one
+folder and makes the copy independent of the real one. Use it to try a change
+without touching your config, history or running instance.
+
+## Tests
+
+```powershell
+cargo test                                   # unit tests
+cargo test -- --ignored --test-threads=1     # round trips through the real clipboard
+cargo clippy --all-targets -- -D warnings
+```
+
+The second command replaces whatever is on the clipboard. The first also reads
+this PC's app list and a few system icons.
+
+[tests/manual/clipboard-stress.ps1](tests/manual/clipboard-stress.ps1) guards
+against one bug that only shows with wLauncher running: reading the clipboard
+too eagerly makes other programs' copies fail. Start wLauncher, run the script,
+and expect no failures.
+
+## How it is put together
+
+| File or folder       | Job                                                  |
+| -------------------- | ---------------------------------------------------- |
+| `src/main.rs`        | Command line, and handing over to a running copy     |
+| `src/config.rs`      | The config file, its defaults and its error messages |
+| `src/environment.rs` | Starting from a clean environment                    |
+| `src/apps.rs`        | Installed apps, from the shell's Applications list   |
+| `src/files.rs`       | Walking the search folders                           |
+| `src/indexer.rs`     | Background thread that keeps apps and files fresh    |
+| `src/search.rs`      | Fuzzy ranking of apps, files and commands            |
+| `src/clipboard/`     | Reading, storing and writing clipboard entries       |
+| `src/hotkey.rs`      | Global hotkeys and messages from a second process    |
+| `src/icons.rs`       | Fetching Explorer's icons on a background thread     |
+| `src/ui/`            | The window: the two views, drawing, keys             |
+| `src/win.rs`         | The Win32 calls the rest shares                      |
+| `install.ps1`        | Building, installing, updating and uninstalling      |
+
+Three choices are worth knowing before changing the window code:
+
+- **The window is a tool window.** That keeps it off the taskbar and out of
+  Alt+Tab, and makes tiling window managers such as GlazeWM leave it alone. The
+  windowing library rewrites window styles when it shows or hides the window, so
+  `win::keep_as_tool_window` puts the style back each time.
+- **The window starts off screen.** The library shows a new window once after
+  its first frame. wLauncher lets that happen where nobody sees it, hides the
+  window, and moves it under the mouse each time it is asked for.
+- **The clipboard is read 150 ms after it changes**, not at once. Many programs
+  copy in two steps, and a read in between makes the second step fail.
+
+While hidden and idle wLauncher hands its memory back to Windows, so it holds a
+few megabytes of RAM until the next hotkey press. Most of what it commits is the
+graphics driver.
+
+A launcher passes its environment to everything it opens. So at start wLauncher
+drops what it inherited and takes the environment a new sign-in gets, as
+Explorer's programs do. That makes it safe to start from any terminal or script:
+the shell's private variables and an out-of-date `PATH` do not reach the
+programs you open. Only `WLAUNCHER_HOME` is carried over.

@@ -1,0 +1,83 @@
+//! Hands things to Windows to open.
+
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{Result, ensure};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, PCWSTR};
+
+use crate::item::{Item, ItemKind};
+
+/// `ShellExecuteW` reports success with any value above this.
+const SHELL_EXECUTE_FAILURE_MAX: usize = 32;
+
+/// Opens an app, file or folder the way a double-click in Explorer would.
+pub fn open(item: &Item) -> Result<()> {
+    match item.kind {
+        ItemKind::App => execute(&apps_folder_name(&item.target), ""),
+        ItemKind::File | ItemKind::Folder => execute(&item.target, &item.subtitle),
+        ItemKind::Command(_) => Ok(()),
+    }
+}
+
+/// How the shell addresses an app by its AppsFolder id.
+pub fn apps_folder_name(id: &str) -> String {
+    format!(r"shell:AppsFolder\{id}")
+}
+
+pub fn open_path(path: &Path) -> Result<()> {
+    execute(&path.to_string_lossy(), "")
+}
+
+/// A null verb means the default action, which also works for file types
+/// that have no "open" verb of their own.
+fn execute(target: &str, working_folder: &str) -> Result<()> {
+    let (target_wide, folder_wide) = (HSTRING::from(target), HSTRING::from(working_folder));
+    let folder = if working_folder.is_empty() { PCWSTR::null() } else { PCWSTR(folder_wide.as_ptr()) };
+    let outcome = unsafe { ShellExecuteW(None, PCWSTR::null(), &target_wide, PCWSTR::null(), folder, SW_SHOWNORMAL) };
+    ensure!(outcome.0 as usize > SHELL_EXECUTE_FAILURE_MAX, "Windows could not open {target}");
+    Ok(())
+}
+
+/// Opens the containing folder with the file or folder selected.
+pub fn reveal(path: &str) -> Result<()> {
+    Command::new("explorer.exe").raw_arg(select_argument(path)).spawn()?;
+    Ok(())
+}
+
+/// Explorer wants the path quoted inside the switch, not the whole argument.
+fn select_argument(path: &str) -> String {
+    format!("/select,\"{path}\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_ids_become_shell_names() {
+        assert_eq!(
+            apps_folder_name("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        );
+    }
+
+    #[test]
+    fn reveal_quotes_only_the_path() {
+        assert_eq!(select_argument(r"D:\My Docs\a b.pdf"), r#"/select,"D:\My Docs\a b.pdf""#);
+    }
+
+    #[test]
+    fn opening_something_that_does_not_exist_is_an_error() {
+        let missing = Item::path(Path::new(r"C:\no\such\wlauncher-file.xyz"), false);
+        assert!(open(&missing).is_err());
+    }
+
+    #[test]
+    fn commands_are_not_handed_to_the_shell() {
+        assert!(open(&Item::command(crate::item::Command::Quit)).is_ok());
+    }
+}

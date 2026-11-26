@@ -1,0 +1,281 @@
+//! Ranks everything the launcher knows against what was typed.
+
+use std::cmp::Ordering;
+
+use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
+use nucleo_matcher::{Config as MatcherConfig, Matcher, Utf32Str};
+
+use crate::item::{Command, Item, ItemKind};
+use crate::usage::Usage;
+
+/// Apps beat files on an equal match, since launching is the common case.
+const APP_BONUS: u32 = 40;
+const COMMAND_BONUS: u32 = 20;
+const FOLDER_BONUS: u32 = 8;
+/// Each past open is worth this much, up to `MAX_COUNTED_OPENS`.
+const BONUS_PER_OPEN: u32 = 4;
+const MAX_COUNTED_OPENS: u32 = 20;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catalog {
+    pub apps: Vec<Item>,
+    pub files: Vec<Item>,
+    pub commands: Vec<Item>,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self { apps: Vec::new(), files: Vec::new(), commands: Command::ALL.into_iter().map(Item::command).collect() }
+    }
+}
+
+struct Ranked<'a> {
+    score: u32,
+    item: &'a Item,
+}
+
+/// Keeps the matchers' scratch memory between searches.
+pub struct Searcher {
+    names: Matcher,
+    paths: Matcher,
+    buffer: Vec<char>,
+}
+
+impl Default for Searcher {
+    fn default() -> Self {
+        Self {
+            names: Matcher::new(MatcherConfig::DEFAULT),
+            paths: Matcher::new(MatcherConfig::DEFAULT.match_paths()),
+            buffer: Vec::new(),
+        }
+    }
+}
+
+impl Searcher {
+    /// The best `limit` items for `query`, best first.
+    pub fn search(&mut self, catalog: &Catalog, usage: &Usage, query: &str, limit: usize) -> Vec<Item> {
+        let query = query.trim();
+        if query.is_empty() {
+            return suggestions(catalog, usage, limit);
+        }
+        let mut ranked = if is_path_query(query) {
+            self.rank_paths(catalog, usage, query)
+        } else {
+            self.rank_names(catalog, usage, query)
+        };
+        ranked.sort_by(best_first);
+        ranked.into_iter().take(limit).map(|ranked| ranked.item.clone()).collect()
+    }
+
+    fn rank_names<'a>(&mut self, catalog: &'a Catalog, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
+        let pattern = fuzzy_pattern(query);
+        let everything = catalog.apps.iter().chain(&catalog.commands).chain(&catalog.files);
+        everything
+            .filter_map(|item| {
+                let matched = pattern.score(Utf32Str::new(&item.title, &mut self.buffer), &mut self.names)?;
+                Some(Ranked { score: matched + bonus(item, usage), item })
+            })
+            .collect()
+    }
+
+    /// A query with a slash is matched against whole paths, so `docs\rep`
+    /// finds `D:\Docs\Report.pdf`.
+    fn rank_paths<'a>(&mut self, catalog: &'a Catalog, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
+        let pattern = fuzzy_pattern(&query.replace('/', "\\"));
+        catalog
+            .files
+            .iter()
+            .filter_map(|item| {
+                let matched = pattern.score(Utf32Str::new(&item.target, &mut self.buffer), &mut self.paths)?;
+                Some(Ranked { score: matched + bonus(item, usage), item })
+            })
+            .collect()
+    }
+}
+
+fn is_path_query(query: &str) -> bool {
+    query.contains(['\\', '/'])
+}
+
+/// Words are matched separately and all must appear; case never matters.
+fn fuzzy_pattern(query: &str) -> Pattern {
+    Pattern::new(query, CaseMatching::Ignore, Normalization::Smart, AtomKind::Fuzzy)
+}
+
+fn bonus(item: &Item, usage: &Usage) -> u32 {
+    let kind_bonus = match item.kind {
+        ItemKind::App => APP_BONUS,
+        ItemKind::Command(_) => COMMAND_BONUS,
+        ItemKind::Folder => FOLDER_BONUS,
+        ItemKind::File => 0,
+    };
+    kind_bonus + usage_bonus(item, usage)
+}
+
+fn usage_bonus(item: &Item, usage: &Usage) -> u32 {
+    usage.count(&item.usage_key()).min(MAX_COUNTED_OPENS) * BONUS_PER_OPEN
+}
+
+/// Higher score first; a shorter title is the closer match on a tie.
+fn best_first(left: &Ranked, right: &Ranked) -> Ordering {
+    right
+        .score
+        .cmp(&left.score)
+        .then_with(|| left.item.title.len().cmp(&right.item.title.len()))
+        .then_with(|| left.item.title.cmp(&right.item.title))
+}
+
+/// With nothing typed: apps, most opened first, then wLauncher's own commands.
+fn suggestions(catalog: &Catalog, usage: &Usage, limit: usize) -> Vec<Item> {
+    let mut apps: Vec<&Item> = catalog.apps.iter().collect();
+    apps.sort_by(|left, right| {
+        let opens = |item: &Item| usage.count(&item.usage_key());
+        opens(right).cmp(&opens(left)).then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+    });
+    let commands = catalog.commands.iter();
+    apps.into_iter().chain(commands).take(limit).cloned().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn catalog() -> Catalog {
+        Catalog {
+            apps: vec![
+                Item::app("Visual Studio Code", "code"),
+                Item::app("Calculator", "calc"),
+                Item::app("Google Chrome", "chrome"),
+                Item::app("Notepad", "notepad"),
+            ],
+            files: vec![
+                Item::path(Path::new(r"D:\Docs\Calculus notes.pdf"), false),
+                Item::path(Path::new(r"D:\Docs\Report.pdf"), false),
+                Item::path(Path::new(r"D:\Projects\chrome-extension"), true),
+                Item::path(Path::new(r"D:\Projects\chrome-extension\notes.txt"), false),
+                Item::path(Path::new(r"D:\Docs\Résumé.docx"), false),
+            ],
+            ..Catalog::default()
+        }
+    }
+
+    fn titles(items: &[Item]) -> Vec<&str> {
+        items.iter().map(|item| item.title.as_str()).collect()
+    }
+
+    fn search(query: &str) -> Vec<Item> {
+        Searcher::default().search(&catalog(), &Usage::default(), query, 10)
+    }
+
+    #[test]
+    fn empty_query_lists_apps_by_name_then_commands() {
+        let results = search("  ");
+        assert_eq!(
+            titles(&results)[..5],
+            ["Calculator", "Google Chrome", "Notepad", "Visual Studio Code", "Clipboard History"]
+        );
+        assert!(results.iter().all(|item| !matches!(item.kind, ItemKind::File | ItemKind::Folder)));
+    }
+
+    #[test]
+    fn empty_query_puts_most_opened_apps_first() {
+        let mut usage = Usage::default();
+        usage.record(&Item::app("Notepad", "notepad").usage_key());
+        let results = Searcher::default().search(&catalog(), &usage, "", 10);
+        assert_eq!(results[0].title, "Notepad");
+        assert_eq!(results[1].title, "Calculator");
+    }
+
+    #[test]
+    fn apps_outrank_files_on_a_similar_match() {
+        assert_eq!(titles(&search("calc"))[..2], ["Calculator", "Calculus notes.pdf"]);
+    }
+
+    #[test]
+    fn matching_ignores_case_and_accents_and_allows_gaps() {
+        assert_eq!(search("NOTEPAD")[0].title, "Notepad");
+        assert_eq!(search("vsc")[0].title, "Visual Studio Code");
+        assert_eq!(search("resume")[0].title, "Résumé.docx");
+    }
+
+    #[test]
+    fn every_word_must_match() {
+        assert_eq!(titles(&search("studio code")), ["Visual Studio Code"]);
+        assert!(search("studio zzz").is_empty());
+    }
+
+    #[test]
+    fn folders_and_files_are_both_found() {
+        let results = search("chrome");
+        assert_eq!(results[0].title, "Google Chrome");
+        assert!(results.iter().any(|item| item.kind == ItemKind::Folder));
+    }
+
+    #[test]
+    fn nothing_matches_nonsense() {
+        assert!(search("qqqqzzzz").is_empty());
+    }
+
+    #[test]
+    fn commands_are_searchable() {
+        assert_eq!(search("quit")[0].kind, ItemKind::Command(Command::Quit));
+        assert_eq!(search("clipboard")[0].kind, ItemKind::Command(Command::ClipboardHistory));
+    }
+
+    #[test]
+    fn slash_searches_whole_paths_with_either_separator() {
+        for query in [r"docs\rep", "docs/rep"] {
+            let results = search(query);
+            assert_eq!(titles(&results), ["Report.pdf"], "{query}");
+        }
+        assert!(search(r"ext\notes")[0].target.ends_with(r"chrome-extension\notes.txt"));
+    }
+
+    #[test]
+    fn opening_an_item_often_lifts_it_above_a_better_kind() {
+        let mut usage = Usage::default();
+        let file = Item::path(Path::new(r"D:\Docs\Calculus notes.pdf"), false);
+        for _ in 0..MAX_COUNTED_OPENS {
+            usage.record(&file.usage_key());
+        }
+        let results = Searcher::default().search(&catalog(), &usage, "calc", 10);
+        assert_eq!(results[0].title, "Calculus notes.pdf");
+    }
+
+    #[test]
+    fn limit_caps_the_results() {
+        assert_eq!(Searcher::default().search(&catalog(), &Usage::default(), "", 2).len(), 2);
+        assert_eq!(Searcher::default().search(&catalog(), &Usage::default(), "o", 3).len(), 3);
+    }
+
+    #[test]
+    fn ties_prefer_the_shorter_title() {
+        let catalog =
+            Catalog { apps: vec![Item::app("Notes Extended", "a"), Item::app("Notes", "b")], ..Catalog::default() };
+        let results = Searcher::default().search(&catalog, &Usage::default(), "notes", 10);
+        assert_eq!(results[0].title, "Notes");
+    }
+
+    /// Times indexing and searching a real folder of yours:
+    /// `$env:WLAUNCHER_BENCH_FOLDER = 'D:\Projects'`
+    /// `cargo test --release -- --ignored --nocapture times_a_real_folder`
+    #[test]
+    #[ignore = "a benchmark, run by hand"]
+    fn times_a_real_folder() {
+        use std::time::Instant;
+
+        let folder = std::env::var("WLAUNCHER_BENCH_FOLDER").expect("set WLAUNCHER_BENCH_FOLDER to a folder");
+        let config = crate::config::FilesConfig { folders: vec![folder], ..Default::default() };
+        let started = Instant::now();
+        let catalog = Catalog { files: crate::files::index(&config), ..Catalog::default() };
+        println!("indexed {} entries in {:?}", catalog.files.len(), started.elapsed());
+        let mut searcher = Searcher::default();
+        for query in ["r", "re", "readme", "main rs", r"src\main", "zzzzqq"] {
+            let started = Instant::now();
+            let found = searcher.search(&catalog, &Usage::default(), query, 60).len();
+            println!("{query:>10}: {found:>2} results in {:?}", started.elapsed());
+        }
+    }
+}

@@ -1,0 +1,64 @@
+# wLauncher configuration.
+#
+# wLauncher reads this file each time its window opens, so an edit takes effect
+# on the next hotkey press; there is no need to restart. A mistake here never
+# stops wLauncher: it falls back to the defaults and names the problem in a
+# banner at the top of its window.
+#
+# Paths may start with ~ for your user folder and may use %VARIABLES%. Use
+# single quotes around Windows paths so backslashes need no escaping.
+
+[hotkeys]
+# Modifiers: Ctrl, Alt, Shift, Win. Keys: a letter, a digit, Space, Enter, Tab,
+# F1 to F24, or one of ; = , - . / ` [ \ ] '
+# Set a hotkey to "" to turn it off, for example when another tool starts
+# wLauncher with `wLauncher --launcher` or `wLauncher --clipboard` instead.
+launcher = "Alt+Space"
+clipboard = "Alt+Shift+V"
+
+[files]
+# Only these folders are searched for files and folders. Add as many as you
+# like; a folder that does not exist is skipped.
+folders = ['~\Desktop', '~\Documents', '~\Downloads']
+# How many levels below each folder to look.
+max_depth = 5
+# Folder and file names skipped wherever they appear.
+exclude = [".git", "node_modules", "target", "__pycache__", ".venv", "dist", "build"]
+# Whether to list hidden files and names starting with a dot.
+include_hidden = false
+# Stop indexing after this many entries, so one huge folder cannot eat memory.
+max_entries = 200000
+# How often the folders are scanned again.
+refresh_minutes = 10
+
+[clipboard]
+# Record what is copied: text, images, and files such as PDFs and documents.
+enabled = true
+# Oldest entries are dropped beyond this count.
+max_entries = 300
+# Larger copies are not recorded. A 4K screenshot is about 8 megapixels.
+max_text_kb = 512
+max_image_megapixels = 40
+# Enter pastes the entry into the window you came from. When false it is only
+# put back on the clipboard.
+paste_on_select = true
+
+[window]
+width = 760
+height = 480
+# Most results listed for one search.
+max_results = 60
+# Close the window when you click or switch away from it.
+close_on_focus_loss = true
+
+[theme]
+background = "#1a1b26"
+surface = "#292e42"
+border = "#3b4261"
+text = "#c0caf5"
+muted = "#737aa2"
+accent = "#7aa2f7"
+
+[general]
+# Start wLauncher when you sign in to Windows.
+start_at_login = false

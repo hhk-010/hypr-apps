@@ -1,0 +1,260 @@
+//! Reads and writes the Windows clipboard.
+
+use std::path::PathBuf;
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use image::RgbaImage;
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
+};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
+use windows::core::HSTRING;
+
+use super::formats;
+use super::store::{Captured, Limits};
+
+/// Another program may hold the clipboard for a moment after changing it.
+const OPEN_ATTEMPTS: u32 = 10;
+const OPEN_RETRY_DELAY: Duration = Duration::from_millis(20);
+
+/// Password managers add one of these to keep a copy out of history tools.
+const EXCLUDE_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
+const INCLUDE_IN_HISTORY_FORMAT: &str = "CanIncludeInClipboardHistory";
+const PNG_FORMAT: &str = "PNG";
+/// Tells Explorer whether pasted files are copied or moved.
+const DROP_EFFECT_FORMAT: &str = "Preferred DropEffect";
+const DROP_EFFECT_COPY: u32 = 1;
+
+const FILE_LIST_MAX_BYTES: usize = 4 * 1024 * 1024;
+const FLAG_MAX_BYTES: usize = 64;
+const LINK_MAX_BYTES: usize = 16 * 1024;
+const BYTES_PER_PIXEL: u64 = 4;
+/// Room for the largest bitmap header and a full palette.
+const BITMAP_HEADER_ALLOWANCE: u64 = 2048;
+
+/// Keeps the clipboard open for this thread until dropped.
+struct OpenClipboardGuard;
+
+impl OpenClipboardGuard {
+    fn open() -> Result<Self> {
+        for _ in 1..OPEN_ATTEMPTS {
+            if unsafe { OpenClipboard(None) }.is_ok() {
+                return Ok(Self);
+            }
+            thread::sleep(OPEN_RETRY_DELAY);
+        }
+        unsafe { OpenClipboard(None) }.context("another program is holding the clipboard")?;
+        Ok(Self)
+    }
+}
+
+impl Drop for OpenClipboardGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseClipboard();
+        }
+    }
+}
+
+/// What is on the clipboard now, if it is something the history keeps:
+/// copied files first, then text, then a picture. `None` covers an empty
+/// clipboard, a copy marked private, and anything over the limits.
+pub fn read(limits: &Limits) -> Result<Option<Captured>> {
+    let _clipboard = OpenClipboardGuard::open()?;
+    if is_marked_private() {
+        return Ok(None);
+    }
+    if let Some(block) = format_bytes(u32::from(CF_HDROP.0), FILE_LIST_MAX_BYTES) {
+        return Ok(Some(Captured::Files(formats::decode_file_list(&block)?)));
+    }
+    if has_format(u32::from(CF_UNICODETEXT.0)) && !is_picture_with_its_link() {
+        return Ok(read_text(limits));
+    }
+    read_image(limits)
+}
+
+/// A browser's "Copy image" offers the picture and its address as text; the
+/// picture is what was copied. Office does the reverse, offering copied text
+/// with a rendering of it, and there the text is kept.
+fn is_picture_with_its_link() -> bool {
+    let has_picture = has_format(registered(PNG_FORMAT)) || has_format(u32::from(CF_DIB.0));
+    let link = format_bytes(u32::from(CF_UNICODETEXT.0), LINK_MAX_BYTES);
+    has_picture && link.is_some_and(|link| formats::is_link(&formats::decode_text(&link)))
+}
+
+fn is_marked_private() -> bool {
+    let history_flag = format_bytes(registered(INCLUDE_IN_HISTORY_FORMAT), FLAG_MAX_BYTES);
+    let history_refused = history_flag.is_some_and(|flag| flag.starts_with(&[0, 0, 0, 0]));
+    history_refused || has_format(registered(EXCLUDE_FORMAT))
+}
+
+/// UTF-16 takes at most two bytes for each byte of the text we would keep.
+fn read_text(limits: &Limits) -> Option<Captured> {
+    let max_bytes = limits.max_text_bytes.saturating_mul(2).saturating_add(2);
+    let text = formats::decode_text(&format_bytes(u32::from(CF_UNICODETEXT.0), max_bytes)?);
+    Some(Captured::Text(text))
+}
+
+/// Prefers PNG, which keeps transparency, over the plain bitmap.
+fn read_image(limits: &Limits) -> Result<Option<Captured>> {
+    let max_bytes = limits
+        .max_image_pixels
+        .saturating_mul(BYTES_PER_PIXEL)
+        .saturating_add(BITMAP_HEADER_ALLOWANCE)
+        .min(usize::MAX as u64) as usize;
+    let png = format_bytes(registered(PNG_FORMAT), max_bytes);
+    if let Some(image) = png.and_then(|png| formats::decode_png(&png).ok()) {
+        return Ok(Some(Captured::Image(image)));
+    }
+    match format_bytes(u32::from(CF_DIB.0), max_bytes) {
+        Some(dib) => Ok(Some(Captured::Image(formats::dib_to_image(&dib)?))),
+        None => Ok(None),
+    }
+}
+
+fn registered(name: &str) -> u32 {
+    unsafe { RegisterClipboardFormatW(&HSTRING::from(name)) }
+}
+
+fn has_format(format: u32) -> bool {
+    unsafe { IsClipboardFormatAvailable(format) }.is_ok()
+}
+
+/// Copies one format's data out. `None` when the format is absent or larger
+/// than `max_bytes`. The clipboard must be open.
+fn format_bytes(format: u32, max_bytes: usize) -> Option<Vec<u8>> {
+    if !has_format(format) {
+        return None;
+    }
+    unsafe {
+        let memory = HGLOBAL(GetClipboardData(format).ok()?.0);
+        let size = GlobalSize(memory);
+        if size > max_bytes {
+            return None;
+        }
+        let start = GlobalLock(memory) as *const u8;
+        if start.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(start, size).to_vec();
+        let _ = GlobalUnlock(memory);
+        Some(bytes)
+    }
+}
+
+pub fn write_text(text: &str) -> Result<()> {
+    write(&[(u32::from(CF_UNICODETEXT.0), formats::encode_text(text))])
+}
+
+/// Puts files on the clipboard the way Explorer does for Ctrl+C.
+pub fn write_files(paths: &[PathBuf]) -> Result<()> {
+    let copy_effect = DROP_EFFECT_COPY.to_le_bytes().to_vec();
+    write(&[(u32::from(CF_HDROP.0), formats::encode_file_list(paths)), (registered(DROP_EFFECT_FORMAT), copy_effect)])
+}
+
+/// Offers the picture both as PNG and as a plain bitmap, so any program can
+/// paste it.
+pub fn write_image(png: &[u8], image: &RgbaImage) -> Result<()> {
+    write(&[(registered(PNG_FORMAT), png.to_vec()), (u32::from(CF_DIB.0), formats::image_to_dib(image)?)])
+}
+
+fn write(blocks: &[(u32, Vec<u8>)]) -> Result<()> {
+    let _clipboard = OpenClipboardGuard::open()?;
+    unsafe { EmptyClipboard() }?;
+    for (format, bytes) in blocks {
+        set_format(*format, bytes)?;
+    }
+    Ok(())
+}
+
+/// Hands the clipboard its own copy of `bytes`. The system owns the memory
+/// once it accepts it, so it is only freed here when it is refused.
+fn set_format(format: u32, bytes: &[u8]) -> Result<()> {
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1))?;
+        let start = GlobalLock(memory) as *mut u8;
+        if start.is_null() {
+            let _ = GlobalFree(Some(memory));
+            anyhow::bail!("could not lock clipboard memory");
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), start, bytes.len());
+        let _ = GlobalUnlock(memory);
+        if let Err(refused) = SetClipboardData(format, Some(HANDLE(memory.0))) {
+            let _ = GlobalFree(Some(memory));
+            return Err(refused.into());
+        }
+    }
+    Ok(())
+}
+
+/// These tests use the real clipboard, so they replace whatever is on it and
+/// must not run in parallel. Run them on purpose:
+/// `cargo test -- --ignored --test-threads=1`
+#[cfg(test)]
+mod tests {
+    use image::Rgba;
+
+    use super::*;
+    use crate::config::ClipboardConfig;
+
+    fn limits() -> Limits {
+        Limits::from(&ClipboardConfig::default())
+    }
+
+    #[test]
+    #[ignore = "replaces the real clipboard"]
+    fn text_round_trips_through_the_clipboard() {
+        let text = "wLauncher test — naïve 日本語 🎉\r\nsecond line";
+        write_text(text).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Text(text.to_owned())));
+    }
+
+    #[test]
+    #[ignore = "replaces the real clipboard"]
+    fn files_round_trip_through_the_clipboard() {
+        let paths = vec![
+            PathBuf::from(r"C:\Windows\System32\notepad.exe"),
+            PathBuf::from(r"C:\wLauncher test\Résumé — final.pdf"),
+        ];
+        write_files(&paths).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Files(paths)));
+    }
+
+    #[test]
+    #[ignore = "replaces the real clipboard"]
+    fn images_round_trip_through_the_clipboard_as_png_and_as_bitmap() {
+        let image = RgbaImage::from_fn(7, 5, |x, y| Rgba([(x * 30) as u8, (y * 50) as u8, 99, 255]));
+        let png = formats::encode_png(&image).unwrap();
+        write_image(&png, &image).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image.clone())));
+
+        // Without the PNG, the bitmap alone must give the same picture.
+        write(&[(u32::from(CF_DIB.0), formats::image_to_dib(&image).unwrap())]).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image)));
+    }
+
+    #[test]
+    #[ignore = "replaces the real clipboard"]
+    fn copies_marked_private_are_not_read() {
+        let secret = (u32::from(CF_UNICODETEXT.0), formats::encode_text("hunter2"));
+        write(&[secret.clone(), (registered(EXCLUDE_FORMAT), vec![0])]).unwrap();
+        assert_eq!(read(&limits()).unwrap(), None);
+        write(&[secret.clone(), (registered(INCLUDE_IN_HISTORY_FORMAT), vec![0, 0, 0, 0])]).unwrap();
+        assert_eq!(read(&limits()).unwrap(), None);
+        write(&[secret, (registered(INCLUDE_IN_HISTORY_FORMAT), vec![1, 0, 0, 0])]).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Text("hunter2".to_owned())));
+    }
+
+    #[test]
+    #[ignore = "replaces the real clipboard"]
+    fn text_over_the_limit_is_not_read() {
+        write_text("far too long").unwrap();
+        let tight = Limits { max_text_bytes: 3, ..limits() };
+        assert_eq!(read(&tight).unwrap(), None);
+    }
+}
