@@ -107,7 +107,7 @@ fn bonus(item: &Item, usage: &Usage) -> u32 {
         ItemKind::App => APP_BONUS,
         ItemKind::Command(_) => COMMAND_BONUS,
         ItemKind::Folder => FOLDER_BONUS,
-        ItemKind::File => 0,
+        ItemKind::File | ItemKind::Web | ItemKind::Calculation => 0,
     };
     kind_bonus + usage_bonus(item, usage)
 }

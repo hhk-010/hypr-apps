@@ -5,24 +5,26 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use eframe::egui::{self, CentralPanel, Frame, Key, Modifiers, Panel, ViewportCommand, vec2};
+use anyhow::Result;
+use eframe::egui::{self, CentralPanel, Frame, Key, Modifiers, Panel, Stroke, Vec2, ViewportCommand, vec2};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::bars;
+use super::bars::{self, Hint};
 use super::history::HistoryView;
 use super::icon_cache::IconCache;
-use super::launcher::LauncherView;
+use super::launcher::{LauncherView, SearchScope};
 use super::list;
-use super::theme::{self, HINT_BAR_HEIGHT, SEARCH_BAR_HEIGHT, Theme};
+use super::theme::{self, FOOTER_HEIGHT, ROW_HEIGHT, SEARCH_BAR_HEIGHT, Theme};
+use super::widgets;
 use crate::clipboard::store::{ClipboardStore, Limits};
 use crate::clipboard::{self, watcher};
 use crate::config::{self, Config, FilesConfig, LoadedConfig};
 use crate::events::{Mode, UiEvent, UiSender};
 use crate::hotkey::HotkeyService;
-use crate::item::{Command, ItemKind};
+use crate::item::{Command, Item, ItemKind};
 use crate::search::Catalog;
 use crate::usage::Usage;
-use crate::{icons, indexer, paths, shell, startup, win};
+use crate::{icons, indexer, paths, shell, startup, web, win};
 
 /// Opening the window twice within this time does not scan the folders twice.
 const RESCAN_PAUSE: Duration = Duration::from_secs(10);
@@ -78,6 +80,8 @@ struct WindowState {
     /// When the hidden window last did anything; `None` once its memory has
     /// been handed back, and while it is shown.
     idle_since: Option<Instant>,
+    /// The size last asked for, so it is asked for once and not every frame.
+    size: Option<Vec2>,
 }
 
 /// Enter does the first thing with the selected row, Ctrl+Enter the second.
@@ -138,6 +142,7 @@ impl WLauncherApp {
                 previous: 0,
                 quitting: false,
                 idle_since: None,
+                size: None,
             },
             config: loaded.config,
         };
@@ -191,7 +196,11 @@ impl WLauncherApp {
         self.launcher.reset();
         self.history.reset();
         self.switch_mode(mode);
-        win::place_on_cursor_monitor(win::hwnd(self.window.handle));
+        widgets::forget_the_mouse(ctx);
+        self.refresh_results();
+        self.fit_window(ctx, self.wanted_height(SEARCH_BAR_HEIGHT));
+        let full_height = (self.config.window.height * ctx.pixels_per_point()).round() as i32;
+        win::place_on_cursor_monitor(win::hwnd(self.window.handle), full_height);
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
         ctx.request_repaint();
@@ -285,9 +294,6 @@ impl WLauncherApp {
             self.services.store.lock().unwrap().set_limits(Limits::from(&config.clipboard));
             self.history.reload();
         }
-        if config.window != previous.window {
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(config.window.width, config.window.height)));
-        }
         if config.general != previous.general {
             sync_start_at_login(config);
         }
@@ -311,7 +317,9 @@ impl WLauncherApp {
         if pressed(ctx, Modifiers::NONE, Key::Escape) {
             self.clear_query_or_hide(ctx);
         }
-        if pressed(ctx, Modifiers::CTRL, Key::Enter) {
+        if self.mode == Mode::Launcher && pressed(ctx, Modifiers::ALT, Key::Enter) {
+            self.search_web(ctx);
+        } else if pressed(ctx, Modifiers::CTRL, Key::Enter) {
             self.activate(ctx, Action::Secondary);
         } else if pressed(ctx, Modifiers::NONE, Key::Enter) {
             self.activate(ctx, Action::Primary);
@@ -348,22 +356,42 @@ impl WLauncherApp {
         }
     }
 
-    /// Opens the selected item, or shows it in its folder on the second
-    /// action. A failure stays on screen instead of closing the window.
     fn open_selected(&mut self, ctx: &egui::Context, action: Action) {
         let Some(item) = self.launcher.selected().cloned() else { return };
-        if let ItemKind::Command(command) = item.kind {
-            return self.run(ctx, command);
-        }
-        let show_in_folder = action == Action::Secondary && item.kind != ItemKind::App;
-        let outcome = if show_in_folder { shell::reveal(&item.target) } else { shell::open(&item) };
-        match outcome {
-            Ok(()) => {
-                self.usage.record(&item.usage_key());
-                self.hide(ctx);
+        match item.kind {
+            ItemKind::Command(command) => self.run(ctx, command),
+            ItemKind::Calculation => {
+                self.close_if_done(ctx, clipboard::system::write_text(&item.target));
             }
+            _ => self.open(ctx, &item, action),
+        }
+    }
+
+    /// Opens the item, or shows it in its folder on the second action.
+    fn open(&mut self, ctx: &egui::Context, item: &Item, action: Action) {
+        let show_in_folder = action == Action::Secondary && item.is_on_disk();
+        let outcome = if show_in_folder { shell::reveal(&item.target) } else { shell::open(item) };
+        if self.close_if_done(ctx, outcome) && item.is_counted() {
+            self.usage.record(&item.usage_key());
+        }
+    }
+
+    /// Alt+Enter takes what was typed to the browser, whichever row is
+    /// selected.
+    fn search_web(&mut self, ctx: &egui::Context) {
+        if let Some(item) = web::item_for(&self.launcher.query, &self.config.web.search_url) {
+            self.open(ctx, &item, Action::Primary);
+        }
+    }
+
+    /// Hides the window after an action that worked. One that failed stays
+    /// on screen with its reason. True when it worked.
+    fn close_if_done(&mut self, ctx: &egui::Context, outcome: Result<()>) -> bool {
+        match outcome {
+            Ok(()) => self.hide(ctx),
             Err(problem) => self.notice = Some(problem.to_string()),
         }
+        self.notice.is_none()
     }
 
     fn run(&mut self, ctx: &egui::Context, command: Command) {
@@ -373,9 +401,8 @@ impl WLauncherApp {
             Command::Reindex => self.services.rescan(&self.config.files),
             Command::Quit => return self.quit(ctx),
             Command::OpenConfig => {
-                if let Err(problem) = shell::open_path(&paths::config_file()) {
-                    return self.notice = Some(problem.to_string());
-                }
+                self.close_if_done(ctx, shell::open_path(&paths::config_file()));
+                return;
             }
         }
         self.hide(ctx);
@@ -386,11 +413,8 @@ impl WLauncherApp {
     fn paste_selected(&mut self, ctx: &egui::Context, action: Action) {
         let Some(entry) = self.history.selected().cloned() else { return };
         let image_file = self.history.image_file(entry.id);
-        if let Err(problem) = clipboard::copy_to_clipboard(&entry, image_file) {
-            return self.notice = Some(problem.to_string());
-        }
-        self.hide(ctx);
-        if action == Action::Primary && self.config.clipboard.paste_on_select {
+        let copied = self.close_if_done(ctx, clipboard::copy_to_clipboard(&entry, image_file));
+        if copied && action == Action::Primary && self.config.clipboard.paste_on_select {
             win::paste_into(self.window.previous);
         }
     }
@@ -400,22 +424,88 @@ impl WLauncherApp {
         single.chain(&self.hotkey_problems).cloned().collect()
     }
 
-    fn show_bars(&mut self, ui: &mut egui::Ui) {
+    /// Draws the search bar and any messages under it. Returns how tall the
+    /// two are together.
+    fn show_top_bars(&mut self, ui: &mut egui::Ui) -> f32 {
         let (theme, mode) = (self.theme.clone(), self.mode);
-        let bar = |id: &'static str, height: f32| Panel::top(id).exact_size(height).frame(Frame::NONE);
-        let edited =
-            bar("search", SEARCH_BAR_HEIGHT).show(ui, |ui| bars::search_bar(ui, &theme, mode, self.query_mut())).inner;
-        if edited {
+        let search = plain_bar(Panel::top("search")).exact_size(SEARCH_BAR_HEIGHT);
+        if search.show(ui, |ui| bars::search_bar(ui, &theme, mode, self.query_mut())).inner {
             self.query_changed();
         }
         let messages = self.messages();
-        if !messages.is_empty() {
-            Panel::top("messages").frame(Frame::NONE).show(ui, |ui| bars::messages(ui, &theme, &messages));
+        if messages.is_empty() {
+            return SEARCH_BAR_HEIGHT;
         }
-        Panel::bottom("hints")
-            .exact_size(HINT_BAR_HEIGHT)
-            .frame(Frame::NONE)
-            .show(ui, |ui| bars::hint_bar(ui, &theme, mode));
+        let shown = plain_bar(Panel::top("messages")).show(ui, |ui| bars::messages(ui, &theme, &messages));
+        SEARCH_BAR_HEIGHT + shown.response.rect.height()
+    }
+
+    /// Draws the footer, the view between it and the bars, and the lines that
+    /// set the three apart.
+    fn show_below_bars(&mut self, ui: &mut egui::Ui, bars_height: f32) {
+        let (theme, mode, hints) = (self.theme.clone(), self.mode, self.hints());
+        let window = ui.ctx().content_rect();
+        let divider = Stroke::new(1.0, theme.divider);
+        ui.painter().hline(window.x_range(), window.top() + bars_height, divider);
+        ui.painter().hline(window.x_range(), window.bottom() - FOOTER_HEIGHT, divider);
+        let footer = plain_bar(Panel::bottom("footer")).exact_size(FOOTER_HEIGHT);
+        footer.show(ui, |ui| bars::footer(ui, &theme, mode, hints));
+        let clicked = CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.show_view(ui)).inner;
+        if clicked {
+            self.activate(ui.ctx(), Action::Primary);
+        }
+    }
+
+    fn selected_item_hints(&self) -> &'static [Hint] {
+        self.launcher.selected().map_or(&[], |item| bars::item_hints(item.kind))
+    }
+
+    /// What the keys do with the selected row, for the footer.
+    fn hints(&self) -> &'static [Hint] {
+        match self.mode {
+            Mode::Launcher if self.launcher.has_query() => self.selected_item_hints(),
+            Mode::Launcher => bars::without_web_search(self.selected_item_hints()),
+            Mode::Clipboard if self.history.selected().is_some() => bars::ENTRY_HINTS,
+            Mode::Clipboard => &[],
+        }
+    }
+
+    /// Searches again if the query or the catalog changed. In a compact
+    /// window an empty query lists nothing, which is what keeps it a bar.
+    fn refresh_results(&mut self) {
+        let scope = SearchScope {
+            catalog: &self.catalog,
+            usage: &self.usage,
+            limit: self.config.window.max_results,
+            web_search: &self.config.web.search_url,
+            suggestions: !self.config.window.compact,
+        };
+        self.launcher.refresh(&scope);
+    }
+
+    /// The height the window should have now, given how tall its bars are.
+    /// A compact launcher is as tall as its results, and only the bars while
+    /// there are none.
+    fn wanted_height(&self, bars_height: f32) -> f32 {
+        let window = &self.config.window;
+        if self.mode == Mode::Clipboard || !window.compact {
+            return window.height;
+        }
+        if self.launcher.is_empty() {
+            return bars_height;
+        }
+        (bars_height + self.launcher.content_height() + FOOTER_HEIGHT).min(window.height)
+    }
+
+    /// Asks for a new window size when the wanted one changes. The window
+    /// keeps its top edge, so the list grows and shrinks downwards.
+    fn fit_window(&mut self, ctx: &egui::Context, height: f32) {
+        let size = vec2(self.config.window.width, height);
+        if self.window.size != Some(size) {
+            self.window.size = Some(size);
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+            ctx.request_repaint();
+        }
     }
 
     fn query_mut(&mut self) -> &mut String {
@@ -437,10 +527,7 @@ impl WLauncherApp {
     fn show_view(&mut self, ui: &mut egui::Ui) -> bool {
         let theme = self.theme.clone();
         match self.mode {
-            Mode::Launcher => {
-                self.launcher.refresh(&self.catalog, &self.usage, self.config.window.max_results);
-                self.launcher.show(ui, &theme, &mut self.icons)
-            }
+            Mode::Launcher => self.launcher.show(ui, &theme, &mut self.icons),
             Mode::Clipboard => self.history.show(ui, &theme, &mut self.icons),
         }
     }
@@ -472,10 +559,16 @@ impl eframe::App for WLauncherApp {
         let ctx = ui.ctx().clone();
         self.hide_when_focus_is_lost(&ctx);
         self.handle_keys(&ctx);
-        self.show_bars(ui);
-        let clicked = CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.show_view(ui)).inner;
-        if clicked {
-            self.activate(&ctx, Action::Primary);
+        widgets::notice_the_mouse(&ctx);
+        let bars_height = self.show_top_bars(ui);
+        self.refresh_results();
+        let wanted_height = self.wanted_height(bars_height);
+        self.fit_window(&ctx, wanted_height);
+        // A resize arrives a frame after it is asked for; until the window
+        // has room for a row and the footer, only the bars are drawn.
+        let has_room = ctx.content_rect().height() >= bars_height + ROW_HEIGHT + FOOTER_HEIGHT;
+        if wanted_height > bars_height && has_room {
+            self.show_below_bars(ui, bars_height);
         }
     }
 
@@ -491,6 +584,12 @@ fn delete_pressed(ctx: &egui::Context) -> bool {
     let by_letter = pressed(ctx, Modifiers::CTRL, Key::D);
     let by_delete_key = pressed(ctx, Modifiers::CTRL, Key::Delete);
     by_letter || by_delete_key
+}
+
+/// A bar without egui's own frame and dividing line; the window draws its
+/// dividers itself, and only when there is something below the bars.
+fn plain_bar(bar: Panel) -> Panel {
+    bar.frame(Frame::NONE).show_separator_line(false)
 }
 
 fn pressed(ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {

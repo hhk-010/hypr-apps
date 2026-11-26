@@ -6,9 +6,11 @@ use std::path::Path;
 pub struct Item {
     pub kind: ItemKind,
     pub title: String,
-    /// The line of detail under the title: a folder, or what a command does.
+    /// The detail next to the title: a folder, what a command does, or the
+    /// calculation a result came from.
     pub subtitle: String,
-    /// What opens it: an AppsFolder id for an app, a full path for the rest.
+    /// What opens it: an AppsFolder id for an app, a full path for a file or
+    /// folder, an address for the browser. For a calculation, what is copied.
     pub target: String,
 }
 
@@ -18,6 +20,10 @@ pub enum ItemKind {
     Folder,
     File,
     Command(Command),
+    /// Something for the default browser: a search or an address.
+    Web,
+    /// The result of arithmetic typed into the launcher.
+    Calculation,
 }
 
 /// Things wLauncher does itself, listed next to the apps.
@@ -78,13 +84,40 @@ impl Item {
         }
     }
 
+    pub fn web(title: &str, subtitle: &str, address: &str) -> Self {
+        Self { kind: ItemKind::Web, title: title.to_owned(), subtitle: subtitle.to_owned(), target: address.to_owned() }
+    }
+
+    /// `shown` is the result as it is read, `copied` as it goes to the clipboard.
+    pub fn calculation(expression: &str, shown: &str, copied: &str) -> Self {
+        Self {
+            kind: ItemKind::Calculation,
+            title: shown.to_owned(),
+            subtitle: expression.to_owned(),
+            target: copied.to_owned(),
+        }
+    }
+
     pub fn kind_label(&self) -> &'static str {
         match self.kind {
             ItemKind::App => "Application",
             ItemKind::Folder => "Folder",
             ItemKind::File => "File",
             ItemKind::Command(_) => "Command",
+            ItemKind::Web => "Web",
+            ItemKind::Calculation => "Calculator",
         }
+    }
+
+    /// Whether opening it should count towards listing it first. Searches and
+    /// calculations are different every time, so they are not counted.
+    pub fn is_counted(&self) -> bool {
+        !matches!(self.kind, ItemKind::Web | ItemKind::Calculation)
+    }
+
+    /// Whether it has a folder it can be shown in.
+    pub fn is_on_disk(&self) -> bool {
+        matches!(self.kind, ItemKind::File | ItemKind::Folder)
     }
 
     /// Identifies the item across runs, for counting how often it is opened.
@@ -133,6 +166,18 @@ mod tests {
         let folder = Item::path(Path::new(r"D:\Docs\A.txt"), true);
         assert_eq!(file.usage_key(), same.usage_key());
         assert_ne!(file.usage_key(), folder.usage_key());
+    }
+
+    #[test]
+    fn only_lasting_items_are_counted_and_only_paths_have_a_folder() {
+        let file = Item::path(Path::new(r"D:DocsA.txt"), false);
+        let search = Item::web("Search the web for \"a\"", "google.com", "https://example.com/?q=a");
+        let sum = Item::calculation("2 + 2", "4", "4");
+        assert!(file.is_counted() && file.is_on_disk());
+        assert!(Item::app("Notepad", "notepad").is_counted() && !Item::app("Notepad", "notepad").is_on_disk());
+        assert!(!search.is_counted() && !search.is_on_disk());
+        assert!(!sum.is_counted() && !sum.is_on_disk());
+        assert_eq!((search.kind_label(), sum.kind_label()), ("Web", "Calculator"));
     }
 
     #[test]

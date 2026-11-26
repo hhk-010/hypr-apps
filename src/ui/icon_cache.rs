@@ -33,7 +33,7 @@ pub fn source_for_item(item: &Item) -> Option<IconSource> {
         }
         ItemKind::Folder => Some(IconSource { key: "folder".to_owned(), shell_name: PLAIN_FOLDER.to_owned() }),
         ItemKind::File => Some(source_for_file(Path::new(&item.target))),
-        ItemKind::Command(_) => None,
+        ItemKind::Command(_) | ItemKind::Web | ItemKind::Calculation => None,
     }
 }
 

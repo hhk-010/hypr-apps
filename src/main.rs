@@ -5,6 +5,7 @@
 #![windows_subsystem = "windows"]
 
 mod apps;
+mod calculator;
 mod clipboard;
 mod config;
 mod environment;
@@ -21,6 +22,7 @@ mod shell;
 mod startup;
 mod ui;
 mod usage;
+mod web;
 mod win;
 
 use std::env;

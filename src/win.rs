@@ -139,11 +139,13 @@ unsafe fn set_dwm_attribute<T>(window: HWND, attribute: i32, value: &T) -> Resul
 }
 
 /// Moves the window onto the monitor under the mouse, a little above centre.
-pub fn place_on_cursor_monitor(window: HWND) {
-    let (Some(area), Some(size)) = (cursor_monitor_work_area(), window_size(window)) else {
+/// It is placed as if it were `full_height` pixels tall, the tallest it
+/// gets, so its top edge stays where it is while the window grows and shrinks.
+pub fn place_on_cursor_monitor(window: HWND, full_height: i32) {
+    let (Some(area), Some((width, _))) = (cursor_monitor_work_area(), window_size(window)) else {
         return;
     };
-    let (x, y) = placement(area, size);
+    let (x, y) = placement(area, (width, full_height));
     let keep = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
     unsafe {
         let _ = SetWindowPos(window, None, x, y, 0, 0, keep);

@@ -45,11 +45,20 @@ paste_on_select = true
 
 [window]
 width = 760
+# The tallest the window gets.
 height = 480
+# Open as just the search bar and grow to fit the results as you type. When
+# false the window is always its full height and opens on your most used apps.
+compact = true
 # Most results listed for one search.
 max_results = 60
 # Close the window when you click or switch away from it.
 close_on_focus_loss = true
+
+[web]
+# The last row of a search, or Alt+Enter on any row, looks up what you typed in
+# your default browser. {query} is replaced by the words.
+search_url = "https://www.google.com/search?q={query}"
 
 [theme]
 background = "#1a1b26"

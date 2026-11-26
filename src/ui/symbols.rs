@@ -2,10 +2,14 @@
 //! than taken from an emoji font, so they follow the theme's colours and the
 //! large colour-emoji font is never loaded for them.
 
+use std::f32::consts::TAU;
+
 use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, pos2};
 
 const LINE_WIDTH: f32 = 1.6;
 const CORNER: f32 = 3.0;
+/// Straight pieces an ellipse is drawn with; enough to look round at icon size.
+const ELLIPSE_SEGMENTS: usize = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Symbol {
@@ -16,6 +20,8 @@ pub enum Symbol {
     Command,
     Text,
     Image,
+    Web,
+    Calculator,
 }
 
 /// Draws `symbol` to fill `rect`. Shapes are described in a unit square, so
@@ -30,6 +36,8 @@ pub fn paint(painter: &Painter, symbol: Symbol, rect: Rect, colour: Color32) {
         Symbol::Command => pen.path(&[(0.36, 0.26), (0.62, 0.5), (0.36, 0.74)]),
         Symbol::Text => pen.text_lines(),
         Symbol::Image => pen.image(),
+        Symbol::Web => pen.globe(),
+        Symbol::Calculator => pen.calculator(),
     }
 }
 
@@ -82,6 +90,30 @@ impl Pen<'_> {
         self.painter.circle_stroke(self.at(0.34, 0.4), 0.06 * self.rect.width(), self.stroke);
         self.path(&[(0.2, 0.74), (0.46, 0.52), (0.6, 0.64), (0.7, 0.54), (0.82, 0.68)]);
     }
+
+    /// An ellipse centred in the square, as a closed line.
+    fn ellipse(&self, radius_x: f32, radius_y: f32) {
+        let point = |step: usize| {
+            let angle = TAU * step as f32 / ELLIPSE_SEGMENTS as f32;
+            (0.5 + radius_x * angle.cos(), 0.5 + radius_y * angle.sin())
+        };
+        let outline: Vec<_> = (0..=ELLIPSE_SEGMENTS).map(point).collect();
+        self.path(&outline);
+    }
+
+    fn globe(&self) {
+        self.ellipse(0.36, 0.36);
+        self.ellipse(0.15, 0.36);
+        self.path(&[(0.14, 0.5), (0.86, 0.5)]);
+    }
+
+    fn calculator(&self) {
+        self.frame(0.2, 0.12, 0.8, 0.88);
+        self.path(&[(0.35, 0.32), (0.65, 0.32)]);
+        for (x, y) in [(0.38, 0.54), (0.62, 0.54), (0.38, 0.72), (0.62, 0.72)] {
+            self.painter.circle_filled(self.at(x, y), 0.045 * self.rect.width(), self.stroke.color);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -93,8 +125,17 @@ mod tests {
     /// Draws every symbol in a headless pass and returns how many shapes
     /// each one produced.
     fn shape_counts() -> Vec<usize> {
-        let symbols =
-            [Symbol::Search, Symbol::App, Symbol::Folder, Symbol::File, Symbol::Command, Symbol::Text, Symbol::Image];
+        let symbols = [
+            Symbol::Search,
+            Symbol::App,
+            Symbol::Folder,
+            Symbol::File,
+            Symbol::Command,
+            Symbol::Text,
+            Symbol::Image,
+            Symbol::Web,
+            Symbol::Calculator,
+        ];
         let mut counts = Vec::new();
         let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
             CentralPanel::default().show(ui, |ui| {
@@ -114,7 +155,7 @@ mod tests {
     #[test]
     fn every_symbol_draws_something() {
         let counts = shape_counts();
-        assert_eq!(counts.len(), 7);
+        assert_eq!(counts.len(), 9);
         assert!(counts.iter().all(|count| *count >= 1), "{counts:?}");
     }
 

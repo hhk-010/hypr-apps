@@ -14,12 +14,14 @@ use crate::item::{Item, ItemKind};
 /// `ShellExecuteW` reports success with any value above this.
 const SHELL_EXECUTE_FAILURE_MAX: usize = 32;
 
-/// Opens an app, file or folder the way a double-click in Explorer would.
+/// Opens an app, file or folder the way a double-click in Explorer would,
+/// and a web address in the default browser.
 pub fn open(item: &Item) -> Result<()> {
     match item.kind {
         ItemKind::App => execute(&apps_folder_name(&item.target), ""),
         ItemKind::File | ItemKind::Folder => execute(&item.target, &item.subtitle),
-        ItemKind::Command(_) => Ok(()),
+        ItemKind::Web => execute(&item.target, ""),
+        ItemKind::Command(_) | ItemKind::Calculation => Ok(()),
     }
 }
 

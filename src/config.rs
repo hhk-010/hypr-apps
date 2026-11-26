@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Deserializer};
 
 use crate::paths;
+use crate::web::SearchUrl;
 
 /// Written on first run, so every option is documented where it is edited.
 pub const DEFAULT_CONFIG: &str = include_str!("../config.default.toml");
@@ -22,6 +23,7 @@ pub struct Config {
     pub files: FilesConfig,
     pub clipboard: ClipboardConfig,
     pub window: WindowConfig,
+    pub web: WebConfig,
     pub theme: ThemeConfig,
     pub general: GeneralConfig,
 }
@@ -61,6 +63,13 @@ pub struct WindowConfig {
     pub height: f32,
     pub max_results: usize,
     pub close_on_focus_loss: bool,
+    pub compact: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebConfig {
+    pub search_url: SearchUrl,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -111,7 +120,7 @@ impl Default for ClipboardConfig {
 
 impl Default for WindowConfig {
     fn default() -> Self {
-        Self { width: 760.0, height: 480.0, max_results: 60, close_on_focus_loss: true }
+        Self { width: 760.0, height: 480.0, max_results: 60, close_on_focus_loss: true, compact: true }
     }
 }
 
@@ -302,6 +311,22 @@ mod tests {
             assert!(Rgb::parse(bad).is_err(), "{bad} should be rejected");
         }
         assert!(Config::parse("[theme]\naccent = \"blue\"").is_err());
+    }
+
+    #[test]
+    fn search_address_is_read_and_a_bad_one_is_reported_with_its_line() {
+        let config = Config::parse(
+            "[web]
+search_url = 'https://duckduckgo.com/?q={query}'",
+        )
+        .unwrap();
+        assert_eq!(config.web.search_url, SearchUrl::parse("https://duckduckgo.com/?q={query}").unwrap());
+        let problem = Config::parse(
+            "[web]
+search_url = 'calc.exe'",
+        )
+        .unwrap_err();
+        assert!(problem.starts_with("line 2: ") && problem.contains("search address"), "{problem}");
     }
 
     #[test]

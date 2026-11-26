@@ -4,6 +4,7 @@
 //! instance its own identity, so a development or test copy never touches the
 //! real config, history or running instance.
 
+use std::borrow::Cow;
 use std::env;
 use std::path::PathBuf;
 
@@ -72,6 +73,24 @@ fn expand_home(raw: &str) -> String {
     format!("{home}{rest}")
 }
 
+/// The reverse of `expand`'s `~`, for showing a path: one inside the user
+/// folder is written with that folder as `~`.
+pub fn shortened(path: &str) -> Cow<'_, str> {
+    let home = env::var("USERPROFILE").unwrap_or_default();
+    match inside_folder(path, &home) {
+        Some(rest) => Cow::Owned(format!("~{rest}")),
+        None => Cow::Borrowed(path),
+    }
+}
+
+/// What follows `folder` in `path`, when `path` is that folder or lies in
+/// it. Case does not matter, as on a Windows disk.
+fn inside_folder<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let start = path.get(..folder.len()).filter(|start| !folder.is_empty() && start.eq_ignore_ascii_case(folder))?;
+    let rest = &path[start.len()..];
+    (rest.is_empty() || rest.starts_with(['\\', '/'])).then_some(rest)
+}
+
 fn expand_variables(text: &str) -> String {
     let mut expanded = String::new();
     let mut rest = text;
@@ -121,6 +140,23 @@ mod tests {
     fn keeps_unknown_variables_and_stray_percent_signs() {
         assert_eq!(expand(r"C:\%WLAUNCHER_NO_SUCH_VARIABLE%\x"), PathBuf::from(r"C:\%WLAUNCHER_NO_SUCH_VARIABLE%\x"));
         assert_eq!(expand(r"C:\100% done"), PathBuf::from(r"C:\100% done"));
+    }
+
+    #[test]
+    fn paths_in_the_user_folder_are_shown_with_a_tilde() {
+        let home = env::var("USERPROFILE").unwrap();
+        assert_eq!(shortened(&format!(r"{home}\Documents\Reports")), r"~\Documents\Reports");
+        assert_eq!(shortened(&home.to_uppercase()), "~");
+        assert_eq!(shortened(&format!("{home}/x")), "~/x");
+    }
+
+    #[test]
+    fn other_paths_are_shown_as_they_are() {
+        let home = env::var("USERPROFILE").unwrap();
+        for path in [r"D:\Projects\x".to_owned(), format!(r"{home}2\x"), String::new(), "é".to_owned()] {
+            assert_eq!(shortened(&path), path);
+        }
+        assert_eq!(inside_folder(r"C:\x", ""), None);
     }
 
     #[test]

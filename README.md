@@ -1,8 +1,9 @@
 # wLauncher
 
-A small keyboard launcher for Windows that does three things: open apps, find
-files and folders in the folders you choose, and browse what you copied. There
-is no settings window; everything is one commented config file.
+A small keyboard launcher for Windows: open apps, find files and folders in the
+folders you choose, do a quick sum, search the web, and browse what you copied.
+It opens as a single search bar and grows a list as you type. There is no
+settings window; everything is one commented config file.
 
 ## Install
 
@@ -62,12 +63,14 @@ Build Tools. The MSVC toolchain works too.
 | `Up`, `Down`, `Ctrl + J/K/N/P` | Move the selection                          |
 | `Page Up`, `Page Down`         | Move the selection by six rows              |
 | `Tab`                          | Switch between apps and clipboard           |
-| `Enter`                        | Open the item, or paste the clipboard entry |
+| `Enter`                        | Open, copy the result, or paste the entry   |
 | `Ctrl + Enter`                 | Show a file in its folder, or copy an entry |
+| `Alt + Enter`                  | Search the web for what you typed           |
 | `Ctrl + D` or `Ctrl + Delete`  | Delete the selected clipboard entry         |
 | `Esc`                          | Clear the query, then close                 |
 
-Both hotkeys are set in the config. Typing a `\` or `/` searches whole paths, so
+Both hotkeys are set in the config. The footer of the window shows what the keys
+do with the selected row. Typing a `\` or `/` searches whole paths, so
 `docs\rep` finds `D:\Docs\Report.pdf`. The launcher also lists its own commands:
 Clipboard History, Clear Clipboard History, Open wLauncher Config, Reindex Apps
 and Files, and Quit wLauncher.
@@ -83,7 +86,8 @@ An edit takes effect the next time the window opens, hotkeys included. A mistake
 never stops wLauncher: it falls back to the defaults and names the problem and
 its line in a banner at the top of the window.
 
-The option that matters most is the list of search folders:
+To search another folder, add it to `folders`. This is the option that matters
+most:
 
 ```toml
 [files]
@@ -95,6 +99,40 @@ exclude = [".git", "node_modules", "target", "*.tmp"]
 Only these folders are ever read. They are scanned at start, every
 `refresh_minutes`, and each time the window opens, so a file saved a moment ago
 is found.
+
+The window is compact by default: a search bar that grows to fit its results.
+Set `compact = false` under `[window]` to have it always open at full height,
+listing your most used apps.
+
+## Calculator
+
+Type a sum and its result is the first row. `Enter` copies it.
+
+| You type               | Result       |
+| ---------------------- | ------------ |
+| `2 + 3 * 4`            | 14           |
+| `120 - 15%`            | 102          |
+| `18% of 250`           | 45           |
+| `2 ^ 10` or `2 ** 10`  | 1,024        |
+| `10 % 3` or `10 mod 3` | 1            |
+| `sqrt(2) * pi`         | 4.4428829382 |
+
+It knows `+ - * / ^`, brackets, percentages, the constants `pi` and `e`, and the
+functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `ln` and
+`log` (base ten). Angles are in radians. A number on its own is not a sum, so
+typing `2024` still only searches.
+
+## Web search
+
+The last row of every search looks up what you typed in your default browser,
+and `Alt + Enter` does the same from any row. An address such as
+`https://github.com` or `www.example.com` is opened instead of searched for. The
+search engine is one line in the config:
+
+```toml
+[web]
+search_url = "https://duckduckgo.com/?q={query}"
+```
 
 ## Clipboard history
 
@@ -148,6 +186,8 @@ and expect no failures.
 | `src/files.rs`       | Walking the search folders                           |
 | `src/indexer.rs`     | Background thread that keeps apps and files fresh    |
 | `src/search.rs`      | Fuzzy ranking of apps, files and commands            |
+| `src/calculator.rs`  | The sums typed into the launcher                     |
+| `src/web.rs`         | The row that takes a query to the browser            |
 | `src/clipboard/`     | Reading, storing and writing clipboard entries       |
 | `src/hotkey.rs`      | Global hotkeys and messages from a second process    |
 | `src/icons.rs`       | Fetching Explorer's icons on a background thread     |
@@ -155,7 +195,7 @@ and expect no failures.
 | `src/win.rs`         | The Win32 calls the rest shares                      |
 | `install.ps1`        | Building, installing, updating and uninstalling      |
 
-Three choices are worth knowing before changing the window code:
+Four choices are worth knowing before changing the window code:
 
 - **The window is a tool window.** That keeps it off the taskbar and out of
   Alt+Tab, and makes tiling window managers such as GlazeWM leave it alone. The
@@ -164,6 +204,9 @@ Three choices are worth knowing before changing the window code:
 - **The window starts off screen.** The library shows a new window once after
   its first frame. wLauncher lets that happen where nobody sees it, hides the
   window, and moves it under the mouse each time it is asked for.
+- **The window is resized to fit what it shows.** The size is asked for whenever
+  the wanted one changes and arrives a frame later, so the list is drawn only
+  once the window has room for it.
 - **The clipboard is read 150 ms after it changes**, not at once. Many programs
   copy in two steps, and a read in between makes the second step fail.
 

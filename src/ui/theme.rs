@@ -3,24 +3,37 @@
 use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use eframe::egui::{self, Color32, FontData, FontFamily, FontId};
 use eframe::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
 
 use crate::config::{Rgb, ThemeConfig};
 
-pub const SEARCH_BAR_HEIGHT: f32 = 58.0;
-pub const HINT_BAR_HEIGHT: f32 = 32.0;
-pub const ROW_HEIGHT: f32 = 44.0;
-pub const SIDE_PADDING: f32 = 18.0;
-pub const ICON_SIZE: f32 = 26.0;
+pub const SEARCH_BAR_HEIGHT: f32 = 56.0;
+pub const FOOTER_HEIGHT: f32 = 38.0;
+pub const ROW_HEIGHT: f32 = 40.0;
+/// The calculator's row is taller: the calculation sits above its result.
+pub const ANSWER_ROW_HEIGHT: f32 = 62.0;
+pub const SIDE_PADDING: f32 = 16.0;
+pub const ICON_SIZE: f32 = 24.0;
 pub const CORNER_RADIUS: u8 = 8;
+pub const KEY_CORNER_RADIUS: u8 = 5;
 /// How much of the full colour a hovered row's highlight gets.
 const HOVER_STRENGTH: f32 = 0.45;
+/// Dividing lines are the border colour, held back so they do not cut the
+/// window into boxes.
+const DIVIDER_STRENGTH: f32 = 0.55;
 const WARNING: Color32 = Color32::from_rgb(0xf7, 0x76, 0x8e);
 
 /// The system font, so text looks like the rest of Windows.
 const UI_FONT_FILE: &str = "segoeui.ttf";
+/// Its semibold weight, for the few things that should stand out: the
+/// calculator's result, the active view's name and the key caps.
+const STRONG_FONT_FILE: &str = "seguisb.ttf";
+const STRONG_FAMILY: &str = "strong";
+/// Set once the semibold font is loaded; until then strong text is regular.
+static STRONG_FONT_LOADED: OnceLock<()> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
@@ -28,6 +41,7 @@ pub struct Theme {
     pub surface: Color32,
     pub hover: Color32,
     pub border: Color32,
+    pub divider: Color32,
     pub text: Color32,
     pub muted: Color32,
     pub accent: Color32,
@@ -36,12 +50,13 @@ pub struct Theme {
 
 impl From<&ThemeConfig> for Theme {
     fn from(config: &ThemeConfig) -> Self {
-        let surface = colour(config.surface);
+        let (surface, border) = (colour(config.surface), colour(config.border));
         Self {
             background: colour(config.background),
             surface,
             hover: surface.gamma_multiply(HOVER_STRENGTH),
-            border: colour(config.border),
+            border,
+            divider: border.gamma_multiply(DIVIDER_STRENGTH),
             text: colour(config.text),
             muted: colour(config.muted),
             accent: colour(config.accent),
@@ -60,7 +75,20 @@ impl Theme {
     }
 
     pub fn title_font() -> FontId {
-        FontId::proportional(15.0)
+        FontId::proportional(14.5)
+    }
+
+    /// The same size as detail text, in the heavier weight.
+    pub fn strong_detail_font() -> FontId {
+        FontId::new(12.5, strong_family())
+    }
+
+    pub fn answer_font() -> FontId {
+        FontId::new(22.0, strong_family())
+    }
+
+    pub fn key_font() -> FontId {
+        FontId::new(11.5, strong_family())
     }
 
     pub fn detail_font() -> FontId {
@@ -79,21 +107,44 @@ impl Theme {
         visuals.window_fill = self.background;
         visuals.extreme_bg_color = self.background;
         visuals.override_text_color = Some(self.text);
+        // The query box draws its placeholder in the weak colour.
+        visuals.weak_text_color = Some(self.muted);
         visuals.selection.bg_fill = self.accent.gamma_multiply(0.4);
         visuals.selection.stroke.color = self.text;
         visuals.text_cursor.stroke.color = self.accent;
-        ctx.set_visuals(visuals);
+        // egui keeps one set of visuals for a light system theme and one for a
+        // dark one; the window looks the same under both.
+        ctx.set_visuals_of(egui::Theme::Light, visuals.clone());
+        ctx.set_visuals_of(egui::Theme::Dark, visuals);
     }
 }
 
-/// Puts the Windows UI font first; egui's built-in fonts stay as a fallback
-/// when the file is missing.
+/// Puts the Windows UI font first, and its semibold weight in a family of its
+/// own. egui's built-in fonts stay as the fallback when a file is missing.
 pub fn install_fonts(ctx: &egui::Context) {
-    let Ok(bytes) = fs::read(windows_fonts_folder().join(UI_FONT_FILE)) else {
-        return;
+    install_font(ctx, UI_FONT_FILE, FontFamily::Proportional);
+    if install_font(ctx, STRONG_FONT_FILE, FontFamily::Name(STRONG_FAMILY.into())) {
+        let _ = STRONG_FONT_LOADED.set(());
+    }
+}
+
+/// True when the font file was found and handed to egui.
+fn install_font(ctx: &egui::Context, file: &str, family: FontFamily) -> bool {
+    let Ok(bytes) = fs::read(windows_fonts_folder().join(file)) else {
+        return false;
     };
-    let first_choice = InsertFontFamily { family: FontFamily::Proportional, priority: FontPriority::Highest };
-    ctx.add_font(FontInsert::new("windows-ui", FontData::from_owned(bytes), vec![first_choice]));
+    let first_choice = InsertFontFamily { family, priority: FontPriority::Highest };
+    ctx.add_font(FontInsert::new(file, FontData::from_owned(bytes), vec![first_choice]));
+    true
+}
+
+/// A family egui has not been given cannot be drawn with, so strong text
+/// falls back to the regular family until its font is loaded.
+fn strong_family() -> FontFamily {
+    match STRONG_FONT_LOADED.get() {
+        Some(()) => FontFamily::Name(STRONG_FAMILY.into()),
+        None => FontFamily::Proportional,
+    }
 }
 
 fn windows_fonts_folder() -> PathBuf {
@@ -111,10 +162,20 @@ mod tests {
         assert_eq!(theme.background, Color32::from_rgb(0x1a, 0x1b, 0x26));
         assert_eq!(theme.accent, Color32::from_rgb(0x7a, 0xa2, 0xf7));
         assert_ne!(theme.hover, theme.surface);
+        assert_ne!(theme.divider, theme.border);
     }
 
     #[test]
-    fn the_windows_font_is_where_it_is_expected() {
+    fn the_windows_fonts_are_where_they_are_expected() {
         assert!(windows_fonts_folder().join(UI_FONT_FILE).is_file());
+        assert!(windows_fonts_folder().join(STRONG_FONT_FILE).is_file());
+    }
+
+    #[test]
+    fn strong_text_is_regular_until_its_font_is_loaded() {
+        assert_eq!(Theme::key_font().family, strong_family());
+        if STRONG_FONT_LOADED.get().is_none() {
+            assert_eq!(strong_family(), FontFamily::Proportional);
+        }
     }
 }

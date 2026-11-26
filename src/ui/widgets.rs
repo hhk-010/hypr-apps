@@ -3,16 +3,21 @@
 use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{self, Color32, FontId, Galley, Pos2, Rect, Response, Sense, TextureHandle, Ui, pos2, vec2};
+use eframe::egui::{
+    self, Color32, Context, FontId, Galley, Id, Pos2, Rect, Response, Sense, TextureHandle, Ui, Vec2, pos2, vec2,
+};
 
 use super::symbols::{self, Symbol};
-use super::theme::{CORNER_RADIUS, ICON_SIZE, ROW_HEIGHT, SIDE_PADDING, Theme};
+use super::theme::{ANSWER_ROW_HEIGHT, CORNER_RADIUS, ICON_SIZE, KEY_CORNER_RADIUS, ROW_HEIGHT, SIDE_PADDING, Theme};
 
 /// Space left between a row's highlight and the window edge.
 const ROW_INSET: f32 = 8.0;
 const TEXT_GAP: f32 = 12.0;
 /// The title never gives up more than this share of a row to the subtitle.
 const TITLE_SHARE: f32 = 0.62;
+/// Space between the calculation and its result in the calculator's row.
+const ANSWER_LINE_GAP: f32 = 1.0;
+const KEY_PADDING: Vec2 = vec2(6.0, 2.5);
 
 /// What a row shows where its icon goes.
 pub enum Picture<'a> {
@@ -48,11 +53,47 @@ pub fn row(ui: &mut Ui, theme: &Theme, row: &Row) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    paint_highlight(ui, theme, rect, row.selected, response.hovered());
-    let text_left = paint_picture(ui, theme, rect, &row.picture);
+    paint_highlight(ui, theme, rect, row.selected, response.hovered() && mouse_is_in_use(ui));
+    let text_left = paint_picture(ui, theme.muted, rect, &row.picture);
     let text_right = paint_tag(ui, theme, rect, row.tag);
     paint_texts(ui, theme, Rect::from_x_y_ranges(text_left..=text_right, rect.y_range()), row);
     response
+}
+
+/// Draws the calculator's row: the calculation in small text above its
+/// result, the way a calculator's display reads.
+pub fn answer_row(ui: &mut Ui, theme: &Theme, row: &Row) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ANSWER_ROW_HEIGHT), Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    paint_highlight(ui, theme, rect, row.selected, response.hovered() && mouse_is_in_use(ui));
+    let text_left = paint_picture(ui, theme.accent, rect, &row.picture);
+    let text_right = paint_tag(ui, theme, rect, row.tag);
+    paint_answer(ui, theme, Rect::from_x_y_ranges(text_left..=text_right, rect.y_range()), row);
+    response
+}
+
+/// The window opens around the pointer, so some row lies under it by chance.
+/// Highlighting that row would look like a second selection, so rows react
+/// to the pointer only once it has moved.
+pub fn forget_the_mouse(ctx: &Context) {
+    ctx.data_mut(|data| data.insert_temp(mouse_in_use_id(), false));
+}
+
+/// Call every frame: notes the first movement of the pointer.
+pub fn notice_the_mouse(ctx: &Context) {
+    if ctx.input(|input| input.pointer.delta() != Vec2::ZERO) {
+        ctx.data_mut(|data| data.insert_temp(mouse_in_use_id(), true));
+    }
+}
+
+fn mouse_is_in_use(ui: &Ui) -> bool {
+    ui.data(|data| data.get_temp(mouse_in_use_id())).unwrap_or(true)
+}
+
+fn mouse_in_use_id() -> Id {
+    Id::unique("mouse-in-use")
 }
 
 fn paint_highlight(ui: &Ui, theme: &Theme, rect: Rect, selected: bool, hovered: bool) {
@@ -65,18 +106,14 @@ fn paint_highlight(ui: &Ui, theme: &Theme, rect: Rect, selected: bool, hovered: 
 }
 
 /// Returns the x where the text may start.
-fn paint_picture(ui: &Ui, theme: &Theme, rect: Rect, picture: &Picture) -> f32 {
-    let centre = pos2(rect.left() + SIDE_PADDING + ICON_SIZE / 2.0, rect.center().y);
+fn paint_picture(ui: &Ui, symbol_colour: Color32, rect: Rect, picture: &Picture) -> f32 {
+    let centre = pos2(rect.left() + ROW_INSET + SIDE_PADDING + ICON_SIZE / 2.0, rect.center().y);
+    let area = Rect::from_center_size(centre, Vec2::splat(ICON_SIZE));
     match picture {
-        Picture::Icon(texture) => paint_icon(ui, texture, Rect::from_center_size(centre, vec2(ICON_SIZE, ICON_SIZE))),
-        Picture::Symbol(symbol) => symbols::paint(
-            ui.painter(),
-            *symbol,
-            Rect::from_center_size(centre, vec2(ICON_SIZE, ICON_SIZE)),
-            theme.muted,
-        ),
+        Picture::Icon(texture) => paint_icon(ui, texture, area),
+        Picture::Symbol(symbol) => symbols::paint(ui.painter(), *symbol, area, symbol_colour),
     }
-    centre.x + ICON_SIZE / 2.0 + TEXT_GAP
+    area.right() + TEXT_GAP
 }
 
 pub fn paint_icon(ui: &Ui, texture: &TextureHandle, rect: Rect) {
@@ -86,7 +123,7 @@ pub fn paint_icon(ui: &Ui, texture: &TextureHandle, rect: Rect) {
 
 /// Returns the x where the text must end.
 fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, tag: &str) -> f32 {
-    let right = rect.right() - SIDE_PADDING;
+    let right = rect.right() - ROW_INSET - SIDE_PADDING;
     if tag.is_empty() {
         return right;
     }
@@ -109,6 +146,16 @@ fn paint_texts(ui: &Ui, theme: &Theme, area: Rect, row: &Row) {
     ui.painter().galley(left_centred(subtitle_left, area, &subtitle), subtitle, theme.muted);
 }
 
+/// The subtitle holds the calculation and the title its result.
+fn paint_answer(ui: &Ui, theme: &Theme, area: Rect, row: &Row) {
+    let calculation = elided(ui, row.subtitle, Theme::detail_font(), theme.muted, area.width());
+    let result = elided(ui, row.title, Theme::answer_font(), theme.text, area.width());
+    let top = area.center().y - (calculation.size().y + ANSWER_LINE_GAP + result.size().y) / 2.0;
+    let result_top = top + calculation.size().y + ANSWER_LINE_GAP;
+    ui.painter().galley(pos2(area.left(), top), calculation, theme.muted);
+    ui.painter().galley(pos2(area.left(), result_top), result, theme.text);
+}
+
 /// Where to put a galley so it starts at `left` and sits mid-height.
 fn left_centred(left: f32, area: Rect, galley: &Galley) -> Pos2 {
     pos2(left, area.center().y - galley.size().y / 2.0)
@@ -119,4 +166,78 @@ pub fn empty_note(ui: &mut Ui, theme: &Theme, note: &str) {
     ui.centered_and_justified(|ui| {
         ui.label(egui::RichText::new(note).color(theme.muted).font(Theme::title_font()));
     });
+}
+
+/// The size a key cap takes for `key`; never narrower than it is tall, so a
+/// single letter does not get a sliver of a cap.
+pub fn key_cap_size(ui: &Ui, key: &str) -> Vec2 {
+    let text = ui.painter().layout_no_wrap(key.to_owned(), Theme::key_font(), Color32::PLACEHOLDER).size();
+    let height = text.y + 2.0 * KEY_PADDING.y;
+    vec2((text.x + 2.0 * KEY_PADDING.x).max(height), height)
+}
+
+/// Draws the name of a key the way it looks on a keyboard.
+pub fn key_cap(ui: &mut Ui, theme: &Theme, key: &str) {
+    let (rect, _) = ui.allocate_exact_size(key_cap_size(ui, key), Sense::hover());
+    let text = ui.painter().layout_no_wrap(key.to_owned(), Theme::key_font(), theme.text);
+    ui.painter().rect_filled(rect, KEY_CORNER_RADIUS, theme.surface);
+    ui.painter().galley(rect.center() - text.size() / 2.0, text, theme.text);
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{CentralPanel, RawInput};
+
+    use super::*;
+
+    /// Runs `draw` in a headless pass, without rendering anything.
+    fn in_a_pass<R>(draw: impl FnOnce(&mut Ui) -> R) -> R {
+        // The pass may call its closure more than once; `draw` runs in the first.
+        let (mut draw, mut result) = (Some(draw), None);
+        let mut output = Context::default().run_ui(RawInput::default(), |ui| {
+            CentralPanel::default().show(ui, |ui| result = draw.take().map(|draw| draw(ui)).or(result.take()));
+        });
+        output.textures_delta.clear();
+        result.unwrap()
+    }
+
+    #[test]
+    fn key_caps_share_a_height_and_are_never_narrower_than_tall() {
+        let (thin, word) = in_a_pass(|ui| (key_cap_size(ui, "i"), key_cap_size(ui, "Enter")));
+        assert_eq!(thin.x, thin.y);
+        assert!(word.x > word.y);
+        assert_eq!(thin.y, word.y);
+    }
+
+    #[test]
+    fn rows_take_the_height_their_kind_is_given() {
+        let theme = Theme::from(&crate::config::ThemeConfig::default());
+        let row = Row {
+            picture: Picture::Symbol(Symbol::Calculator),
+            title: "4",
+            subtitle: "2 + 2",
+            tag: "",
+            selected: true,
+        };
+        let (plain, answer) = in_a_pass(|ui| (super::row(ui, &theme, &row).rect, answer_row(ui, &theme, &row).rect));
+        assert_eq!(plain.height(), ROW_HEIGHT);
+        assert_eq!(answer.height(), ANSWER_ROW_HEIGHT);
+    }
+
+    #[test]
+    fn rows_ignore_the_pointer_from_opening_until_it_moves() {
+        let ctx = Context::default();
+        let in_use = |ctx: &Context| ctx.data(|data| data.get_temp(mouse_in_use_id())).unwrap_or(true);
+        assert!(in_use(&ctx), "nothing was forgotten yet");
+        forget_the_mouse(&ctx);
+        notice_the_mouse(&ctx);
+        assert!(!in_use(&ctx), "the pointer has not moved");
+    }
+
+    #[test]
+    fn long_text_is_cut_to_the_width_it_is_given() {
+        let width =
+            in_a_pass(|ui| elided(ui, &"wide ".repeat(200), Theme::title_font(), Color32::WHITE, 120.0).size().x);
+        assert!(width <= 120.0, "{width}");
+    }
 }

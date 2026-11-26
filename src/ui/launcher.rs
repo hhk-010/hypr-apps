@@ -1,17 +1,33 @@
 //! The apps-and-files view: a query and the ranked results under it.
 
-use eframe::egui::{ScrollArea, Ui};
+use std::borrow::Cow;
+
+use eframe::egui::{Response, ScrollArea, Ui};
 
 use super::icon_cache::{self, IconCache};
 use super::list::Selection;
 use super::symbols::Symbol;
-use super::theme::Theme;
+use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::item::{Item, ItemKind};
 use crate::search::{Catalog, Searcher};
 use crate::usage::Usage;
+use crate::web::{self, SearchUrl};
+use crate::{calculator, paths};
 
-const LIST_TOP_GAP: f32 = 4.0;
+/// Space above the first row and below the last.
+const LIST_GAP: f32 = 6.0;
+
+/// What a search needs besides the query.
+pub struct SearchScope<'a> {
+    pub catalog: &'a Catalog,
+    pub usage: &'a Usage,
+    /// Most apps, files and commands listed.
+    pub limit: usize,
+    pub web_search: &'a SearchUrl,
+    /// Whether an empty query lists the most used apps or nothing at all.
+    pub suggestions: bool,
+}
 
 #[derive(Default)]
 pub struct LauncherView {
@@ -40,14 +56,34 @@ impl LauncherView {
         self.stale = true;
     }
 
+    pub fn has_query(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.results.is_empty()
+    }
+
     /// Searches again if anything changed since the last search.
-    pub fn refresh(&mut self, catalog: &Catalog, usage: &Usage, limit: usize) {
+    pub fn refresh(&mut self, scope: &SearchScope) {
         if !self.stale {
             return;
         }
-        self.results = self.searcher.search(catalog, usage, &self.query, limit);
+        self.results = self.results_for(scope);
         self.selection.clamp(self.results.len());
         self.stale = false;
+    }
+
+    /// A calculation's result first, then what was found, and last the row
+    /// that takes the query to the browser.
+    fn results_for(&mut self, scope: &SearchScope) -> Vec<Item> {
+        if !self.has_query() && !scope.suggestions {
+            return Vec::new();
+        }
+        let found = self.searcher.search(scope.catalog, scope.usage, &self.query, scope.limit);
+        let answer = calculator::item_for(&self.query);
+        let browser = web::item_for(&self.query, scope.web_search);
+        answer.into_iter().chain(found).chain(browser).collect()
     }
 
     pub fn move_selection(&mut self, rows: isize) {
@@ -58,17 +94,23 @@ impl LauncherView {
         self.results.get(self.selection.index)
     }
 
+    /// How tall the list is when nothing has to scroll.
+    pub fn content_height(&self) -> f32 {
+        let rows: f32 = self.results.iter().map(|item| row_height(item.kind)).sum();
+        rows + 2.0 * LIST_GAP
+    }
+
     /// Draws the results. True when a row was clicked; that row is then the
     /// selected one.
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, icons: &mut IconCache) -> bool {
         if self.results.is_empty() {
-            widgets::empty_note(ui, theme, self.empty_note());
+            widgets::empty_note(ui, theme, "Looking for your apps…");
             return false;
         }
         let mut clicked = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_space(LIST_TOP_GAP);
+            ui.add_space(LIST_GAP);
             for (index, item) in self.results.iter().enumerate() {
                 let is_selected = index == self.selection.index;
                 let response = show_item(ui, theme, icons, item, is_selected);
@@ -79,27 +121,35 @@ impl LauncherView {
                     clicked = Some(index);
                 }
             }
+            ui.add_space(LIST_GAP);
         });
         self.selection.scroll_pending = false;
         self.selection.index = clicked.unwrap_or(self.selection.index);
         clicked.is_some()
     }
-
-    fn empty_note(&self) -> &'static str {
-        if self.query.trim().is_empty() { "Looking for your apps…" } else { "No results" }
-    }
 }
 
-fn show_item(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, item: &Item, selected: bool) -> eframe::egui::Response {
+fn row_height(kind: ItemKind) -> f32 {
+    if kind == ItemKind::Calculation { ANSWER_ROW_HEIGHT } else { ROW_HEIGHT }
+}
+
+fn show_item(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, item: &Item, selected: bool) -> Response {
     let icon = icon_cache::source_for_item(item).and_then(|source| icons.get(source));
+    // A file's subtitle is its folder, which reads better with `~` for home.
+    let detail =
+        if item.is_on_disk() { paths::shortened(&item.subtitle) } else { Cow::Borrowed(item.subtitle.as_str()) };
     let row = Row {
         picture: icon.map_or(Picture::Symbol(symbol(item.kind)), Picture::Icon),
         title: &item.title,
-        subtitle: &item.subtitle,
+        subtitle: &detail,
         tag: item.kind_label(),
         selected,
     };
-    widgets::row(ui, theme, &row)
+    if item.kind == ItemKind::Calculation {
+        widgets::answer_row(ui, theme, &row)
+    } else {
+        widgets::row(ui, theme, &row)
+    }
 }
 
 /// Stands in for an icon that is missing or still loading.
@@ -109,6 +159,8 @@ fn symbol(kind: ItemKind) -> Symbol {
         ItemKind::Folder => Symbol::Folder,
         ItemKind::File => Symbol::File,
         ItemKind::Command(_) => Symbol::Command,
+        ItemKind::Web => Symbol::Web,
+        ItemKind::Calculation => Symbol::Calculator,
     }
 }
 
@@ -126,11 +178,21 @@ mod tests {
         }
     }
 
+    fn refresh(view: &mut LauncherView, catalog: &Catalog) {
+        let (usage, web_search) = (Usage::default(), SearchUrl::default());
+        let scope = SearchScope { catalog, usage: &usage, limit: 10, web_search: &web_search, suggestions: true };
+        view.refresh(&scope);
+    }
+
     fn view_with(query: &str) -> LauncherView {
         let mut view = LauncherView { query: query.to_owned(), ..LauncherView::default() };
         view.query_changed();
-        view.refresh(&catalog(), &Usage::default(), 10);
+        refresh(&mut view, &catalog());
         view
+    }
+
+    fn kinds(view: &LauncherView) -> Vec<ItemKind> {
+        view.results.iter().map(|item| item.kind).collect()
     }
 
     #[test]
@@ -155,7 +217,7 @@ mod tests {
         view.move_selection(2);
         view.query = "a".to_owned();
         view.query_changed();
-        view.refresh(&catalog(), &Usage::default(), 10);
+        refresh(&mut view, &catalog());
         assert_eq!(view.selected().unwrap().title, "Alpha");
     }
 
@@ -165,27 +227,61 @@ mod tests {
         view.move_selection(2);
         let smaller = Catalog { apps: vec![Item::app("Alpha", "a")], files: Vec::new(), commands: Vec::new() };
         view.catalog_changed();
-        view.refresh(&smaller, &Usage::default(), 10);
+        refresh(&mut view, &smaller);
         assert_eq!(view.selected().unwrap().title, "Alpha");
     }
 
     #[test]
-    fn nothing_is_selected_without_results_and_reset_clears_the_query() {
+    fn the_browser_row_closes_every_search_and_is_all_there_is_when_nothing_matches() {
+        assert_eq!(kinds(&view_with("alp")), [ItemKind::App, ItemKind::File, ItemKind::Web]);
+        let view = view_with("zzzz");
+        assert_eq!(kinds(&view), [ItemKind::Web]);
+        assert_eq!(view.selected().unwrap().title, "Search the web for \"zzzz\"");
+    }
+
+    #[test]
+    fn a_calculation_is_answered_in_the_first_row() {
+        let view = view_with("6 * 7");
+        assert_eq!(kinds(&view), [ItemKind::Calculation, ItemKind::Web]);
+        assert_eq!(view.selected().unwrap().target, "42");
+    }
+
+    #[test]
+    fn an_empty_query_lists_only_what_can_be_opened() {
         let mut view = view_with("zzzz");
-        assert_eq!(view.selected(), None);
-        view.move_selection(1);
-        assert_eq!(view.selected(), None);
         view.reset();
-        view.refresh(&catalog(), &Usage::default(), 10);
-        assert!(view.query.is_empty());
+        refresh(&mut view, &catalog());
+        assert_eq!(kinds(&view), [ItemKind::App, ItemKind::App, ItemKind::App]);
         assert_eq!(view.selected().unwrap().title, "Alpha");
+    }
+
+    #[test]
+    fn without_suggestions_an_empty_query_lists_nothing() {
+        let (catalog, usage, web_search) = (catalog(), Usage::default(), SearchUrl::default());
+        let scope =
+            SearchScope { catalog: &catalog, usage: &usage, limit: 10, web_search: &web_search, suggestions: false };
+        let mut view = LauncherView { query: "  ".to_owned(), ..LauncherView::default() };
+        view.query_changed();
+        view.refresh(&scope);
+        assert!(view.is_empty());
+        assert_eq!(view.selected(), None);
+        view.query = "alp".to_owned();
+        view.query_changed();
+        view.refresh(&scope);
+        assert_eq!(view.selected().unwrap().title, "Alpha");
+    }
+
+    #[test]
+    fn the_list_is_as_tall_as_its_rows_and_the_gaps_around_them() {
+        assert_eq!(view_with("zzzz").content_height(), ROW_HEIGHT + 2.0 * LIST_GAP);
+        assert_eq!(view_with("6 * 7").content_height(), ANSWER_ROW_HEIGHT + ROW_HEIGHT + 2.0 * LIST_GAP);
     }
 
     #[test]
     fn results_are_not_searched_again_until_something_changes() {
         let mut view = view_with("alp");
         view.query = "beta".to_owned();
-        view.refresh(&catalog(), &Usage::default(), 10);
+        refresh(&mut view, &catalog());
         assert_eq!(view.selected().unwrap().title, "Alpha", "no change was announced");
     }
 }

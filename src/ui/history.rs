@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{
-    self, ColorImage, Frame, Label, Rect, RichText, ScrollArea, TextureHandle, TextureOptions, Ui, vec2,
+    self, ColorImage, Frame, Label, Rect, RichText, ScrollArea, Stroke, TextureHandle, TextureOptions, Ui, vec2,
 };
 
 use super::icon_cache::{self, IconCache};
@@ -15,7 +15,7 @@ use super::theme::Theme;
 use super::widgets::{self, Picture, Row};
 use crate::clipboard::formats;
 use crate::clipboard::store::{ClipContent, ClipEntry, ClipboardStore};
-use crate::log;
+use crate::{log, paths};
 
 /// Share of the window's width given to the list.
 const LIST_SHARE: f32 = 0.42;
@@ -202,7 +202,9 @@ impl HistoryView {
         }
         let list_width = ui.available_width() * LIST_SHARE;
         let list = egui::Panel::left("history-list").exact_size(list_width).resizable(false).frame(Frame::NONE);
-        let clicked = list.show(ui, |ui| self.show_list(ui, theme, icons)).inner;
+        let shown = list.show_separator_line(false).show(ui, |ui| self.show_list(ui, theme, icons));
+        let (edge, clicked) = (shown.response.rect, shown.inner);
+        ui.painter().vline(edge.right(), edge.y_range(), Stroke::new(1.0, theme.divider));
         egui::CentralPanel::default()
             .frame(Frame::new().inner_margin(PREVIEW_PADDING))
             .show(ui, |ui| self.show_preview(ui, theme, icons));
@@ -332,7 +334,7 @@ fn show_file(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, path: &Path) {
     let row = Row {
         picture: icon.map_or(Picture::Symbol(Symbol::File), Picture::Icon),
         title: &file_name(path),
-        subtitle: &folder,
+        subtitle: &paths::shortened(&folder),
         tag: if exists { "" } else { "missing" },
         selected: false,
     };
