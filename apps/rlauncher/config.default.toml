@@ -1,8 +1,8 @@
-# wLauncher configuration.
+# rLauncher configuration.
 #
-# wLauncher reads this file each time its window opens, so an edit takes effect
+# rLauncher reads this file each time its window opens, so an edit takes effect
 # on the next hotkey press; there is no need to restart. A mistake here never
-# stops wLauncher: it falls back to the defaults and names the problem in a
+# stops rLauncher: it falls back to the defaults and names the problem in a
 # banner at the top of its window.
 #
 # Paths may start with ~ for your user folder and may use %VARIABLES%. Use
@@ -12,7 +12,7 @@
 # Modifiers: Ctrl, Alt, Shift, Win. Keys: a letter, a digit, Space, Enter, Tab,
 # F1 to F24, or one of ; = , - . / ` [ \ ] '
 # Set a hotkey to "" to turn it off, for example when another tool starts
-# wLauncher with `wLauncher --launcher` or `wLauncher --clipboard` instead.
+# rLauncher with `rLauncher --launcher` or `rLauncher --clipboard` instead.
 launcher = "Alt+Space"
 clipboard = "Alt+Shift+V"
 
@@ -69,5 +69,5 @@ muted = "#737aa2"
 accent = "#7aa2f7"
 
 [general]
-# Start wLauncher when you sign in to Windows.
+# Start rLauncher when you sign in to Windows.
 start_at_login = false

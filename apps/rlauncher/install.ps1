@@ -1,5 +1,5 @@
-# Builds wLauncher and installs it for the current user: the program goes to
-# %LOCALAPPDATA%\Programs\wLauncher, gets a Start Menu shortcut, and is started
+# Builds rLauncher and installs it for the current user: the program goes to
+# %LOCALAPPDATA%\Programs\rLauncher, gets a Start Menu shortcut, and is started
 # in the background. Run it again after a change to update the installed copy.
 #
 # -Uninstall removes the program, the shortcut and the sign-in entry. The config
@@ -7,13 +7,13 @@
 [CmdletBinding()]
 param(
     [switch] $Uninstall,
-    [string] $InstallFolder = (Join-Path $env:LOCALAPPDATA 'Programs\wLauncher'),
+    [string] $InstallFolder = (Join-Path $env:LOCALAPPDATA 'Programs\rLauncher'),
     [string] $ShortcutFolder = [Environment]::GetFolderPath('Programs')
 )
 
 $ErrorActionPreference = 'Stop'
 
-$ProgramName = 'wLauncher'
+$ProgramName = 'rLauncher'
 # Cargo builds every app in the workspace into the target folder at its root.
 $BuiltProgram = Join-Path $PSScriptRoot "..\..\target\release\$ProgramName.exe"
 $InstalledProgram = Join-Path $InstallFolder "$ProgramName.exe"
@@ -49,7 +49,7 @@ function Copy-ProgramToInstallFolder {
     Copy-Item -LiteralPath $BuiltProgram -Destination $InstalledProgram -Force
 }
 
-# The shortcut lists wLauncher in the Start Menu, for starting it by hand.
+# The shortcut lists rLauncher in the Start Menu, for starting it by hand.
 function Set-StartMenuShortcut {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
     $link.TargetPath = $InstalledProgram

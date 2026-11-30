@@ -1,5 +1,5 @@
 //! A launcher hands its environment to everything it opens. Started from a
-//! terminal or a script, wLauncher would pass on that shell's private variables
+//! terminal or a script, rLauncher would pass on that shell's private variables
 //! and its out-of-date PATH, so it swaps what it inherited for the environment
 //! a new sign-in gets, which is what Explorer gives the programs it starts.
 
@@ -143,17 +143,17 @@ mod tests {
         assert!(is_replaceable(OsStr::new("PATH")));
         assert!(is_replaceable(OsStr::new("CLAUDE_CODE_CHILD_SESSION")));
         assert!(!is_replaceable(OsStr::new("=C:")));
-        assert!(!is_replaceable(OsStr::new("wlauncher_home")));
+        assert!(!is_replaceable(OsStr::new("rlauncher_home")));
     }
 
     #[test]
     fn sign_in_variables_come_from_windows_not_from_this_process() {
         // SAFETY: Windows locks its environment itself, and no other test reads this name.
-        unsafe { env::set_var("WLAUNCHER_ONLY_IN_THIS_PROCESS", "1") };
+        unsafe { env::set_var("RLAUNCHER_ONLY_IN_THIS_PROCESS", "1") };
         let variables = sign_in_variables().unwrap();
         for expected in ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "SystemRoot", "Path", "TEMP"] {
             assert!(value_of(&variables, expected).is_some_and(|value| !value.is_empty()), "{expected}");
         }
-        assert_eq!(value_of(&variables, "WLAUNCHER_ONLY_IN_THIS_PROCESS"), None);
+        assert_eq!(value_of(&variables, "RLAUNCHER_ONLY_IN_THIS_PROCESS"), None);
     }
 }

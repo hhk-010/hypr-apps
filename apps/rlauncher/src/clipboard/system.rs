@@ -209,7 +209,7 @@ mod tests {
     #[test]
     #[ignore = "replaces the real clipboard"]
     fn text_round_trips_through_the_clipboard() {
-        let text = "wLauncher test — naïve 日本語 🎉\r\nsecond line";
+        let text = "rLauncher test — naïve 日本語 🎉\r\nsecond line";
         write_text(text).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Text(text.to_owned())));
     }
@@ -219,7 +219,7 @@ mod tests {
     fn files_round_trip_through_the_clipboard() {
         let paths = vec![
             PathBuf::from(r"C:\Windows\System32\notepad.exe"),
-            PathBuf::from(r"C:\wLauncher test\Résumé — final.pdf"),
+            PathBuf::from(r"C:\rLauncher test\Résumé — final.pdf"),
         ];
         write_files(&paths).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Files(paths)));

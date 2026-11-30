@@ -71,7 +71,7 @@ pub fn allow_foreground_for(window: HWND) {
     }
 }
 
-/// Hands every page wLauncher is not using right now back to Windows. Nothing
+/// Hands every page rLauncher is not using right now back to Windows. Nothing
 /// is lost: a page is read back in the moment it is touched again.
 pub fn release_unused_memory() {
     let everything = usize::MAX;

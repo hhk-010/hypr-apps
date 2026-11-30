@@ -1,4 +1,4 @@
-//! Global hotkeys, and the message window a second `wLauncher` process uses to
+//! Global hotkeys, and the message window a second `rLauncher` process uses to
 //! tell the running one what to do.
 
 use std::sync::mpsc::{Sender, channel};
@@ -22,7 +22,7 @@ const MOD_NOREPEAT: u32 = 0x4000;
 const VK_F1: u32 = 0x70;
 const FUNCTION_KEYS: std::ops::RangeInclusive<u32> = 1..=24;
 
-/// Posted by another `wLauncher` process; the mode index travels in `wParam`.
+/// Posted by another `rLauncher` process; the mode index travels in `wParam`.
 const WM_APP_TOGGLE: u32 = WM_APP + 1;
 const WM_APP_REBIND: u32 = WM_APP + 2;
 const WM_APP_QUIT: u32 = WM_APP + 3;
@@ -57,7 +57,7 @@ pub fn parse(text: &str) -> Result<Option<Hotkey>, String> {
 }
 
 fn unknown_key(part: &str, text: &str) -> String {
-    format!("\"{part}\" in \"{text}\" is not a key wLauncher knows")
+    format!("\"{part}\" in \"{text}\" is not a key rLauncher knows")
 }
 
 fn modifier(name: &str) -> Option<u32> {
@@ -132,7 +132,7 @@ fn character_key(name: &str) -> Option<u32> {
     Some(code)
 }
 
-/// What a second `wLauncher` process can ask of the running one.
+/// What a second `rLauncher` process can ask of the running one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Remote {
     Toggle(Mode),
@@ -152,13 +152,13 @@ pub fn send_to_running_instance(remote: Remote) -> bool {
     win::post(window, message, value).is_ok()
 }
 
-/// Whether a wLauncher with the same home is already running.
+/// Whether an rLauncher with the same home is already running.
 pub fn is_running() -> bool {
     win::find_message_window(&message_window_title()).is_some()
 }
 
 fn message_window_title() -> String {
-    format!("wLauncherMessages:{}", paths::instance_id())
+    format!("rLauncherMessages:{}", paths::instance_id())
 }
 
 /// Owns the listener thread; the thread ends with the process.

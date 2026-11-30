@@ -91,7 +91,7 @@ enum Action {
     Secondary,
 }
 
-pub struct WLauncherApp {
+pub struct RLauncherApp {
     config: Config,
     /// When the config file was last read, to notice an edit.
     config_stamp: Option<SystemTime>,
@@ -111,7 +111,7 @@ pub struct WLauncherApp {
     window: WindowState,
 }
 
-impl WLauncherApp {
+impl RLauncherApp {
     /// Starts the background threads and, if `first_mode` is given, opens the
     /// window in that mode straight away.
     pub fn new(cc: &eframe::CreationContext<'_>, loaded: LoadedConfig, first_mode: Option<Mode>) -> Self {
@@ -230,7 +230,7 @@ impl WLauncherApp {
     }
 
     /// The windowing library shows the window by itself once the first frame
-    /// is painted, even when wLauncher starts in the background. The window
+    /// is painted, even when rLauncher starts in the background. The window
     /// starts off screen so that is never seen, and is hidden again here.
     fn hide_if_shown_uninvited(&mut self, ctx: &egui::Context) {
         if !self.window.shown && win::is_visible(win::hwnd(self.window.handle)) {
@@ -250,7 +250,7 @@ impl WLauncherApp {
         self.notice = None;
     }
 
-    /// Alt+F4 and the like close the window; wLauncher hides instead and keeps
+    /// Alt+F4 and the like close the window; rLauncher hides instead and keeps
     /// running, since only its own Quit command should stop it.
     fn stay_alive_on_close(&mut self, ctx: &egui::Context) {
         let close_requested = ctx.input(|input| input.viewport().close_requested());
@@ -281,7 +281,7 @@ impl WLauncherApp {
         self.apply_config_changes(ctx, &previous);
     }
 
-    /// Pushes each changed section to the part of wLauncher that uses it.
+    /// Pushes each changed section to the part of rLauncher that uses it.
     fn apply_config_changes(&mut self, ctx: &egui::Context, previous: &Config) {
         let config = &self.config;
         if config.files != previous.files {
@@ -409,7 +409,7 @@ impl WLauncherApp {
     }
 
     /// Puts the selected entry back on the clipboard and, on Enter, pastes it
-    /// into the window wLauncher was opened from.
+    /// into the window rLauncher was opened from.
     fn paste_selected(&mut self, ctx: &egui::Context, action: Action) {
         let Some(entry) = self.history.selected().cloned() else { return };
         let image_file = self.history.image_file(entry.id);
@@ -533,7 +533,7 @@ impl WLauncherApp {
     }
 }
 
-impl eframe::App for WLauncherApp {
+impl eframe::App for RLauncherApp {
     /// Runs even while the window is hidden, which is how a hotkey press
     /// reaches it.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {

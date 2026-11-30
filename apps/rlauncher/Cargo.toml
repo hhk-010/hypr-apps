@@ -1,12 +1,12 @@
 [package]
-name = "wlauncher"
+name = "rlauncher"
 version = "0.1.0"
 edition = "2024"
 description = "A small keyboard launcher for Windows: apps, files in chosen folders, clipboard history."
 
 # The program keeps the capital L of its name; the package follows Cargo's lowercase rule.
 [[bin]]
-name = "wLauncher"
+name = "rLauncher"
 path = "src/main.rs"
 
 [dependencies]

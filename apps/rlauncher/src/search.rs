@@ -125,7 +125,7 @@ fn best_first(left: &Ranked, right: &Ranked) -> Ordering {
         .then_with(|| left.item.title.cmp(&right.item.title))
 }
 
-/// With nothing typed: apps, most opened first, then wLauncher's own commands.
+/// With nothing typed: apps, most opened first, then rLauncher's own commands.
 fn suggestions(catalog: &Catalog, usage: &Usage, limit: usize) -> Vec<Item> {
     let mut apps: Vec<&Item> = catalog.apps.iter().collect();
     apps.sort_by(|left, right| {
@@ -259,14 +259,14 @@ mod tests {
     }
 
     /// Times indexing and searching a real folder of yours:
-    /// `$env:WLAUNCHER_BENCH_FOLDER = 'D:\Projects'`
+    /// `$env:RLAUNCHER_BENCH_FOLDER = 'D:\Projects'`
     /// `cargo test --release -- --ignored --nocapture times_a_real_folder`
     #[test]
     #[ignore = "a benchmark, run by hand"]
     fn times_a_real_folder() {
         use std::time::Instant;
 
-        let folder = std::env::var("WLAUNCHER_BENCH_FOLDER").expect("set WLAUNCHER_BENCH_FOLDER to a folder");
+        let folder = std::env::var("RLAUNCHER_BENCH_FOLDER").expect("set RLAUNCHER_BENCH_FOLDER to a folder");
         let config = crate::config::FilesConfig { folders: vec![folder], ..Default::default() };
         let started = Instant::now();
         let catalog = Catalog { files: crate::files::index(&config), ..Catalog::default() };

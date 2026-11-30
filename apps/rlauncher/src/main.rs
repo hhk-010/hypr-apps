@@ -1,4 +1,4 @@
-//! wLauncher: a small keyboard launcher for apps, files in chosen folders, and
+//! rLauncher: a small keyboard launcher for apps, files in chosen folders, and
 //! clipboard history.
 
 // No console window; problems go to the log file instead.
@@ -39,7 +39,7 @@ const OFF_SCREEN: [f32; 2] = [-30000.0, -30000.0];
 /// What the command line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Request {
-    /// Open the window in this mode, starting wLauncher if it is not running.
+    /// Open the window in this mode, starting rLauncher if it is not running.
     Show(Mode),
     /// Start without opening the window, as at sign-in.
     Background,
@@ -47,8 +47,8 @@ enum Request {
 }
 
 impl Request {
-    /// No argument means the launcher, so starting wLauncher by hand shows
-    /// something. An argument wLauncher does not know is treated the same.
+    /// No argument means the launcher, so starting rLauncher by hand shows
+    /// something. An argument rLauncher does not know is treated the same.
     fn parse(arguments: impl IntoIterator<Item = String>) -> Self {
         match arguments.into_iter().next().as_deref() {
             Some("--clipboard") => Self::Show(Mode::Clipboard),
@@ -58,7 +58,7 @@ impl Request {
         }
     }
 
-    /// What a wLauncher that is already running should do about it.
+    /// What an rLauncher that is already running should do about it.
     fn for_running_instance(self) -> Option<Remote> {
         match self {
             Self::Show(mode) => Some(Remote::Toggle(mode)),
@@ -92,13 +92,13 @@ fn main() {
     }
 }
 
-/// Creates the window and runs until wLauncher quits. The window is made far
-/// off screen because the windowing library shows it once at start; wLauncher
+/// Creates the window and runs until rLauncher quits. The window is made far
+/// off screen because the windowing library shows it once at start; rLauncher
 /// hides it again and moves it into view each time it is asked for.
 fn run(loaded: LoadedConfig, first_mode: Option<Mode>) -> eframe::Result {
     let window = &loaded.config.window;
     let viewport = ViewportBuilder::default()
-        .with_title("wLauncher")
+        .with_title("rLauncher")
         .with_inner_size([window.width, window.height])
         .with_position(OFF_SCREEN)
         .with_decorations(false)
@@ -108,9 +108,9 @@ fn run(loaded: LoadedConfig, first_mode: Option<Mode>) -> eframe::Result {
         .with_visible(false);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
-        "wLauncher",
+        "rLauncher",
         options,
-        Box::new(move |cc| Ok(Box::new(ui::WLauncherApp::new(cc, loaded, first_mode)))),
+        Box::new(move |cc| Ok(Box::new(ui::RLauncherApp::new(cc, loaded, first_mode)))),
     )
 }
 

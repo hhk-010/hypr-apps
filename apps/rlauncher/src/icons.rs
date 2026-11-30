@@ -196,6 +196,6 @@ mod tests {
     #[test]
     fn a_missing_file_has_no_icon() {
         com();
-        assert_eq!(load(r"C:\no\such\wlauncher-file.xyz"), None);
+        assert_eq!(load(r"C:\no\such\rlauncher-file.xyz"), None);
     }
 }

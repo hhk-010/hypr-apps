@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn opening_something_that_does_not_exist_is_an_error() {
-        let missing = Item::path(Path::new(r"C:\no\such\wlauncher-file.xyz"), false);
+        let missing = Item::path(Path::new(r"C:\no\such\rlauncher-file.xyz"), false);
         assert!(open(&missing).is_err());
     }
 

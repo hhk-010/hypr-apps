@@ -49,7 +49,7 @@ fn watch(store: &Mutex<ClipboardStore>, ui: &UiSender) {
 }
 
 fn listening_window() -> windows::core::Result<HWND> {
-    let window = win::create_message_window("wLauncherClipboardWatcher")?;
+    let window = win::create_message_window("rLauncherClipboardWatcher")?;
     unsafe { AddClipboardFormatListener(window) }?;
     Ok(window)
 }

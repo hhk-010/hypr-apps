@@ -10,4 +10,4 @@ mod symbols;
 mod theme;
 mod widgets;
 
-pub use app::WLauncherApp;
+pub use app::RLauncherApp;

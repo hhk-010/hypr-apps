@@ -26,7 +26,7 @@ pub enum ItemKind {
     Calculation,
 }
 
-/// Things wLauncher does itself, listed next to the apps.
+/// Things rLauncher does itself, listed next to the apps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     ClipboardHistory,
@@ -44,9 +44,9 @@ impl Command {
         match self {
             Self::ClipboardHistory => "Clipboard History",
             Self::ClearClipboard => "Clear Clipboard History",
-            Self::OpenConfig => "Open wLauncher Config",
+            Self::OpenConfig => "Open rLauncher Config",
             Self::Reindex => "Reindex Apps and Files",
-            Self::Quit => "Quit wLauncher",
+            Self::Quit => "Quit rLauncher",
         }
     }
 
@@ -56,7 +56,7 @@ impl Command {
             Self::ClearClipboard => "Forget everything copied so far",
             Self::OpenConfig => "Edit hotkeys, search folders and colours",
             Self::Reindex => "Scan the search folders again now",
-            Self::Quit => "Stop wLauncher until it is started again",
+            Self::Quit => "Stop rLauncher until it is started again",
         }
     }
 }

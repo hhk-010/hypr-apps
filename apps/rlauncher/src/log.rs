@@ -1,4 +1,4 @@
-//! A plain text log. wLauncher has no console, so problems that do not belong in
+//! A plain text log. rLauncher has no console, so problems that do not belong in
 //! front of the user are written here instead.
 
 use std::fmt::Display;

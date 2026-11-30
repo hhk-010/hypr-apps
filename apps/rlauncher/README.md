@@ -1,4 +1,4 @@
-# wLauncher
+# rLauncher
 
 A small keyboard launcher for Windows: open apps, find files and folders in the
 folders you choose, do a quick sum, search the web, and browse what you copied.
@@ -7,7 +7,7 @@ settings window; everything is one commented config file.
 
 ## Install
 
-wLauncher is a Rust program, so it needs [Rust](https://rustup.rs). From this
+rLauncher is a Rust program, so it needs [Rust](https://rustup.rs). From this
 folder:
 
 ```powershell
@@ -15,12 +15,12 @@ folder:
 ```
 
 The script builds the optimised program, copies it to
-`%LOCALAPPDATA%\Programs\wLauncher`, adds a Start Menu shortcut and starts it in
+`%LOCALAPPDATA%\Programs\rLauncher`, adds a Start Menu shortcut and starts it in
 the background, so the hotkeys work straight away. Run it again after a change
 to update the installed copy. It is a PowerShell script, so from another shell
 such as Git Bash run `pwsh -File install.ps1`.
 
-- To start wLauncher when you sign in, set `start_at_login = true` in the
+- To start rLauncher when you sign in, set `start_at_login = true` in the
   config.
 - `.\install.ps1 -Uninstall` removes the program, the shortcut and the sign-in
   entry. It keeps the config and the clipboard history.
@@ -30,25 +30,25 @@ To try a build without installing it (Cargo builds into the workspace's
 
 ```powershell
 cargo build --release
-..\..\target\release\wLauncher.exe
+..\..\target\release\rLauncher.exe
 ```
 
 ## Command line
 
-Starting wLauncher by hand opens the launcher. From then on it stays in the
+Starting rLauncher by hand opens the launcher. From then on it stays in the
 background and the hotkeys bring it up. Starting it again, or with a flag, talks
 to the copy that is already running:
 
 | Command                  | What it does                                    |
 | ------------------------ | ----------------------------------------------- |
-| `wLauncher`              | Open the launcher, starting wLauncher if needed |
-| `wLauncher --clipboard`  | Open the clipboard history                      |
-| `wLauncher --background` | Start without opening the window, as at sign-in |
-| `wLauncher --quit`       | Stop the running copy                           |
+| `rLauncher`              | Open the launcher, starting rLauncher if needed |
+| `rLauncher --clipboard`  | Open the clipboard history                      |
+| `rLauncher --background` | Start without opening the window, as at sign-in |
+| `rLauncher --quit`       | Stop the running copy                           |
 
 The flags let another tool own the keys: bind a key in AutoHotkey or a window
-manager to `wLauncher --clipboard` and set that hotkey to `""` in the config.
-The install does not put wLauncher on `PATH`, so another tool calls it by its
+manager to `rLauncher --clipboard` and set that hotkey to `""` in the config.
+The install does not put rLauncher on `PATH`, so another tool calls it by its
 full path.
 
 This PC builds with the GNU toolchain
@@ -73,18 +73,18 @@ Build Tools. The MSVC toolchain works too.
 Both hotkeys are set in the config. The footer of the window shows what the keys
 do with the selected row. Typing a `\` or `/` searches whole paths, so
 `docs\rep` finds `D:\Docs\Report.pdf`. The launcher also lists its own commands:
-Clipboard History, Clear Clipboard History, Open wLauncher Config, Reindex Apps
-and Files, and Quit wLauncher.
+Clipboard History, Clear Clipboard History, Open rLauncher Config, Reindex Apps
+and Files, and Quit rLauncher.
 
 ## Config
 
-The config lives at `%APPDATA%\wLauncher\config.toml`. wLauncher writes it on
+The config lives at `%APPDATA%\rLauncher\config.toml`. rLauncher writes it on
 first run with every option explained;
-[config.default.toml](config.default.toml) is that file. Run **Open wLauncher
+[config.default.toml](config.default.toml) is that file. Run **Open rLauncher
 Config** from the launcher to edit it.
 
 An edit takes effect the next time the window opens, hotkeys included. A mistake
-never stops wLauncher: it falls back to the defaults and names the problem and
+never stops rLauncher: it falls back to the defaults and names the problem and
 its line in a banner at the top of the window.
 
 To search another folder, add it to `folders`. This is the option that matters
@@ -137,12 +137,12 @@ search_url = "https://duckduckgo.com/?q={query}"
 
 ## Clipboard history
 
-wLauncher records text, pictures, and files copied in Explorer, which covers
+rLauncher records text, pictures, and files copied in Explorer, which covers
 PDFs, documents and anything else: for files it keeps the paths, not copies.
 `Enter` puts the entry back on the clipboard and pastes it into the window you
 came from.
 
-- History is stored unencrypted in `%LOCALAPPDATA%\wLauncher\clipboard`. Set
+- History is stored unencrypted in `%LOCALAPPDATA%\rLauncher\clipboard`. Set
   `enabled = false` under `[clipboard]` to record nothing.
 - Copies that a password manager marks as private are skipped.
 - Copying the same thing again moves it to the top instead of repeating it.
@@ -151,12 +151,12 @@ came from.
 
 | What                    | Where                                    |
 | ----------------------- | ---------------------------------------- |
-| Config                  | `%APPDATA%\wLauncher\config.toml`        |
-| Clipboard history       | `%LOCALAPPDATA%\wLauncher\clipboard`     |
-| How often you open what | `%LOCALAPPDATA%\wLauncher\usage.json`    |
-| Problems, if any        | `%LOCALAPPDATA%\wLauncher\wLauncher.log` |
+| Config                  | `%APPDATA%\rLauncher\config.toml`        |
+| Clipboard history       | `%LOCALAPPDATA%\rLauncher\clipboard`     |
+| How often you open what | `%LOCALAPPDATA%\rLauncher\usage.json`    |
+| Problems, if any        | `%LOCALAPPDATA%\rLauncher\rLauncher.log` |
 
-Setting the `WLAUNCHER_HOME` environment variable moves all of it into that one
+Setting the `RLAUNCHER_HOME` environment variable moves all of it into that one
 folder and makes the copy independent of the real one. Use it to try a change
 without touching your config, history or running instance.
 
@@ -172,8 +172,8 @@ The second command replaces whatever is on the clipboard. The first also reads
 this PC's app list and a few system icons.
 
 [tests/manual/clipboard-stress.ps1](tests/manual/clipboard-stress.ps1) guards
-against one bug that only shows with wLauncher running: reading the clipboard
-too eagerly makes other programs' copies fail. Start wLauncher, run the script,
+against one bug that only shows with rLauncher running: reading the clipboard
+too eagerly makes other programs' copies fail. Start rLauncher, run the script,
 and expect no failures.
 
 ## How it is put together
@@ -203,7 +203,7 @@ Four choices are worth knowing before changing the window code:
   windowing library rewrites window styles when it shows or hides the window, so
   `win::keep_as_tool_window` puts the style back each time.
 - **The window starts off screen.** The library shows a new window once after
-  its first frame. wLauncher lets that happen where nobody sees it, hides the
+  its first frame. rLauncher lets that happen where nobody sees it, hides the
   window, and moves it under the mouse each time it is asked for.
 - **The window is resized to fit what it shows.** The size is asked for whenever
   the wanted one changes and arrives a frame later, so the list is drawn only
@@ -211,12 +211,12 @@ Four choices are worth knowing before changing the window code:
 - **The clipboard is read 150 ms after it changes**, not at once. Many programs
   copy in two steps, and a read in between makes the second step fail.
 
-While hidden and idle wLauncher hands its memory back to Windows, so it holds a
+While hidden and idle rLauncher hands its memory back to Windows, so it holds a
 few megabytes of RAM until the next hotkey press. Most of what it commits is the
 graphics driver.
 
-A launcher passes its environment to everything it opens. So at start wLauncher
+A launcher passes its environment to everything it opens. So at start rLauncher
 drops what it inherited and takes the environment a new sign-in gets, as
 Explorer's programs do. That makes it safe to start from any terminal or script:
 the shell's private variables and an out-of-date `PATH` do not reach the
-programs you open. Only `WLAUNCHER_HOME` is carried over.
+programs you open. Only `RLAUNCHER_HOME` is carried over.

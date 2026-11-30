@@ -6,7 +6,7 @@ and is built for this PC rather than for sharing.
 
 | App                              | Replaces | What it does                                         |
 | -------------------------------- | -------- | ---------------------------------------------------- |
-| [wLauncher](apps/wlauncher/)     | Raycast  | Launch apps, find files, sums, web search, clipboard |
+| [rLauncher](apps/rlauncher/)     | Raycast  | Launch apps, find files, sums, web search, clipboard |
 
 ## Layout
 
@@ -25,12 +25,12 @@ this PC has no MSVC Build Tools. From the root:
 
 ```powershell
 cargo test                               # every app
-cargo test -p wlauncher                  # one app
+cargo test -p rlauncher                  # one app
 cargo clippy --all-targets -- -D warnings
 ```
 
 To install or update an app, run its `install.ps1`, for example
-`.\apps\wlauncher\install.ps1`.
+`.\apps\rlauncher\install.ps1`.
 
 ## Configs and keys
 

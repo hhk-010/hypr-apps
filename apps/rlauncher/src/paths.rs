@@ -1,6 +1,6 @@
-//! Where wLauncher keeps its files.
+//! Where rLauncher keeps its files.
 //!
-//! Setting `WLAUNCHER_HOME` moves everything into that one folder and gives the
+//! Setting `RLAUNCHER_HOME` moves everything into that one folder and gives the
 //! instance its own identity, so a development or test copy never touches the
 //! real config, history or running instance.
 
@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use std::env;
 use std::path::PathBuf;
 
-pub const HOME_OVERRIDE: &str = "WLAUNCHER_HOME";
-const APP_FOLDER: &str = "wLauncher";
+pub const HOME_OVERRIDE: &str = "RLAUNCHER_HOME";
+const APP_FOLDER: &str = "rLauncher";
 
 pub fn config_file() -> PathBuf {
     match home_override() {
@@ -26,7 +26,7 @@ pub fn data_dir() -> PathBuf {
 }
 
 pub fn log_file() -> PathBuf {
-    data_dir().join("wLauncher.log")
+    data_dir().join("rLauncher.log")
 }
 
 pub fn usage_file() -> PathBuf {
@@ -45,7 +45,7 @@ pub fn instance_id() -> String {
     }
 }
 
-/// False for a copy running with its own `WLAUNCHER_HOME`.
+/// False for a copy running with its own `RLAUNCHER_HOME`.
 pub fn is_default_instance() -> bool {
     home_override().is_none()
 }
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn keeps_unknown_variables_and_stray_percent_signs() {
-        assert_eq!(expand(r"C:\%WLAUNCHER_NO_SUCH_VARIABLE%\x"), PathBuf::from(r"C:\%WLAUNCHER_NO_SUCH_VARIABLE%\x"));
+        assert_eq!(expand(r"C:\%RLAUNCHER_NO_SUCH_VARIABLE%\x"), PathBuf::from(r"C:\%RLAUNCHER_NO_SUCH_VARIABLE%\x"));
         assert_eq!(expand(r"C:\100% done"), PathBuf::from(r"C:\100% done"));
     }
 
