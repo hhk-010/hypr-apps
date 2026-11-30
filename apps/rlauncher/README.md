@@ -163,18 +163,31 @@ without touching your config, history or running instance.
 ## Tests
 
 ```powershell
-cargo test                                   # unit tests
-cargo test -- --ignored --test-threads=1     # round trips through the real clipboard
+cargo test                                   # unit tests and the program tests
+cargo test --test program                    # only the program tests
+cargo test -- --ignored --test-threads=1     # the real clipboard and the window
 cargo clippy --all-targets -- -D warnings
 ```
 
-The second command replaces whatever is on the clipboard. The first also reads
-this PC's app list and a few system icons.
+The unit tests sit at the bottom of each file in `src`. They also read this PC's
+app list and a few system icons.
 
-[tests/manual/clipboard-stress.ps1](tests/manual/clipboard-stress.ps1) guards
-against one bug that only shows with rLauncher running: reading the clipboard
-too eagerly makes other programs' copies fail. Start rLauncher, run the script,
-and expect no failures.
+[tests/program.rs](tests/program.rs) starts the built `rLauncher.exe` the way
+sign-in, a hotkey tool and `--quit` do, and checks what a user would see: the
+first run writes the config, a second start hands over to the running copy,
+`--quit` stops it, and a broken config does not stop it. Each copy gets its own
+`RLAUNCHER_HOME`, so it runs beside the copy in everyday use without touching
+its config, history or messages. Most also get a config with the hotkeys,
+folders and clipboard switched off; the two that test the first run and a broken
+config run on the defaults for the second they are up. The copies stay hidden.
+
+The ignored tests replace whatever is on the clipboard, and one of them opens
+the window under the mouse. They also run
+[tests/manual/clipboard-stress.ps1](tests/manual/clipboard-stress.ps1), whose
+copies end up in the everyday copy's history if it is running. That script
+guards against a bug that only shows with rLauncher running: reading the
+clipboard too eagerly makes other programs' copies fail. It also works on its
+own: start rLauncher, run the script, and expect no failures.
 
 ## How it is put together
 
