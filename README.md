@@ -7,6 +7,11 @@ and is built for this PC rather than for sharing.
 | App                              | Replaces | What it does                                         |
 | -------------------------------- | -------- | ---------------------------------------------------- |
 | [rLauncher](apps/rlauncher/)     | Raycast  | Launch apps, find files, sums, web search, clipboard |
+| [rPDF](apps/rpdf/)               | MuPDF    | Read PDFs with Vim keys                              |
+
+Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`. The
+program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
+the same name in lower case, as Cargo requires.
 
 ## Layout
 
@@ -28,6 +33,9 @@ cargo test                               # every app
 cargo test -p rlauncher                  # one app
 cargo clippy --all-targets -- -D warnings
 ```
+
+rPDF draws pages with PDFium, a library that is downloaded rather than kept in
+git. Run `.\apps\rpdf\get-pdfium.ps1` once before the first `cargo test`.
 
 To install or update an app, run its `install.ps1`, for example
 `.\apps\rlauncher\install.ps1`.

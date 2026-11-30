@@ -1,0 +1,29 @@
+[package]
+name = "rpdf"
+version = "0.1.0"
+edition = "2024"
+description = "A small PDF viewer for Windows, driven by Vim keys."
+
+# The program keeps the capitals of its name; the package follows Cargo's lowercase rule.
+[[bin]]
+name = "rPDF"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+# `pdfium_8125` must match the PDFium build get-pdfium.ps1 downloads. `thread_safe`
+# lets the one loaded PDFium be shared, which the tests do from several threads.
+pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+
+[dependencies.windows]
+version = "0.62.2"
+features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+tempfile = "3.27.0"

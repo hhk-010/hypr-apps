@@ -1,1 +1,3 @@
 /target
+# PDFium is downloaded by apps/rpdf/get-pdfium.ps1, not kept in git.
+/apps/rpdf/pdfium/

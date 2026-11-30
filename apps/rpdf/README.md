@@ -1,0 +1,145 @@
+# rPDF
+
+A small PDF viewer for Windows, driven by Vim keys. It shows the pages in one
+column and a status line under them, and nothing else: no toolbar, no menus,
+no sidebar. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
+the PDF engine in Chrome.
+
+## Install
+
+rPDF is a Rust program, so it needs [Rust](https://rustup.rs). From this
+folder:
+
+```powershell
+.\install.ps1
+```
+
+The script builds the optimised program, downloads PDFium (see below), and
+copies both to `%LOCALAPPDATA%\Programs\rPDF`. It adds a Start Menu shortcut
+and puts rPDF in Explorer's **Open with** list for PDFs. Run it again after a
+change to update the installed copy; close rPDF first, since an open copy
+locks its program file.
+
+- Windows lets only you choose the default app for a file type. To open PDFs in
+  rPDF with a double-click, right-click any PDF, choose **Open with > Choose
+  another app**, pick rPDF and tick **Always**.
+- `.\install.ps1 -Uninstall` removes the program, PDFium, the shortcut and the
+  **Open with** entry.
+
+To try a build without installing it:
+
+```powershell
+.\get-pdfium.ps1                 # once
+cargo run -- some.pdf
+```
+
+## PDFium
+
+rPDF loads `pdfium.dll` while running. [get-pdfium.ps1](get-pdfium.ps1)
+downloads a prebuilt copy from
+[bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) into
+`pdfium\`, which git ignores. It is pinned to build 8125, the one the
+`pdfium_8125` feature in [Cargo.toml](Cargo.toml) is written for, and the
+download is checked against a known SHA-256 before it is used. To move to a
+newer PDFium, change the build number and hash in the script and the feature in
+`Cargo.toml` together.
+
+The installed program loads the copy next to it. A development build loads the
+one in `pdfium\`.
+
+## Opening a file
+
+- `rPDF some.pdf` from a terminal or a shortcut, or **Open with** in Explorer.
+- Drop a PDF on the window.
+- `o` opens the Windows file dialog.
+
+Each file opens in its own window. Opening the same file again in a window, or
+pressing `R`, reloads it in place, which suits a PDF that another program
+rewrites, such as LaTeX output.
+
+## Keys
+
+A number typed first repeats a key or names a page: `5j` scrolls five steps,
+`12G` goes to page 12. The status line shows what has been typed so far.
+
+| Keys                                       | Action                                         |
+| ------------------------------------------ | ---------------------------------------------- |
+| `j` `k` or `Down` `Up`                     | Scroll down or up                              |
+| `h` `l` or `Left` `Right`                  | Scroll left or right, when zoomed in           |
+| `Ctrl + d` `Ctrl + u`                      | Half a screen down or up                       |
+| `Ctrl + f` `Ctrl + b`, `Space` `Shift + Space`, `Page Down` `Page Up` | A screen down or up |
+| `J` `K`                                    | Next or previous page                          |
+| `gg` or `Home`, `G` or `End`               | First or last page                             |
+| `12G`, `12gg` or `:12` then `Enter`        | Page 12                                        |
+| `+` or `=`, `-`                            | Zoom in, out                                   |
+| `s`                                        | Fit the page width to the window               |
+| `a`                                        | Fit the whole page in the window               |
+| `r`                                        | Turn the pages a quarter turn clockwise        |
+| `i`                                        | Dark pages: colours inverted, for night reading |
+| `/` then text then `Enter`                 | Search forwards                                |
+| `?` then text then `Enter`                 | Search backwards                               |
+| `n` `N`                                    | Next or previous match, the way the search went |
+| `Esc`                                      | Clear the search and any message               |
+| `R`                                        | Reload the file                                |
+| `o`                                        | Open another file                              |
+| `F11`                                      | Full screen                                    |
+| `q` or `:q`                                | Quit                                           |
+
+Search ignores case unless the text has a capital, like Vim's `smartcase`, and
+an empty search repeats the last one. While typing after `/`, `?` or `:`,
+`Backspace` deletes, `Ctrl + u` clears the line, and `Esc` or `Backspace` on an
+empty line closes it.
+
+The mouse works too: the wheel scrolls (with `Shift` sideways), `Ctrl` with the
+wheel zooms around the pointer, and dragging moves the pages.
+
+The status line shows the file or the search on the left, and on the right any
+count being typed, the page, the zoom (`width` or `page` when it follows the
+window), the turn, and `dark`.
+
+## Tests
+
+```powershell
+.\get-pdfium.ps1                             # once; the tests load PDFium
+cargo test -p rpdf
+cargo clippy --all-targets -- -D warnings
+```
+
+The tests write small PDFs with PDFium, then open, draw, turn and search them
+through the same thread the window uses. The keys, the page layout and the
+search results have tests of their own that need no PDFium.
+
+[tests/manual/keys.ps1](tests/manual/keys.ps1) checks the keys through the real
+window. It opens a PDF in the debug build, posts a round of keys straight to
+rPDF's window (never to the window you are typing in), and saves a picture of
+the window after each one. Run it from Windows PowerShell and look through the
+pictures:
+
+```powershell
+cargo build -p rpdf
+powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
+```
+
+## How it is put together
+
+| File              | Job                                                         |
+| ----------------- | ----------------------------------------------------------- |
+| `src/main.rs`     | Command line and the window                                 |
+| `src/app.rs`      | The window: state, drawing, keys and mouse, status line     |
+| `src/document.rs` | The thread that holds the PDF: open, draw pages, search     |
+| `src/layout.rs`   | Where each page sits at a zoom and turn                     |
+| `src/keys.rs`     | Vim keys, counts, and the line typed after `/`, `?` and `:` |
+| `src/found.rs`    | Search results and which one is current                     |
+| `src/dialog.rs`   | The file dialog, and the message shown if rPDF crashes      |
+| `get-pdfium.ps1`  | Downloading the pinned PDFium                               |
+| `install.ps1`     | Building, installing, updating and uninstalling             |
+
+PDFium does all its work on one thread, the document thread, so a heavy page
+never holds up the window. The window asks it for pictures of the pages on
+screen, at the size they are drawn in pixels, and then of the pages either side.
+Until a page's picture arrives the page shows as blank paper, and a picture for
+an old zoom is stretched to fit until the new one comes. Pictures more than a
+few pages from the screen are let go, so a long document does not fill the
+graphics memory.
+
+rPDF keeps no files of its own: no config, no history, no log.
