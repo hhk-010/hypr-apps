@@ -1,0 +1,104 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Small Windows-only programs in Rust, each replacing an app that does too much and built for this one PC. It is
+one Cargo workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `README.md`, `install.ps1`
+and tests. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
+workspace root. Code shared by two apps goes into a crate under `crates/` once a second app needs it, not before.
+
+Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
+
+Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF). The
+`[[bin]]` name keeps that spelling; the folder `apps/<name>` and the package are lowercase. Name a new app by its
+job, never after the app it replaces.
+
+## Commands
+
+The toolchain is `stable-x86_64-pc-windows-gnu`, because this PC has no MSVC Build Tools. Edition 2024; rustfmt
+uses `max_width = 120`.
+
+```powershell
+cargo test                                      # every app: unit tests and program tests
+cargo test -p rlauncher                         # one app
+cargo test -p rlauncher calculator::            # tests whose path contains a filter
+cargo test -p rlauncher --test program          # only the tests that run the built exe
+cargo test -- --ignored --test-threads=1        # real clipboard and on-screen window; run on purpose
+cargo clippy --all-targets -- -D warnings       # must pass
+cargo fmt
+.\apps\rlauncher\install.ps1                    # build release, install, restart the installed copy
+.\apps\rpdf\get-pdfium.ps1                      # once: rPDF's tests and debug builds load PDFium from apps\rpdf\pdfium
+.\apps\rpdf\install.ps1                         # build release, copy rPDF.exe + pdfium.dll, register "Open with"
+cargo run -p rpdf -- some.pdf
+```
+
+Without `apps\rpdf\pdfium\pdfium.dll` the rPDF document tests fail with "run get-pdfium.ps1". PDFium is pinned in
+two places that must move together: `$Build` and `$Sha256` in `get-pdfium.ps1`, and the `pdfium_<build>` feature of
+`pdfium-render` in `apps/rpdf/Cargo.toml`.
+
+The installed rLauncher is normally running (`%LOCALAPPDATA%\Programs\rLauncher\rLauncher.exe`). To run a
+development build beside it, set `RLAUNCHER_HOME` to a scratch folder: that moves config, data and log there
+and gives the copy its own identity, so it neither reads the real files nor hands over to the real instance.
+The ignored tests replace the clipboard contents, and the clipboard one adds entries to the real copy's history.
+
+## rLauncher architecture
+
+`apps/rlauncher/README.md` has a file-by-file table and the window quirks (tool window, starts off screen,
+resizes a frame late, clipboard read 150 ms after a change). Read it before changing `src/ui/` or `src/win.rs`.
+The parts that span several files:
+
+- **One instance per home.** `main.rs` turns the flags into a `Request`. If `hotkey::is_running()` finds the
+  hidden message window titled `rLauncherMessages:<instance id>` (id from `paths::instance_id()`), the new
+  process posts a `WM_APP_*` message to it and exits. Otherwise it starts the window. A second start and a
+  global hotkey both end up in the same `toggle` on the hotkey thread.
+- **Threads talk to the window only through `UiEvent`.** The hotkey listener, indexer, clipboard watcher and
+  icon loader each hold a `UiSender` (`events.rs`), which sends and also wakes egui. `RLauncherApp::logic` in
+  `ui/app.rs` drains the events; it runs while the window is hidden, whereas `ui` returns early then.
+  `ui/app.rs` owns all state and the two views, `LauncherView` and `HistoryView`, which match the two `Mode`s.
+- **`environment::start_fresh()` must run before any thread starts.** It replaces the inherited environment
+  with a fresh sign-in one, keeping only `RLAUNCHER_HOME`, so anything launched does not inherit a terminal's
+  variables.
+- **All file locations come from `paths.rs`.** Never build `%APPDATA%` or `%LOCALAPPDATA%` paths elsewhere,
+  or `RLAUNCHER_HOME` stops isolating a copy.
+- **Config never stops the program.** `config.default.toml` is compiled in with `include_str!` and written on
+  the first run. A unit test checks it matches `Config::default()`, so a new option needs the struct field, its
+  default and a commented entry in that file. A broken file falls back to defaults and shows a banner. The file
+  is re-read when the window opens if its mtime changed; `apply_config_changes` pushes each changed section to
+  the service that uses it, so a new option must be wired in there to apply without a restart.
+- **Clipboard history** is `history.json` plus an `images/` folder under the data dir. It is held in an
+  `Arc<Mutex<ClipboardStore>>` shared by the watcher thread and the window.
+- **Win32 calls live in `win.rs`.** Window handles cross threads as plain `isize`.
+
+## rPDF architecture
+
+- **One thread owns PDFium and the document** (`document.rs`). The window sends `Request`s (`Open`, `Draw`,
+  `Search`) and drains `Reply`s each frame; the thread wakes egui after each reply. Between every unit of work
+  (one page drawn, one page searched) it takes in all waiting requests, and a `Draw` replaces the queue, so it
+  only ever draws what is on screen now. PDFium is loaded once per process into a `static` and shared
+  (`thread_safe` feature), because `pdfium-render` binds the library globally and tests run in parallel.
+- **Generations.** Every `Open`, reloads included, gets a new generation number; replies carry it and the window
+  drops stale ones. A cached picture is reused only if its generation and its `Picture` key (page, pixel size,
+  rotation, dark) both match.
+- **`layout.rs`, `keys.rs` and `found.rs` are pure** and hold the logic worth testing: page positions per zoom
+  and rotation, the Vim key state machine (counts, `g` prefix, the `/` `?` `:` line), and match navigation.
+  `app.rs` is the glue: it turns egui events into `keys::Key`, applies `Action`s to the scroll offset, paints.
+  Typed characters arrive as `Event::Text`; only named keys and Ctrl+letters come from `Event::Key`.
+- **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
+  `layout::area_on` place them on a turned, zoomed page.
+- **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
+  one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
+  that does not follow a key-down, and a real key's own translated character would be typed twice.
+
+## Conventions
+
+- Unit tests sit in `#[cfg(test)] mod tests` at the bottom of each module. Test names are sentences describing
+  behaviour (`a_typed_address_is_opened_as_it_is`). A test that touches the real clipboard or the screen is
+  `#[ignore = "<reason>"]`. rLauncher's `tests/program.rs` runs the built exe, each copy in its own `tempfile`
+  home; its `QUIET_CONFIG` switches off hotkeys, folders and clipboard. rPDF's document tests write their own
+  PDFs with PDFium (`document::tests::write_pdf`) instead of keeping fixtures.
+- Doc comments, READMEs and commit messages are plain English and explain why, not what. Commit subjects are
+  imperative sentences with no prefix (`Open as a search bar and add a calculator and web search`).
+- When a flag, key, config option or module changes, update the app's README too: its tables are the user
+  documentation. A new app also gets a row in the root README's table.
