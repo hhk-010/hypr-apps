@@ -1,47 +1,8 @@
-[package]
-name = "wlauncher"
-version = "0.1.0"
-edition = "2024"
-description = "A small keyboard launcher for Windows: apps, files in chosen folders, clipboard history."
-
-# The program keeps the capital L of its name; the package follows Cargo's lowercase rule.
-[[bin]]
-name = "wLauncher"
-path = "src/main.rs"
-
-[dependencies]
-anyhow = "1.0.105"
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "system_fonts"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "bmp"] }
-nucleo-matcher = "0.3.1"
-raw-window-handle = "0.6.2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-toml = "1.2.3"
-walkdir = "2.5.1"
-
-[dependencies.windows]
-version = "0.62.2"
-features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Dwm",
-    "Win32_Graphics_Gdi",
-    "Win32_Security",
-    "Win32_System_Com",
-    "Win32_System_DataExchange",
-    "Win32_System_Environment",
-    "Win32_System_Memory",
-    "Win32_System_Ole",
-    "Win32_System_Registry",
-    "Win32_System_Threading",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_Shell_Common",
-    "Win32_UI_WindowsAndMessaging",
-]
-
-[dev-dependencies]
-tempfile = "3.27.0"
+# Each folder in apps/ is one program. Release settings live here because Cargo
+# reads profiles only from the workspace root.
+[workspace]
+members = ["apps/*"]
+resolver = "3"
 
 [profile.release]
 codegen-units = 1

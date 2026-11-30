@@ -14,7 +14,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ProgramName = 'wLauncher'
-$BuiltProgram = Join-Path $PSScriptRoot "target\release\$ProgramName.exe"
+# Cargo builds every app in the workspace into the target folder at its root.
+$BuiltProgram = Join-Path $PSScriptRoot "..\..\target\release\$ProgramName.exe"
 $InstalledProgram = Join-Path $InstallFolder "$ProgramName.exe"
 $Shortcut = Join-Path $ShortcutFolder "$ProgramName.lnk"
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
