@@ -24,7 +24,7 @@ use crate::hotkey::HotkeyService;
 use crate::item::{Command, Item, ItemKind};
 use crate::search::Catalog;
 use crate::usage::Usage;
-use crate::{icons, indexer, paths, shell, startup, web, win};
+use crate::{icons, indexer, paths, shell, startup, system, web, win};
 
 /// Opening the window twice within this time does not scan the folders twice.
 const RESCAN_PAUSE: Duration = Duration::from_secs(10);
@@ -97,8 +97,11 @@ pub struct RLauncherApp {
     config_stamp: Option<SystemTime>,
     config_warning: Option<String>,
     hotkey_problems: Vec<String>,
-    /// What went wrong with the last action, shown until the next one.
+    /// What went wrong with the last action, or the question a command asks
+    /// before it runs, shown until the next action.
     notice: Option<String>,
+    /// The command whose question is showing, which the next Enter runs.
+    armed: Option<Command>,
     theme: Theme,
     events: Receiver<UiEvent>,
     services: Services,
@@ -126,6 +129,7 @@ impl RLauncherApp {
             config_warning: loaded.warning,
             hotkey_problems: Vec::new(),
             notice: None,
+            armed: None,
             theme: Theme::from(&loaded.config.theme),
             events,
             history: HistoryView::new(Arc::clone(&services.store)),
@@ -253,7 +257,13 @@ impl RLauncherApp {
 
     fn switch_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        self.clear_notice();
+    }
+
+    /// Anything done after a command has asked its question takes it back.
+    fn clear_notice(&mut self) {
         self.notice = None;
+        self.armed = None;
     }
 
     /// Alt+F4 and the like close the window; rLauncher hides instead and keeps
@@ -336,6 +346,7 @@ impl RLauncherApp {
     }
 
     fn move_selection(&mut self, rows: isize) {
+        self.clear_notice();
         match self.mode {
             Mode::Launcher => self.launcher.move_selection(rows),
             Mode::Clipboard => self.history.move_selection(rows),
@@ -401,17 +412,45 @@ impl RLauncherApp {
     }
 
     fn run(&mut self, ctx: &egui::Context, command: Command) {
+        if !self.confirmed(command) {
+            return;
+        }
         match command {
-            Command::ClipboardHistory => return self.switch_mode(Mode::Clipboard),
-            Command::ClearClipboard => self.history.clear(),
-            Command::Reindex => self.services.rescan(&self.config.files),
-            Command::Quit => return self.quit(ctx),
-            Command::OpenConfig => {
-                self.close_if_done(ctx, shell::open_path(&paths::config_file()));
-                return;
+            Command::ClipboardHistory => self.switch_mode(Mode::Clipboard),
+            Command::Quit => self.quit(ctx),
+            _ => {
+                let outcome = self.carry_out(command);
+                self.close_if_done(ctx, outcome);
             }
         }
-        self.hide(ctx);
+    }
+
+    /// True when `command` may run now. One that cannot be undone shows its
+    /// question instead, and runs when Enter comes again straight after.
+    fn confirmed(&mut self, command: Command) -> bool {
+        let Some(question) = command.question() else { return true };
+        if self.armed == Some(command) {
+            self.armed = None;
+            return true;
+        }
+        self.notice = Some(question.to_owned());
+        self.armed = Some(command);
+        false
+    }
+
+    /// The commands that close the window once they have worked.
+    fn carry_out(&mut self, command: Command) -> Result<()> {
+        match command {
+            Command::OpenConfig => return shell::open_path(&paths::config_file()),
+            Command::Restart => return system::restart(),
+            Command::ShutDown => return system::shut_down(),
+            Command::SignOut => return system::sign_out(),
+            Command::ClearClipboard => self.history.clear(),
+            Command::Reindex => self.services.rescan(&self.config.files),
+            Command::EmptyRecycleBin => system::empty_recycle_bin_in_background(),
+            Command::ClipboardHistory | Command::Quit => {}
+        }
+        Ok(())
     }
 
     /// Puts the selected entry back on the clipboard and, on Enter, pastes it
@@ -522,7 +561,7 @@ impl RLauncherApp {
     }
 
     fn query_changed(&mut self) {
-        self.notice = None;
+        self.clear_notice();
         match self.mode {
             Mode::Launcher => self.launcher.query_changed(),
             Mode::Clipboard => self.history.query_changed(),

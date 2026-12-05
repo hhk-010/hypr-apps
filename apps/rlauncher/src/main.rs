@@ -20,6 +20,7 @@ mod paths;
 mod search;
 mod shell;
 mod startup;
+mod system;
 mod ui;
 mod usage;
 mod web;

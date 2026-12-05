@@ -34,11 +34,24 @@ pub enum Command {
     OpenConfig,
     Reindex,
     Quit,
+    Restart,
+    ShutDown,
+    SignOut,
+    EmptyRecycleBin,
 }
 
 impl Command {
-    pub const ALL: [Self; 5] =
-        [Self::ClipboardHistory, Self::ClearClipboard, Self::OpenConfig, Self::Reindex, Self::Quit];
+    pub const ALL: [Self; 9] = [
+        Self::ClipboardHistory,
+        Self::ClearClipboard,
+        Self::OpenConfig,
+        Self::Reindex,
+        Self::Quit,
+        Self::Restart,
+        Self::ShutDown,
+        Self::SignOut,
+        Self::EmptyRecycleBin,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -47,6 +60,10 @@ impl Command {
             Self::OpenConfig => "Open rLauncher Config",
             Self::Reindex => "Reindex Apps and Files",
             Self::Quit => "Quit rLauncher",
+            Self::Restart => "Restart",
+            Self::ShutDown => "Shut Down",
+            Self::SignOut => "Sign Out",
+            Self::EmptyRecycleBin => "Empty Recycle Bin",
         }
     }
 
@@ -57,6 +74,23 @@ impl Command {
             Self::OpenConfig => "Edit hotkeys, search folders and colours",
             Self::Reindex => "Scan the search folders again now",
             Self::Quit => "Stop rLauncher until it is started again",
+            Self::Restart => "Close every app and start Windows again",
+            Self::ShutDown => "Close every app and turn the PC off",
+            Self::SignOut => "Close every app and end your Windows session",
+            Self::EmptyRecycleBin => "Delete everything in it for good",
+        }
+    }
+
+    /// What the launcher asks before a command that cannot be undone, which
+    /// runs only on a second Enter.
+    pub fn question(self) -> Option<&'static str> {
+        match self {
+            Self::ClearClipboard => Some("Press Enter again to forget everything you copied"),
+            Self::Restart => Some("Press Enter again to restart the PC"),
+            Self::ShutDown => Some("Press Enter again to shut the PC down"),
+            Self::SignOut => Some("Press Enter again to sign out"),
+            Self::EmptyRecycleBin => Some("Press Enter again to empty the Recycle Bin for good"),
+            Self::ClipboardHistory | Self::OpenConfig | Self::Reindex | Self::Quit => None,
         }
     }
 }
@@ -186,5 +220,13 @@ mod tests {
             let item = Item::command(command);
             assert!(!item.title.is_empty() && !item.subtitle.is_empty());
         }
+    }
+
+    #[test]
+    fn only_commands_that_cannot_be_undone_ask_first() {
+        let asking: Vec<Command> = Command::ALL.into_iter().filter(|command| command.question().is_some()).collect();
+        let expected =
+            [Command::ClearClipboard, Command::Restart, Command::ShutDown, Command::SignOut, Command::EmptyRecycleBin];
+        assert_eq!(asking, expected);
     }
 }

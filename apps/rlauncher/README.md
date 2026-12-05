@@ -73,9 +73,26 @@ Build Tools. The MSVC toolchain works too.
 
 Both hotkeys are set in the config. The footer of the window shows what the keys
 do with the selected row. Typing a `\` or `/` searches whole paths, so
-`docs\rep` finds `D:\Docs\Report.pdf`. The launcher also lists its own commands:
-Clipboard History, Clear Clipboard History, Open rLauncher Config, Reindex Apps
-and Files, and Quit rLauncher.
+`docs\rep` finds `D:\Docs\Report.pdf`.
+
+The launcher also lists its own commands:
+
+| Command                 | What it does                                  |
+| ----------------------- | --------------------------------------------- |
+| Clipboard History       | Browse and paste what you copied              |
+| Clear Clipboard History | Forget everything copied so far               |
+| Open rLauncher Config   | Edit hotkeys, search folders and colours      |
+| Reindex Apps and Files  | Scan the search folders again now             |
+| Quit rLauncher          | Stop rLauncher until it is started again      |
+| Restart                 | Close every app and start Windows again       |
+| Shut Down               | Close every app and turn the PC off           |
+| Sign Out                | Close every app and end your Windows session  |
+| Empty Recycle Bin       | Delete everything in it for good, every drive |
+
+The ones that cannot be undone, from Clear Clipboard History down, ask first and
+run on a second `Enter`; anything else you do in between takes the question
+back. Restart, Shut Down and Sign Out let an app with unsaved work ask about it,
+as the Start menu does.
 
 ## Config
 
@@ -203,6 +220,7 @@ own: start rLauncher, run the script, and expect no failures.
 | `src/search.rs`      | Fuzzy ranking of apps, files and commands            |
 | `src/calculator.rs`  | The sums typed into the launcher                     |
 | `src/web.rs`         | The row that takes a query to the browser            |
+| `src/system.rs`      | Restart, shut down, sign out, empty the Recycle Bin  |
 | `src/clipboard/`     | Reading, storing and writing clipboard entries       |
 | `src/hotkey.rs`      | Global hotkeys and messages from a second process    |
 | `src/icons.rs`       | Fetching Explorer's icons on a background thread     |

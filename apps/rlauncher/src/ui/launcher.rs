@@ -9,7 +9,7 @@ use super::list::Selection;
 use super::symbols::Symbol;
 use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
-use crate::item::{Item, ItemKind};
+use crate::item::{Command, Item, ItemKind};
 use crate::search::{Catalog, Searcher};
 use crate::usage::Usage;
 use crate::web::{self, SearchUrl};
@@ -158,6 +158,8 @@ fn symbol(kind: ItemKind) -> Symbol {
         ItemKind::App => Symbol::App,
         ItemKind::Folder => Symbol::Folder,
         ItemKind::File => Symbol::File,
+        ItemKind::Command(Command::Restart | Command::ShutDown | Command::SignOut) => Symbol::Power,
+        ItemKind::Command(Command::EmptyRecycleBin) => Symbol::Bin,
         ItemKind::Command(_) => Symbol::Command,
         ItemKind::Web => Symbol::Web,
         ItemKind::Calculation => Symbol::Calculator,

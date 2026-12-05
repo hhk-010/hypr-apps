@@ -22,6 +22,8 @@ pub enum Symbol {
     Image,
     Web,
     Calculator,
+    Power,
+    Bin,
 }
 
 /// Draws `symbol` to fill `rect`. Shapes are described in a unit square, so
@@ -38,6 +40,8 @@ pub fn paint(painter: &Painter, symbol: Symbol, rect: Rect, colour: Color32) {
         Symbol::Image => pen.image(),
         Symbol::Web => pen.globe(),
         Symbol::Calculator => pen.calculator(),
+        Symbol::Power => pen.power(),
+        Symbol::Bin => pen.bin(),
     }
 }
 
@@ -91,14 +95,21 @@ impl Pen<'_> {
         self.path(&[(0.2, 0.74), (0.46, 0.52), (0.6, 0.64), (0.7, 0.54), (0.82, 0.68)]);
     }
 
-    /// An ellipse centred in the square, as a closed line.
-    fn ellipse(&self, radius_x: f32, radius_y: f32) {
+    /// Part of an ellipse around (0.5, `centre_y`), between two angles given
+    /// in turns, clockwise from the right since the screen's y axis points down.
+    fn arc(&self, centre_y: f32, radius: (f32, f32), turns: (f32, f32)) {
         let point = |step: usize| {
-            let angle = TAU * step as f32 / ELLIPSE_SEGMENTS as f32;
-            (0.5 + radius_x * angle.cos(), 0.5 + radius_y * angle.sin())
+            let turn = turns.0 + (turns.1 - turns.0) * step as f32 / ELLIPSE_SEGMENTS as f32;
+            let angle = TAU * turn;
+            (0.5 + radius.0 * angle.cos(), centre_y + radius.1 * angle.sin())
         };
         let outline: Vec<_> = (0..=ELLIPSE_SEGMENTS).map(point).collect();
         self.path(&outline);
+    }
+
+    /// An ellipse centred in the square, as a closed line.
+    fn ellipse(&self, radius_x: f32, radius_y: f32) {
+        self.arc(0.5, (radius_x, radius_y), (0.0, 1.0));
     }
 
     fn globe(&self) {
@@ -113,6 +124,20 @@ impl Pen<'_> {
         for (x, y) in [(0.38, 0.54), (0.62, 0.54), (0.38, 0.72), (0.62, 0.72)] {
             self.painter.circle_filled(self.at(x, y), 0.045 * self.rect.width(), self.stroke.color);
         }
+    }
+
+    /// The power button's mark: a ring open at the top, a line through the gap.
+    fn power(&self) {
+        self.arc(0.54, (0.32, 0.32), (-0.14, 0.64));
+        self.path(&[(0.5, 0.14), (0.5, 0.5)]);
+    }
+
+    fn bin(&self) {
+        self.path(&[(0.16, 0.26), (0.84, 0.26)]);
+        self.path(&[(0.4, 0.26), (0.4, 0.15), (0.6, 0.15), (0.6, 0.26)]);
+        self.path(&[(0.24, 0.26), (0.3, 0.86), (0.7, 0.86), (0.76, 0.26)]);
+        self.path(&[(0.43, 0.42), (0.43, 0.7)]);
+        self.path(&[(0.57, 0.42), (0.57, 0.7)]);
     }
 }
 
@@ -135,6 +160,8 @@ mod tests {
             Symbol::Image,
             Symbol::Web,
             Symbol::Calculator,
+            Symbol::Power,
+            Symbol::Bin,
         ];
         let mut counts = Vec::new();
         let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
@@ -155,7 +182,7 @@ mod tests {
     #[test]
     fn every_symbol_draws_something() {
         let counts = shape_counts();
-        assert_eq!(counts.len(), 9);
+        assert_eq!(counts.len(), 11);
         assert!(counts.iter().all(|count| *count >= 1), "{counts:?}");
     }
 
