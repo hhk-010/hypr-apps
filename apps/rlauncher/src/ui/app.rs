@@ -199,11 +199,17 @@ impl RLauncherApp {
         widgets::forget_the_mouse(ctx);
         self.refresh_results();
         self.fit_window(ctx, self.wanted_height(SEARCH_BAR_HEIGHT));
-        let full_height = (self.config.window.height * ctx.pixels_per_point()).round() as i32;
-        win::place_on_cursor_monitor(win::hwnd(self.window.handle), full_height);
+        self.place_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
         ctx.request_repaint();
+    }
+
+    /// Win32 places windows in pixels, while egui sizes them in points.
+    fn place_window(&self, ctx: &egui::Context) {
+        let pixels = |points: f32| (points * ctx.pixels_per_point()).round() as i32;
+        let heights = win::Heights { bar: pixels(SEARCH_BAR_HEIGHT), full: pixels(self.config.window.height) };
+        win::place_on_cursor_monitor(win::hwnd(self.window.handle), heights);
     }
 
     fn hide(&mut self, ctx: &egui::Context) {

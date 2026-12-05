@@ -30,9 +30,6 @@ use crate::config::Rgb;
 /// Any number; it only tells our subclass apart from others on the window.
 const TOOL_WINDOW_SUBCLASS_ID: usize = 1;
 
-/// How far down the screen the window's top edge sits, as a share of the
-/// space left over, so the window reads as slightly above centre.
-const TOP_SHARE: f32 = 0.3;
 /// Long enough for the previous window to take focus before the keystroke.
 const PASTE_DELAY: Duration = Duration::from_millis(90);
 
@@ -138,26 +135,34 @@ unsafe fn set_dwm_attribute<T>(window: HWND, attribute: i32, value: &T) -> Resul
     unsafe { DwmSetWindowAttribute(window, DWMWINDOWATTRIBUTE(attribute), pointer, size) }
 }
 
-/// Moves the window onto the monitor under the mouse, a little above centre.
-/// It is placed as if it were `full_height` pixels tall, the tallest it
-/// gets, so its top edge stays where it is while the window grows and shrinks.
-pub fn place_on_cursor_monitor(window: HWND, full_height: i32) {
+/// The window's two heights in pixels: its search bar, which sits on top,
+/// and the tallest the whole window gets.
+#[derive(Debug, Clone, Copy)]
+pub struct Heights {
+    pub bar: i32,
+    pub full: i32,
+}
+
+/// Moves the window onto the monitor under the mouse with its search bar
+/// across the middle of the screen. The window keeps its top edge while it
+/// grows and shrinks, so the results open downwards from the bar.
+pub fn place_on_cursor_monitor(window: HWND, heights: Heights) {
     let (Some(area), Some((width, _))) = (cursor_monitor_work_area(), window_size(window)) else {
         return;
     };
-    let (x, y) = placement(area, (width, full_height));
+    let (x, y) = placement(area, width, heights);
     let keep = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
     unsafe {
         let _ = SetWindowPos(window, None, x, y, 0, 0, keep);
     }
 }
 
-/// Top-left corner for a window of `size` inside `area`, kept on screen.
-fn placement(area: RECT, size: (i32, i32)) -> (i32, i32) {
-    let spare_width = (area.right - area.left - size.0).max(0);
-    let spare_height = (area.bottom - area.top - size.1).max(0);
-    let x = area.left + spare_width / 2;
-    let y = area.top + (spare_height as f32 * TOP_SHARE) as i32;
+/// Top-left corner that centres the bar in `area`. On a screen too short for
+/// the window at its full height below that, it moves up just enough to fit.
+fn placement(area: RECT, width: i32, heights: Heights) -> (i32, i32) {
+    let x = area.left + (area.right - area.left - width).max(0) / 2;
+    let bar_centred = area.top + (area.bottom - area.top - heights.bar) / 2;
+    let y = bar_centred.min(area.bottom - heights.full).max(area.top);
     (x, y)
 }
 
@@ -213,19 +218,28 @@ mod tests {
         RECT { left, top, right, bottom }
     }
 
+    const HEIGHTS: Heights = Heights { bar: 56, full: 480 };
+
     #[test]
-    fn window_is_centred_horizontally_and_above_the_middle() {
-        assert_eq!(placement(area(0, 0, 1920, 1080), (760, 480)), (580, 180));
+    fn the_search_bar_sits_in_the_middle_of_the_screen() {
+        let (x, y) = placement(area(0, 0, 1920, 1080), 760, HEIGHTS);
+        assert_eq!((x, y), (580, 512));
+        assert_eq!(y + HEIGHTS.bar / 2, 1080 / 2);
     }
 
     #[test]
     fn placement_follows_a_monitor_that_does_not_start_at_zero() {
-        assert_eq!(placement(area(-1920, 100, 0, 1180), (760, 480)), (-1340, 280));
+        assert_eq!(placement(area(-1920, 100, 0, 1180), 760, HEIGHTS), (-1340, 612));
+    }
+
+    #[test]
+    fn on_a_short_screen_the_window_moves_up_until_it_fits() {
+        assert_eq!(placement(area(0, 0, 1366, 600), 760, HEIGHTS), (303, 120));
     }
 
     #[test]
     fn a_window_larger_than_the_screen_starts_at_its_corner() {
-        assert_eq!(placement(area(0, 0, 640, 400), (760, 480)), (0, 0));
+        assert_eq!(placement(area(0, 0, 640, 400), 760, HEIGHTS), (0, 0));
     }
 
     #[test]
