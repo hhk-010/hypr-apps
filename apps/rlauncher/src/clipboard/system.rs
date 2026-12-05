@@ -1,6 +1,6 @@
 //! Reads and writes the Windows clipboard.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -29,6 +29,10 @@ const PNG_FORMAT: &str = "PNG";
 /// Tells Explorer whether pasted files are copied or moved.
 const DROP_EFFECT_FORMAT: &str = "Preferred DropEffect";
 const DROP_EFFECT_COPY: u32 = 1;
+/// Marks a copy rLauncher put back from its own history and holds the
+/// entry's id. Without it the watcher would store the copy again, and a
+/// picture's file as a second entry.
+const HISTORY_ENTRY_FORMAT: &str = "rLauncherHistoryEntry";
 
 const FILE_LIST_MAX_BYTES: usize = 4 * 1024 * 1024;
 const FLAG_MAX_BYTES: usize = 64;
@@ -117,6 +121,13 @@ fn read_image(limits: &Limits) -> Result<Option<Captured>> {
     }
 }
 
+/// The history entry on the clipboard, when rLauncher put it back itself.
+pub fn history_entry() -> Result<Option<u64>> {
+    let _clipboard = OpenClipboardGuard::open()?;
+    let marker = format_bytes(registered(HISTORY_ENTRY_FORMAT), FLAG_MAX_BYTES);
+    Ok(marker.and_then(|bytes| Some(u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?))))
+}
+
 fn registered(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(&HSTRING::from(name)) }
 }
@@ -147,23 +158,38 @@ fn format_bytes(format: u32, max_bytes: usize) -> Option<Vec<u8>> {
     }
 }
 
+/// One clipboard format and its data, ready to write.
+pub type Block = (u32, Vec<u8>);
+
 pub fn write_text(text: &str) -> Result<()> {
-    write(&[(u32::from(CF_UNICODETEXT.0), formats::encode_text(text))])
+    write(&[text_block(text)])
 }
 
-/// Puts files on the clipboard the way Explorer does for Ctrl+C.
-pub fn write_files(paths: &[PathBuf]) -> Result<()> {
+pub fn text_block(text: &str) -> Block {
+    (u32::from(CF_UNICODETEXT.0), formats::encode_text(text))
+}
+
+/// Files the way Explorer puts them on the clipboard for Ctrl+C.
+pub fn file_blocks(paths: &[PathBuf]) -> Vec<Block> {
     let copy_effect = DROP_EFFECT_COPY.to_le_bytes().to_vec();
-    write(&[(u32::from(CF_HDROP.0), formats::encode_file_list(paths)), (registered(DROP_EFFECT_FORMAT), copy_effect)])
+    vec![(u32::from(CF_HDROP.0), formats::encode_file_list(paths)), (registered(DROP_EFFECT_FORMAT), copy_effect)]
 }
 
-/// Offers the picture both as PNG and as a plain bitmap, so any program can
-/// paste it.
-pub fn write_image(png: &[u8], image: &RgbaImage) -> Result<()> {
-    write(&[(registered(PNG_FORMAT), png.to_vec()), (u32::from(CF_DIB.0), formats::image_to_dib(image)?)])
+/// The picture as PNG and as a plain bitmap, so any program can paste it,
+/// and as its stored file, which a terminal pastes as a path. Windows
+/// Terminal pastes only text and files, so the file is how a picture
+/// reaches Claude Code or any other program running in it.
+pub fn image_blocks(png: &[u8], image: &RgbaImage, file: &Path) -> Result<Vec<Block>> {
+    let mut blocks = vec![(registered(PNG_FORMAT), png.to_vec()), (u32::from(CF_DIB.0), formats::image_to_dib(image)?)];
+    blocks.extend(file_blocks(&[file.to_path_buf()]));
+    Ok(blocks)
 }
 
-fn write(blocks: &[(u32, Vec<u8>)]) -> Result<()> {
+pub fn history_entry_block(id: u64) -> Block {
+    (registered(HISTORY_ENTRY_FORMAT), id.to_le_bytes().to_vec())
+}
+
+pub fn write(blocks: &[Block]) -> Result<()> {
     let _clipboard = OpenClipboardGuard::open()?;
     unsafe { EmptyClipboard() }?;
     for (format, bytes) in blocks {
@@ -221,7 +247,7 @@ mod tests {
             PathBuf::from(r"C:\Windows\System32\notepad.exe"),
             PathBuf::from(r"C:\rLauncher test\Résumé — final.pdf"),
         ];
-        write_files(&paths).unwrap();
+        write(&file_blocks(&paths)).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Files(paths)));
     }
 
@@ -229,8 +255,8 @@ mod tests {
     #[ignore = "replaces the real clipboard"]
     fn images_round_trip_through_the_clipboard_as_png_and_as_bitmap() {
         let image = RgbaImage::from_fn(7, 5, |x, y| Rgba([(x * 30) as u8, (y * 50) as u8, 99, 255]));
-        let png = formats::encode_png(&image).unwrap();
-        write_image(&png, &image).unwrap();
+        let png = (registered(PNG_FORMAT), formats::encode_png(&image).unwrap());
+        write(&[png, (u32::from(CF_DIB.0), formats::image_to_dib(&image).unwrap())]).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image.clone())));
 
         // Without the PNG, the bitmap alone must give the same picture.
@@ -248,6 +274,15 @@ mod tests {
         assert_eq!(read(&limits()).unwrap(), None);
         write(&[secret, (registered(INCLUDE_IN_HISTORY_FORMAT), vec![1, 0, 0, 0])]).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Text("hunter2".to_owned())));
+    }
+
+    #[test]
+    #[ignore = "replaces the real clipboard"]
+    fn an_entry_put_back_from_the_history_is_known_by_its_id() {
+        write(&[text_block("from the history"), history_entry_block(742)]).unwrap();
+        assert_eq!(history_entry().unwrap(), Some(742));
+        write_text("copied elsewhere").unwrap();
+        assert_eq!(history_entry().unwrap(), None);
     }
 
     #[test]

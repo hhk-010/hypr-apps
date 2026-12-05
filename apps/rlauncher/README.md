@@ -164,6 +164,9 @@ came from.
   `enabled = false` under `[clipboard]` to record nothing.
 - Copies that a password manager marks as private are skipped.
 - Copying the same thing again moves it to the top instead of repeating it.
+- A picture goes back on the clipboard as an image and as its stored file.
+  Windows Terminal pastes only text and files, so in a terminal `Enter` pastes
+  the picture's path, which Claude Code turns into an attached image.
 
 ## Where things are kept
 

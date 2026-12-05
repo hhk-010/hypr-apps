@@ -458,7 +458,7 @@ impl RLauncherApp {
     fn paste_selected(&mut self, ctx: &egui::Context, action: Action) {
         let Some(entry) = self.history.selected().cloned() else { return };
         let image_file = self.history.image_file(entry.id);
-        let copied = self.close_if_done(ctx, clipboard::copy_to_clipboard(&entry, image_file));
+        let copied = self.close_if_done(ctx, clipboard::copy_to_clipboard(&entry, &image_file));
         if copied && action == Action::Primary && self.config.clipboard.paste_on_select {
             win::paste_into(self.window.previous);
         }

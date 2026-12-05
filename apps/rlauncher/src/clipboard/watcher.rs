@@ -3,13 +3,14 @@
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use anyhow::Result;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, KillTimer, MSG, SetTimer, WM_CLIPBOARDUPDATE, WM_TIMER,
 };
 
-use super::store::{self, ClipboardStore};
+use super::store::{self, ClipboardStore, Limits};
 use super::system;
 use crate::events::{UiEvent, UiSender};
 use crate::{log, win};
@@ -72,11 +73,18 @@ fn record_current(store: &Mutex<ClipboardStore>, ui: &UiSender) {
     if !limits.enabled {
         return;
     }
-    let recorded = system::read(&limits)
-        .and_then(|captured| captured.map_or(Ok(false), |captured| store::record(store, &captured)));
-    match recorded {
+    match record(store, &limits) {
         Ok(true) => ui.send(UiEvent::ClipboardChanged),
         Ok(false) => {}
         Err(problem) => log::warn(format!("clipboard copy not recorded: {problem}")),
     }
+}
+
+/// Lifts the entry rLauncher itself put back from the history, or stores
+/// what another program copied. True when the history changed.
+fn record(store: &Mutex<ClipboardStore>, limits: &Limits) -> Result<bool> {
+    if let Some(id) = system::history_entry()? {
+        return store.lock().unwrap().bring_entry_to_top(id);
+    }
+    system::read(limits)?.map_or(Ok(false), |captured| store::record(store, &captured))
 }

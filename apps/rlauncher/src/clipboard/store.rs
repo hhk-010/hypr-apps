@@ -196,11 +196,20 @@ impl ClipboardStore {
         self.folder.join("images")
     }
 
+    /// Moves the entry with this id to the top. False when there is none.
+    pub fn bring_entry_to_top(&mut self, id: u64) -> Result<bool> {
+        let position = self.entries.iter().position(|entry| entry.id == id);
+        self.bring_to_top(position)
+    }
+
     /// Moves an entry with this content to the top. False when there is none.
-    fn bring_to_top(&mut self, content: &ClipContent) -> Result<bool> {
-        let Some(position) = self.entries.iter().position(|entry| &entry.content == content) else {
-            return Ok(false);
-        };
+    fn bring_content_to_top(&mut self, content: &ClipContent) -> Result<bool> {
+        let position = self.entries.iter().position(|entry| &entry.content == content);
+        self.bring_to_top(position)
+    }
+
+    fn bring_to_top(&mut self, position: Option<usize>) -> Result<bool> {
+        let Some(position) = position else { return Ok(false) };
         let mut entry = (*self.entries.remove(position)).clone();
         entry.copied_at = log::unix_seconds();
         self.entries.insert(0, Arc::new(entry));
@@ -283,7 +292,7 @@ pub fn record(store: &Mutex<ClipboardStore>, captured: &Captured) -> Result<bool
         if !store.limits.enabled || !store.limits.allows(captured) {
             return Ok(false);
         }
-        if store.bring_to_top(&content)? {
+        if store.bring_content_to_top(&content)? {
             return Ok(true);
         }
     }
@@ -358,6 +367,19 @@ mod tests {
         assert_eq!(texts(&store), ["one", "two"]);
         let entries = store.lock().unwrap().entries();
         assert_eq!(entries[0].id, 1, "the moved entry keeps its id");
+    }
+
+    #[test]
+    fn an_entry_pasted_from_the_history_moves_up_by_its_id() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(&folder, limits());
+        for word in ["one", "two", "three"] {
+            record(&store, &text(word)).unwrap();
+        }
+        assert!(store.lock().unwrap().bring_entry_to_top(1).unwrap());
+        assert!(!store.lock().unwrap().bring_entry_to_top(99).unwrap());
+        assert_eq!(texts(&store), ["one", "three", "two"]);
+        assert_eq!(texts(&open(&folder, limits())), ["one", "three", "two"]);
     }
 
     #[test]
