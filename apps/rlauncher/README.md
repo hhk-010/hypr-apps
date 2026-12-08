@@ -94,6 +94,39 @@ run on a second `Enter`; anything else you do in between takes the question
 back. Restart, Shut Down and Sign Out let an app with unsaved work ask about it,
 as the Start menu does.
 
+## Commands from other programs
+
+Another program can list its commands for the launcher in a JSON file. Each one
+is found by name, and by its subtitle too, so `toggle` lists a whole group. Its
+keys are drawn beside it, so a command whose shortcut you forgot shows it, and
+`Enter` runs its command line. The dotfiles' AutoHotkey leader lists every
+command it has this way, in `~\.config\leader-keys\commands.json`, which is the
+file rLauncher reads by default:
+
+```toml
+[commands]
+files = ['~\.config\leader-keys\commands.json']
+```
+
+A file holds a list of commands; `subtitle` and `keys` may be left out:
+
+```json
+{
+  "commands": [
+    {
+      "title": "Pomodoro start / pause",
+      "subtitle": "toggle",
+      "keys": ["t", "p"],
+      "command": "\"C:\\Tools\\AutoHotkey64.exe\" \"D:\\run-leader-command.ahk\" t p"
+    }
+  ]
+}
+```
+
+A file is read again when the window opens after it changed. One that does not
+exist lists nothing, and one that cannot be read lists nothing and says why in
+the log. These commands only show up for a search, never among the suggestions.
+
 ## Config
 
 The config lives at `%APPDATA%\rLauncher\config.toml`. rLauncher writes it on
@@ -212,24 +245,25 @@ own: start rLauncher, run the script, and expect no failures.
 
 ## How it is put together
 
-| File or folder       | Job                                                  |
-| -------------------- | ---------------------------------------------------- |
-| `src/main.rs`        | Command line, and handing over to a running copy     |
-| `src/config.rs`      | The config file, its defaults and its error messages |
-| `src/environment.rs` | Starting from a clean environment                    |
-| `src/apps.rs`        | Installed apps, from the shell's Applications list   |
-| `src/files.rs`       | Walking the search folders                           |
-| `src/indexer.rs`     | Background thread that keeps apps and files fresh    |
-| `src/search.rs`      | Fuzzy ranking of apps, files and commands            |
-| `src/calculator.rs`  | The sums typed into the launcher                     |
-| `src/web.rs`         | The row that takes a query to the browser            |
-| `src/system.rs`      | Restart, shut down, sign out, empty the Recycle Bin  |
-| `src/clipboard/`     | Reading, storing and writing clipboard entries       |
-| `src/hotkey.rs`      | Global hotkeys and messages from a second process    |
-| `src/icons.rs`       | Fetching Explorer's icons on a background thread     |
-| `src/ui/`            | The window: the two views, drawing, keys             |
-| `src/win.rs`         | The Win32 calls the rest shares                      |
-| `install.ps1`        | Building, installing, updating and uninstalling      |
+| File or folder         | Job                                                  |
+| ---------------------- | ---------------------------------------------------- |
+| `src/main.rs`          | Command line, and handing over to a running copy     |
+| `src/config.rs`        | The config file, its defaults and its error messages |
+| `src/environment.rs`   | Starting from a clean environment                    |
+| `src/apps.rs`          | Installed apps, from the shell's Applications list   |
+| `src/files.rs`         | Walking the search folders                           |
+| `src/indexer.rs`       | Background thread that keeps apps and files fresh    |
+| `src/command_files.rs` | Commands other programs list in JSON files           |
+| `src/search.rs`        | Fuzzy ranking of apps, files and commands            |
+| `src/calculator.rs`    | The sums typed into the launcher                     |
+| `src/web.rs`           | The row that takes a query to the browser            |
+| `src/system.rs`        | Restart, shut down, sign out, empty the Recycle Bin  |
+| `src/clipboard/`       | Reading, storing and writing clipboard entries       |
+| `src/hotkey.rs`        | Global hotkeys and messages from a second process    |
+| `src/icons.rs`         | Fetching Explorer's icons on a background thread     |
+| `src/ui/`              | The window: the two views, drawing, keys             |
+| `src/win.rs`           | The Win32 calls the rest shares                      |
+| `install.ps1`          | Building, installing, updating and uninstalling      |
 
 Four choices are worth knowing before changing the window code:
 

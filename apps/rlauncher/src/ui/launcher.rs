@@ -143,6 +143,7 @@ fn show_item(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, item: &Item, sel
         title: &item.title,
         subtitle: &detail,
         tag: item.kind_label(),
+        keys: &item.keys,
         selected,
     };
     if item.kind == ItemKind::Calculation {
@@ -160,7 +161,7 @@ fn symbol(kind: ItemKind) -> Symbol {
         ItemKind::File => Symbol::File,
         ItemKind::Command(Command::Restart | Command::ShutDown | Command::SignOut) => Symbol::Power,
         ItemKind::Command(Command::EmptyRecycleBin) => Symbol::Bin,
-        ItemKind::Command(_) => Symbol::Command,
+        ItemKind::Command(_) | ItemKind::External => Symbol::Command,
         ItemKind::Web => Symbol::Web,
         ItemKind::Calculation => Symbol::Calculator,
     }
@@ -177,6 +178,7 @@ mod tests {
             apps: vec![Item::app("Alpha", "a"), Item::app("Beta", "b"), Item::app("Gamma", "g")],
             files: vec![Item::path(Path::new(r"D:\Docs\alphabet.txt"), false)],
             commands: Vec::new(),
+            external: Vec::new(),
         }
     }
 
@@ -227,7 +229,7 @@ mod tests {
     fn a_shrinking_catalog_keeps_the_selection_on_a_row() {
         let mut view = view_with("");
         view.move_selection(2);
-        let smaller = Catalog { apps: vec![Item::app("Alpha", "a")], files: Vec::new(), commands: Vec::new() };
+        let smaller = Catalog { apps: vec![Item::app("Alpha", "a")], files: Vec::new(), ..catalog() };
         view.catalog_changed();
         refresh(&mut view, &smaller);
         assert_eq!(view.selected().unwrap().title, "Alpha");

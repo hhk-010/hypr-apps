@@ -10,8 +10,12 @@ pub struct Item {
     /// calculation a result came from.
     pub subtitle: String,
     /// What opens it: an AppsFolder id for an app, a full path for a file or
-    /// folder, an address for the browser. For a calculation, what is copied.
+    /// folder, an address for the browser, a command line for another
+    /// program's command. For a calculation, what is copied.
     pub target: String,
+    /// The keys that do the same outside the launcher, shown so they can be
+    /// learned; empty for most items.
+    pub keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +24,9 @@ pub enum ItemKind {
     Folder,
     File,
     Command(Command),
+    /// A command another program lists for the launcher, run by its command
+    /// line (see `command_files`).
+    External,
     /// Something for the default browser: a search or an address.
     Web,
     /// The result of arithmetic typed into the launcher.
@@ -97,7 +104,13 @@ impl Command {
 
 impl Item {
     pub fn app(name: &str, apps_folder_id: &str) -> Self {
-        Self { kind: ItemKind::App, title: name.to_owned(), subtitle: String::new(), target: apps_folder_id.to_owned() }
+        Self {
+            kind: ItemKind::App,
+            title: name.to_owned(),
+            subtitle: String::new(),
+            target: apps_folder_id.to_owned(),
+            keys: Vec::new(),
+        }
     }
 
     pub fn path(path: &Path, is_folder: bool) -> Self {
@@ -106,6 +119,7 @@ impl Item {
             title: file_name(path),
             subtitle: parent_folder(path),
             target: path.to_string_lossy().into_owned(),
+            keys: Vec::new(),
         }
     }
 
@@ -115,11 +129,18 @@ impl Item {
             title: command.title().to_owned(),
             subtitle: command.subtitle().to_owned(),
             target: format!("{command:?}"),
+            keys: Vec::new(),
         }
     }
 
     pub fn web(title: &str, subtitle: &str, address: &str) -> Self {
-        Self { kind: ItemKind::Web, title: title.to_owned(), subtitle: subtitle.to_owned(), target: address.to_owned() }
+        Self {
+            kind: ItemKind::Web,
+            title: title.to_owned(),
+            subtitle: subtitle.to_owned(),
+            target: address.to_owned(),
+            keys: Vec::new(),
+        }
     }
 
     /// `shown` is the result as it is read, `copied` as it goes to the clipboard.
@@ -129,6 +150,19 @@ impl Item {
             title: shown.to_owned(),
             subtitle: expression.to_owned(),
             target: copied.to_owned(),
+            keys: Vec::new(),
+        }
+    }
+
+    /// `subtitle` says where the command belongs, such as its group, and
+    /// `keys` run it outside the launcher.
+    pub fn external(title: &str, subtitle: &str, keys: Vec<String>, command_line: &str) -> Self {
+        Self {
+            kind: ItemKind::External,
+            title: title.to_owned(),
+            subtitle: subtitle.to_owned(),
+            target: command_line.to_owned(),
+            keys,
         }
     }
 
@@ -137,7 +171,7 @@ impl Item {
             ItemKind::App => "Application",
             ItemKind::Folder => "Folder",
             ItemKind::File => "File",
-            ItemKind::Command(_) => "Command",
+            ItemKind::Command(_) | ItemKind::External => "Command",
             ItemKind::Web => "Web",
             ItemKind::Calculation => "Calculator",
         }
@@ -212,6 +246,16 @@ mod tests {
         assert!(!search.is_counted() && !search.is_on_disk());
         assert!(!sum.is_counted() && !sum.is_on_disk());
         assert_eq!((search.kind_label(), sum.kind_label()), ("Web", "Calculator"));
+    }
+
+    #[test]
+    fn another_programs_command_is_counted_and_keeps_its_keys() {
+        let keys = vec!["t".to_owned(), "p".to_owned()];
+        let item = Item::external("Pomodoro start / pause", "toggle", keys, "run.exe t p");
+        assert!(item.is_counted() && !item.is_on_disk());
+        assert_eq!((item.kind_label(), item.target.as_str()), ("Command", "run.exe t p"));
+        assert_eq!(item.keys, ["t", "p"]);
+        assert!(Item::app("Notepad", "notepad").keys.is_empty());
     }
 
     #[test]

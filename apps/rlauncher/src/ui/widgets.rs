@@ -8,7 +8,9 @@ use eframe::egui::{
 };
 
 use super::symbols::{self, Symbol};
-use super::theme::{ANSWER_ROW_HEIGHT, CORNER_RADIUS, ICON_SIZE, KEY_CORNER_RADIUS, ROW_HEIGHT, SIDE_PADDING, Theme};
+use super::theme::{
+    ANSWER_ROW_HEIGHT, CORNER_RADIUS, ICON_SIZE, KEY_CORNER_RADIUS, KEY_GAP, ROW_HEIGHT, SIDE_PADDING, Theme,
+};
 
 /// Space left between a row's highlight and the window edge.
 const ROW_INSET: f32 = 8.0;
@@ -32,6 +34,8 @@ pub struct Row<'a> {
     pub subtitle: &'a str,
     /// Small text at the right edge.
     pub tag: &'a str,
+    /// Drawn as key caps in the tag's place, when there are any.
+    pub keys: &'a [String],
     pub selected: bool,
 }
 
@@ -55,7 +59,7 @@ pub fn row(ui: &mut Ui, theme: &Theme, row: &Row) -> Response {
     }
     paint_highlight(ui, theme, rect, row.selected, response.hovered() && mouse_is_in_use(ui));
     let text_left = paint_picture(ui, theme.muted, rect, &row.picture);
-    let text_right = paint_tag(ui, theme, rect, row.tag);
+    let text_right = paint_tag_or_keys(ui, theme, rect, row);
     paint_texts(ui, theme, Rect::from_x_y_ranges(text_left..=text_right, rect.y_range()), row);
     response
 }
@@ -121,6 +125,26 @@ pub fn paint_icon(ui: &Ui, texture: &TextureHandle, rect: Rect) {
     ui.painter().image(texture.id(), rect, whole_texture, Color32::WHITE);
 }
 
+/// The row's keys at the right edge, or its tag when it has none. Returns
+/// the x where the text must end.
+fn paint_tag_or_keys(ui: &Ui, theme: &Theme, rect: Rect, row: &Row) -> f32 {
+    if row.keys.is_empty() { paint_tag(ui, theme, rect, row.tag) } else { paint_keys(ui, theme, rect, row) }
+}
+
+/// Caps laid from the right edge inwards. The selected row's highlight is
+/// the caps' usual colour, so there they take the window's background.
+fn paint_keys(ui: &Ui, theme: &Theme, rect: Rect, row: &Row) -> f32 {
+    let fill = if row.selected { theme.background } else { theme.surface };
+    let mut right = rect.right() - ROW_INSET - SIDE_PADDING;
+    for key in row.keys.iter().rev() {
+        let size = key_cap_size(ui, key);
+        let cap = Rect::from_min_size(pos2(right - size.x, rect.center().y - size.y / 2.0), size);
+        paint_key_cap(ui, cap, key, fill, theme.text);
+        right = cap.left() - KEY_GAP;
+    }
+    right + KEY_GAP - TEXT_GAP
+}
+
 /// Returns the x where the text must end.
 fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, tag: &str) -> f32 {
     let right = rect.right() - ROW_INSET - SIDE_PADDING;
@@ -179,9 +203,13 @@ pub fn key_cap_size(ui: &Ui, key: &str) -> Vec2 {
 /// Draws the name of a key the way it looks on a keyboard.
 pub fn key_cap(ui: &mut Ui, theme: &Theme, key: &str) {
     let (rect, _) = ui.allocate_exact_size(key_cap_size(ui, key), Sense::hover());
-    let text = ui.painter().layout_no_wrap(key.to_owned(), Theme::key_font(), theme.text);
-    ui.painter().rect_filled(rect, KEY_CORNER_RADIUS, theme.surface);
-    ui.painter().galley(rect.center() - text.size() / 2.0, text, theme.text);
+    paint_key_cap(ui, rect, key, theme.surface, theme.text);
+}
+
+fn paint_key_cap(ui: &Ui, rect: Rect, key: &str, fill: Color32, colour: Color32) {
+    let text = ui.painter().layout_no_wrap(key.to_owned(), Theme::key_font(), colour);
+    ui.painter().rect_filled(rect, KEY_CORNER_RADIUS, fill);
+    ui.painter().galley(rect.center() - text.size() / 2.0, text, colour);
 }
 
 #[cfg(test)]
@@ -217,11 +245,41 @@ mod tests {
             title: "4",
             subtitle: "2 + 2",
             tag: "",
+            keys: &[],
             selected: true,
         };
         let (plain, answer) = in_a_pass(|ui| (super::row(ui, &theme, &row).rect, answer_row(ui, &theme, &row).rect));
         assert_eq!(plain.height(), ROW_HEIGHT);
         assert_eq!(answer.height(), ANSWER_ROW_HEIGHT);
+    }
+
+    fn command_row(keys: &[String]) -> Row<'_> {
+        Row {
+            picture: Picture::Symbol(Symbol::Command),
+            title: "Personal",
+            subtitle: "",
+            tag: "Command",
+            keys,
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn keys_take_the_tags_place_and_leave_the_text_room_for_every_cap() {
+        let theme = Theme::from(&crate::config::ThemeConfig::default());
+        let keys = ["w".to_owned(), "s".to_owned(), "Space".to_owned()];
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, ROW_HEIGHT));
+        let (tagged, keyed, caps) = in_a_pass(|ui| {
+            let caps: f32 = keys.iter().map(|key| key_cap_size(ui, key).x).sum();
+            (
+                paint_tag_or_keys(ui, &theme, rect, &command_row(&[])),
+                paint_tag_or_keys(ui, &theme, rect, &command_row(&keys)),
+                caps,
+            )
+        });
+        let right = rect.right() - ROW_INSET - SIDE_PADDING;
+        assert_eq!(keyed, right - caps - 2.0 * KEY_GAP - TEXT_GAP);
+        assert!(tagged > keyed, "three caps are wider than the tag");
     }
 
     #[test]

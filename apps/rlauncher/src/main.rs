@@ -7,6 +7,7 @@
 mod apps;
 mod calculator;
 mod clipboard;
+mod command_files;
 mod config;
 mod environment;
 mod events;

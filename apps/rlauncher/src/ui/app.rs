@@ -18,6 +18,7 @@ use super::theme::{self, FOOTER_HEIGHT, ROW_HEIGHT, SEARCH_BAR_HEIGHT, Theme};
 use super::widgets;
 use crate::clipboard::store::{ClipboardStore, Limits};
 use crate::clipboard::{self, watcher};
+use crate::command_files::CommandFiles;
 use crate::config::{self, Config, FilesConfig, LoadedConfig};
 use crate::events::{Mode, UiEvent, UiSender};
 use crate::hotkey::HotkeyService;
@@ -106,6 +107,7 @@ pub struct RLauncherApp {
     events: Receiver<UiEvent>,
     services: Services,
     catalog: Catalog,
+    command_files: CommandFiles,
     usage: Usage,
     launcher: LauncherView,
     history: HistoryView,
@@ -135,6 +137,7 @@ impl RLauncherApp {
             history: HistoryView::new(Arc::clone(&services.store)),
             services,
             catalog: Catalog::default(),
+            command_files: CommandFiles::default(),
             usage: Usage::load(paths::usage_file()),
             launcher: LauncherView::default(),
             icons: IconCache::new(icons::spawn_loader(ui)),
@@ -192,6 +195,7 @@ impl RLauncherApp {
 
     fn show(&mut self, ctx: &egui::Context, mode: Mode, previous_window: isize) {
         self.reload_config_if_edited(ctx);
+        self.reload_external_commands();
         self.services.rescan_if_stale(&self.config.files);
         self.window.shown = true;
         self.window.idle_since = None;
@@ -207,6 +211,16 @@ impl RLauncherApp {
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
         ctx.request_repaint();
+    }
+
+    /// Another program may have rewritten its list since the window last
+    /// opened, as the leader keys do at each AutoHotkey reload. Only a
+    /// changed file is read again.
+    fn reload_external_commands(&mut self) {
+        if let Some(commands) = self.command_files.changed(&self.config.commands.files) {
+            self.catalog.external = commands;
+            self.launcher.catalog_changed();
+        }
     }
 
     /// Win32 places windows in pixels, while egui sizes them in points.

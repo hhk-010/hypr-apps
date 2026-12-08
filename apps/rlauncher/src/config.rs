@@ -21,6 +21,7 @@ const MIN_WINDOW_HEIGHT: f32 = 240.0;
 pub struct Config {
     pub hotkeys: HotkeyConfig,
     pub files: FilesConfig,
+    pub commands: CommandsConfig,
     pub clipboard: ClipboardConfig,
     pub window: WindowConfig,
     pub web: WebConfig,
@@ -44,6 +45,13 @@ pub struct FilesConfig {
     pub include_hidden: bool,
     pub max_entries: usize,
     pub refresh_minutes: u64,
+}
+
+/// JSON files in which other programs list commands for the launcher.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CommandsConfig {
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -109,6 +117,13 @@ impl Default for FilesConfig {
             max_entries: 200_000,
             refresh_minutes: 10,
         }
+    }
+}
+
+/// Where the dotfiles' leader keys list their commands.
+impl Default for CommandsConfig {
+    fn default() -> Self {
+        Self { files: owned(&[r"~\.config\leader-keys\commands.json"]) }
     }
 }
 

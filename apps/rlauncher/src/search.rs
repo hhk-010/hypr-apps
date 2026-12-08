@@ -1,5 +1,6 @@
 //! Ranks everything the launcher knows against what was typed.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
@@ -21,11 +22,19 @@ pub struct Catalog {
     pub apps: Vec<Item>,
     pub files: Vec<Item>,
     pub commands: Vec<Item>,
+    /// Commands other programs list, such as the leader keys: found by a
+    /// search, never suggested.
+    pub external: Vec<Item>,
 }
 
 impl Default for Catalog {
     fn default() -> Self {
-        Self { apps: Vec::new(), files: Vec::new(), commands: Command::ALL.into_iter().map(Item::command).collect() }
+        Self {
+            apps: Vec::new(),
+            files: Vec::new(),
+            commands: Command::ALL.into_iter().map(Item::command).collect(),
+            external: Vec::new(),
+        }
     }
 }
 
@@ -69,10 +78,10 @@ impl Searcher {
 
     fn rank_names<'a>(&mut self, catalog: &'a Catalog, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
         let pattern = fuzzy_pattern(query);
-        let everything = catalog.apps.iter().chain(&catalog.commands).chain(&catalog.files);
+        let everything = catalog.apps.iter().chain(&catalog.commands).chain(&catalog.external).chain(&catalog.files);
         everything
             .filter_map(|item| {
-                let matched = pattern.score(Utf32Str::new(&item.title, &mut self.buffer), &mut self.names)?;
+                let matched = pattern.score(Utf32Str::new(&searched_text(item), &mut self.buffer), &mut self.names)?;
                 Some(Ranked { score: matched + bonus(item, usage), item })
             })
             .collect()
@@ -102,10 +111,20 @@ fn fuzzy_pattern(query: &str) -> Pattern {
     Pattern::new(query, CaseMatching::Ignore, Normalization::Smart, AtomKind::Fuzzy)
 }
 
+/// What a name search reads: the title, and for another program's command
+/// the group it sits in too, so `toggle` lists every toggle and `send jmr`
+/// finds the right one of two commands titled JMR.
+fn searched_text(item: &Item) -> Cow<'_, str> {
+    match item.kind {
+        ItemKind::External if !item.subtitle.is_empty() => Cow::Owned(format!("{} {}", item.title, item.subtitle)),
+        _ => Cow::Borrowed(&item.title),
+    }
+}
+
 fn bonus(item: &Item, usage: &Usage) -> u32 {
     let kind_bonus = match item.kind {
         ItemKind::App => APP_BONUS,
-        ItemKind::Command(_) => COMMAND_BONUS,
+        ItemKind::Command(_) | ItemKind::External => COMMAND_BONUS,
         ItemKind::Folder => FOLDER_BONUS,
         ItemKind::File | ItemKind::Web | ItemKind::Calculation => 0,
     };
@@ -222,6 +241,47 @@ mod tests {
     fn commands_are_searchable() {
         assert_eq!(search("quit")[0].kind, ItemKind::Command(Command::Quit));
         assert_eq!(search("clipboard")[0].kind, ItemKind::Command(Command::ClipboardHistory));
+    }
+
+    fn with_leader_commands() -> Catalog {
+        let leader = |title: &str, group: &str, keys: &[&str]| {
+            let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+            Item::external(title, group, keys.clone(), &format!("run-leader-command.exe {}", keys.join(" ")))
+        };
+        Catalog {
+            external: vec![
+                leader("Pomodoro start / pause", "toggle", &["t", "p"]),
+                leader("keep awake", "toggle", &["t", "k"]),
+                leader("JMR", "go to workspace", &["g", "j"]),
+                leader("JMR", "window › send to workspace", &["w", "s", "j"]),
+            ],
+            ..catalog()
+        }
+    }
+
+    fn search_leader(query: &str) -> Vec<Item> {
+        Searcher::default().search(&with_leader_commands(), &Usage::default(), query, 10)
+    }
+
+    #[test]
+    fn other_programs_commands_are_found_by_name_with_their_keys() {
+        let found = search_leader("pomodoro");
+        assert_eq!(found[0].title, "Pomodoro start / pause");
+        assert_eq!(found[0].keys, ["t", "p"]);
+    }
+
+    #[test]
+    fn other_programs_commands_are_found_by_their_group_too() {
+        assert_eq!(titles(&search_leader("toggle")), ["keep awake", "Pomodoro start / pause"]);
+        let sent = search_leader("send jmr");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].keys, ["w", "s", "j"]);
+    }
+
+    #[test]
+    fn other_programs_commands_are_never_suggested() {
+        let suggested = Searcher::default().search(&with_leader_commands(), &Usage::default(), "", 100);
+        assert!(suggested.iter().all(|item| item.kind != ItemKind::External));
     }
 
     #[test]

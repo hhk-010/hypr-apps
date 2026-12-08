@@ -19,6 +19,8 @@ pub const SIDE_PADDING: f32 = 16.0;
 pub const ICON_SIZE: f32 = 24.0;
 pub const CORNER_RADIUS: u8 = 8;
 pub const KEY_CORNER_RADIUS: u8 = 5;
+/// Between two key caps in a row of them.
+pub const KEY_GAP: f32 = 4.0;
 /// How much of the full colour a hovered row's highlight gets.
 const HOVER_STRENGTH: f32 = 0.45;
 /// Dividing lines are the border colour, held back so they do not cut the

@@ -31,6 +31,13 @@ max_entries = 200000
 # How often the folders are scanned again.
 refresh_minutes = 10
 
+[commands]
+# JSON files in which other programs list commands for the launcher: each has
+# a title, the keys that run it outside the launcher, and the command line it
+# runs. The dotfiles' leader keys write the one below. A file that does not
+# exist lists nothing.
+files = ['~\.config\leader-keys\commands.json']
+
 [clipboard]
 # Record what is copied: text, images, and files such as PDFs and documents.
 enabled = true

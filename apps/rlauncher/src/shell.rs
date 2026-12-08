@@ -4,7 +4,7 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
@@ -15,14 +15,40 @@ use crate::item::{Item, ItemKind};
 const SHELL_EXECUTE_FAILURE_MAX: usize = 32;
 
 /// Opens an app, file or folder the way a double-click in Explorer would,
-/// and a web address in the default browser.
+/// a web address in the default browser, and another program's command by
+/// its command line.
 pub fn open(item: &Item) -> Result<()> {
     match item.kind {
         ItemKind::App => execute(&apps_folder_name(&item.target), ""),
         ItemKind::File | ItemKind::Folder => execute(&item.target, &item.subtitle),
         ItemKind::Web => execute(&item.target, ""),
+        ItemKind::External => run(&item.target),
         ItemKind::Command(_) | ItemKind::Calculation => Ok(()),
     }
+}
+
+/// Starts a command line and leaves it running. The arguments reach the
+/// program exactly as written, since only it knows how to read them.
+fn run(command_line: &str) -> Result<()> {
+    let (program, arguments) = split_command_line(command_line);
+    ensure!(!program.is_empty(), "There is no program to run in {command_line}");
+    let mut command = Command::new(program);
+    if !arguments.is_empty() {
+        command.raw_arg(arguments);
+    }
+    command.spawn().with_context(|| format!("Windows could not run {program}"))?;
+    Ok(())
+}
+
+/// The program and the rest, split as Windows does: the program is the
+/// quoted part when the line starts with a quote, else the first word.
+fn split_command_line(command_line: &str) -> (&str, &str) {
+    let line = command_line.trim();
+    let (program, rest) = match line.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+        None => line.split_once(char::is_whitespace).unwrap_or((line, "")),
+    };
+    (program, rest.trim_start())
 }
 
 /// How the shell addresses an app by its AppsFolder id.
@@ -81,5 +107,36 @@ mod tests {
     #[test]
     fn commands_are_not_handed_to_the_shell() {
         assert!(open(&Item::command(crate::item::Command::Quit)).is_ok());
+    }
+
+    #[test]
+    fn a_command_line_splits_into_its_program_and_the_rest() {
+        let quoted = r#""C:\Program Files\AHK\AutoHotkey64.exe" "D:\a b\run.ahk" t p"#;
+        assert_eq!(split_command_line(quoted), (r"C:\Program Files\AHK\AutoHotkey64.exe", r#""D:\a b\run.ahk" t p"#));
+        assert_eq!(split_command_line("  notepad.exe   a.txt "), ("notepad.exe", "a.txt"));
+        assert_eq!(split_command_line("calc.exe"), ("calc.exe", ""));
+        assert_eq!(split_command_line(r#""C:\x.exe""#), (r"C:\x.exe", ""));
+        assert_eq!(split_command_line("   "), ("", ""));
+    }
+
+    #[test]
+    fn another_programs_command_runs_with_its_arguments_untouched() {
+        let folder = tempfile::tempdir().unwrap();
+        let written = folder.path().join("ran it.txt");
+        let cmd = std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".to_owned());
+        let command_line = format!(r#""{cmd}" /d /c echo ran> "{}""#, written.display());
+        open(&Item::external("Write a file", "", Vec::new(), &command_line)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !written.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(written.exists(), "the command line did not run");
+    }
+
+    #[test]
+    fn a_command_line_whose_program_is_missing_is_an_error() {
+        let missing = Item::external("Nothing", "", Vec::new(), r#""C:\no\such\rlauncher-program.exe" t p"#);
+        assert!(open(&missing).is_err());
+        assert!(open(&Item::external("Blank", "", Vec::new(), "  ")).is_err());
     }
 }

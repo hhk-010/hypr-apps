@@ -4,7 +4,7 @@
 use eframe::egui::{Align, Color32, Frame, Id, Layout, RichText, Sense, TextEdit, Ui, Vec2};
 
 use super::symbols::{self, Symbol};
-use super::theme::{SIDE_PADDING, Theme};
+use super::theme::{KEY_GAP, SIDE_PADDING, Theme};
 use super::widgets;
 use crate::events::Mode;
 use crate::item::ItemKind;
@@ -15,7 +15,6 @@ const SEARCH_SYMBOL_SIZE: f32 = 20.0;
 const SEARCH_SYMBOL_GAP: f32 = 6.0;
 const MESSAGE_PADDING: i8 = 8;
 const TAB_GAP: f32 = 16.0;
-const KEY_GAP: f32 = 4.0;
 /// Between a hint's words and its keys.
 const HINT_LABEL_GAP: f32 = 8.0;
 /// Between one hint and the next.
@@ -47,7 +46,7 @@ pub fn item_hints(kind: ItemKind) -> &'static [Hint] {
     match kind {
         ItemKind::App => &[SEARCH_WEB, OPEN],
         ItemKind::File | ItemKind::Folder => &[SEARCH_WEB, SHOW_IN_FOLDER, OPEN],
-        ItemKind::Command(_) => &[SEARCH_WEB, RUN],
+        ItemKind::Command(_) | ItemKind::External => &[SEARCH_WEB, RUN],
         ItemKind::Web => &[OPEN_IN_BROWSER],
         ItemKind::Calculation => &[SEARCH_WEB, COPY_RESULT],
     }
@@ -171,11 +170,12 @@ mod tests {
     use super::*;
     use crate::item::Command;
 
-    const EVERY_KIND: [ItemKind; 6] = [
+    const EVERY_KIND: [ItemKind; 7] = [
         ItemKind::App,
         ItemKind::Folder,
         ItemKind::File,
         ItemKind::Command(Command::Quit),
+        ItemKind::External,
         ItemKind::Web,
         ItemKind::Calculation,
     ];

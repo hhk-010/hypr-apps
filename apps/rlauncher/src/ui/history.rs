@@ -290,6 +290,7 @@ fn show_entry(
         title: &row.label,
         subtitle: "",
         tag: &age,
+        keys: &[],
         selected,
     };
     widgets::row(ui, theme, &row)
@@ -336,6 +337,7 @@ fn show_file(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, path: &Path) {
         title: &file_name(path),
         subtitle: &paths::shortened(&folder),
         tag: if exists { "" } else { "missing" },
+        keys: &[],
         selected: false,
     };
     widgets::row(ui, theme, &row);
