@@ -143,9 +143,15 @@ pub struct Heights {
     pub full: i32,
 }
 
-/// Moves the window onto the monitor under the mouse with its search bar
-/// across the middle of the screen. The window keeps its top edge while it
-/// grows and shrinks, so the results open downwards from the bar.
+/// How far down the screen the middle of the search bar sits, as Raycast
+/// places its own bar (measured from a 2160-pixel screen: 900 down).
+const BAR_CENTRE_NUMERATOR: i32 = 5;
+const BAR_CENTRE_DENOMINATOR: i32 = 12;
+
+/// Moves the window onto the monitor under the mouse where Raycast opens:
+/// centred across, with the search bar a little above the middle. The window
+/// keeps its top edge while it grows and shrinks, so the results open
+/// downwards from the bar.
 pub fn place_on_cursor_monitor(window: HWND, heights: Heights) {
     let (Some(area), Some((width, _))) = (cursor_monitor_work_area(), window_size(window)) else {
         return;
@@ -157,12 +163,14 @@ pub fn place_on_cursor_monitor(window: HWND, heights: Heights) {
     }
 }
 
-/// Top-left corner that centres the bar in `area`. On a screen too short for
-/// the window at its full height below that, it moves up just enough to fit.
+/// Top-left corner that puts the bar's middle 5/12 of the way down `area`. On
+/// a screen too short for the window at its full height below that, it moves
+/// up just enough to fit.
 fn placement(area: RECT, width: i32, heights: Heights) -> (i32, i32) {
     let x = area.left + (area.right - area.left - width).max(0) / 2;
-    let bar_centred = area.top + (area.bottom - area.top - heights.bar) / 2;
-    let y = bar_centred.min(area.bottom - heights.full).max(area.top);
+    let bar_centre = (area.bottom - area.top) * BAR_CENTRE_NUMERATOR / BAR_CENTRE_DENOMINATOR;
+    let raycast_top = area.top + bar_centre - heights.bar / 2;
+    let y = raycast_top.min(area.bottom - heights.full).max(area.top);
     (x, y)
 }
 
@@ -221,15 +229,21 @@ mod tests {
     const HEIGHTS: Heights = Heights { bar: 56, full: 480 };
 
     #[test]
-    fn the_search_bar_sits_in_the_middle_of_the_screen() {
-        let (x, y) = placement(area(0, 0, 1920, 1080), 760, HEIGHTS);
-        assert_eq!((x, y), (580, 512));
-        assert_eq!(y + HEIGHTS.bar / 2, 1080 / 2);
+    fn the_search_bar_sits_where_raycast_puts_its_bar() {
+        // Raycast's bar on a 4K screen at 200%: 110 pixels tall, 845 down.
+        let (_, y) = placement(area(0, 0, 3840, 2160), 760, Heights { bar: 112, full: 960 });
+        assert_eq!(y, 844);
+        assert_eq!(y + 112 / 2, 900);
+    }
+
+    #[test]
+    fn the_search_bar_is_centred_across() {
+        assert_eq!(placement(area(0, 0, 1920, 1080), 760, HEIGHTS), (580, 422));
     }
 
     #[test]
     fn placement_follows_a_monitor_that_does_not_start_at_zero() {
-        assert_eq!(placement(area(-1920, 100, 0, 1180), 760, HEIGHTS), (-1340, 612));
+        assert_eq!(placement(area(-1920, 100, 0, 1180), 760, HEIGHTS), (-1340, 522));
     }
 
     #[test]

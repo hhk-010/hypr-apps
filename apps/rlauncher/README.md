@@ -2,8 +2,8 @@
 
 A small keyboard launcher for Windows: open apps, find files and folders in the
 folders you choose, do a quick sum, search the web, and browse what you copied.
-It opens as a single search bar across the middle of the screen and grows a
-list downwards as you type. There is no settings window; everything is one
+It opens as a single search bar where Raycast opens, a little above the middle
+of the screen, and grows a list downwards as you type. There is no settings window; everything is one
 commented config file.
 
 ## Install
@@ -274,7 +274,8 @@ Four choices are worth knowing before changing the window code:
 - **The window starts off screen.** The library shows a new window once after
   its first frame. rLauncher lets that happen where nobody sees it, hides the
   window, and each time it is asked for moves it to the screen under the mouse,
-  with the search bar across the middle.
+  with the middle of the search bar 5/12 of the way down, where Raycast puts
+  its bar.
 - **The window is resized to fit what it shows.** The size is asked for whenever
   the wanted one changes and arrives a frame later, so the list is drawn only
   once the window has room for it.
