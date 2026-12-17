@@ -100,9 +100,10 @@ The parts that span several files:
 - **Generations.** Every `Open`, reloads included, gets a new generation number; replies carry it and the window
   drops stale ones. A cached picture is reused only if its generation and its `Picture` key (page, pixel size,
   rotation, dark) both match.
-- **`layout.rs`, `keys.rs`, `found.rs` and `outline.rs` are pure** and hold the logic worth testing: page
+- **`layout.rs`, `keys.rs`, `found.rs`, `outline.rs` and `footer.rs` are pure** and hold the logic worth testing: page
   positions per zoom and rotation, the Vim key state machine (counts, `g` `[` `]` prefixes, the `/` `?` `:`
-  line), match navigation, and heading moves plus the contents panel's folding. `outline.rs` never sees the
+  line), match navigation, heading moves plus the contents panel's folding, and which key hints
+  the footer shows (add a hint there when a key is added). `outline.rs` never sees the
   layout: `app.rs` passes each heading's y in the column (`heading_places`), and the heading last jumped to
   while the window has not moved, because near the end the window cannot bring a heading to its top.
   `app.rs` is the glue: it turns egui events into `keys::Key`, applies `Action`s to the scroll offset, paints.

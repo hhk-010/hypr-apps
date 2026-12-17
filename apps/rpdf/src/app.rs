@@ -1,4 +1,5 @@
-//! The window: the pages in one column, a status line along the bottom, the
+//! The window: the pages in one column, a status line and a row of key hints
+//! along the bottom, the
 //! table of contents in a panel on the left when `t` opens it, and the keys and
 //! mouse that move around them. Pictures of the pages come from the document
 //! thread; until a page's picture arrives it shows as blank paper.
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
     self, Align2, Color32, Context, Event, FontId, Modifiers, Pos2, Rect, Sense, Shape, Stroke, TextureHandle,
     TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
@@ -16,6 +17,7 @@ use eframe::egui::{
 
 use crate::dialog;
 use crate::document::{self, Area, PageSize, Picture, Reply, Request};
+use crate::footer;
 use crate::found::Found;
 use crate::keys::{self, Action, Key, Keys, Line, LineOutcome, TypedLine};
 use crate::layout::{self, Anchor, Layout, Rotation, Zoom};
@@ -23,6 +25,9 @@ use crate::outline::{Contents, ContentsAction, Outline};
 
 const STATUS_HEIGHT: f32 = 26.0;
 const STATUS_PADDING: f32 = 10.0;
+/// The row of key hints under the status line.
+const FOOTER_HEIGHT: f32 = 20.0;
+const FOOTER_GAP: f32 = 18.0;
 /// How far `j`, `k`, `h` and `l` move, in screen points.
 const SCROLL_STEP: f32 = 48.0;
 const ZOOM_STEP: f32 = 1.2;
@@ -705,6 +710,43 @@ impl Viewer {
         painter.text(bar.right_center() - vec2(STATUS_PADDING, 0.0), Align2::RIGHT_CENTER, right, font, MUTED);
     }
 
+    /// What the reader is doing, for the key hints.
+    fn footer_context(&self) -> footer::Context {
+        if let Some(line) = &self.line {
+            footer::Context::Typing(line.kind)
+        } else if self.contents.is_some() {
+            footer::Context::Contents
+        } else if self.pages.is_empty() {
+            footer::Context::Empty
+        } else {
+            footer::Context::Reading { outline: !self.outline.is_empty(), found: self.found.is_some() }
+        }
+    }
+
+    /// The key hints, each key bright and what it does dimmer, as many as fit.
+    fn paint_footer(&self, ui: &Ui, bar: Rect) {
+        let painter = ui.painter().with_clip_rect(bar);
+        painter.rect_filled(bar, 0.0, BACKGROUND);
+        let font = FontId::proportional(12.0);
+        let galleys: Vec<_> = footer::hints(self.footer_context())
+            .into_iter()
+            .map(|(key, does)| {
+                let mut job = LayoutJob::default();
+                job.append(key, 0.0, TextFormat::simple(font.clone(), TEXT));
+                job.append(does, 6.0, TextFormat::simple(font.clone(), MUTED));
+                painter.layout_job(job)
+            })
+            .collect();
+        let widths: Vec<f32> = galleys.iter().map(|galley| galley.size().x).collect();
+        let shown = footer::fitting(&widths, FOOTER_GAP, bar.width() - 2.0 * STATUS_PADDING);
+        let mut x = bar.left() + STATUS_PADDING;
+        for galley in galleys.into_iter().take(shown) {
+            let width = galley.size().x;
+            painter.galley(pos2(x, bar.center().y - galley.size().y / 2.0), galley, MUTED);
+            x += width + FOOTER_GAP;
+        }
+    }
+
     /// The left of the status line: the line being typed, else a message,
     /// else the search and where its current match is, else the file's name
     /// and the heading the window is under.
@@ -719,9 +761,7 @@ impl Viewer {
                 let (current, count) = found.position();
                 (format!("{}   {current} of {count}", found.text), TEXT)
             }
-            (None, None) if self.contents.is_some() => {
-                ("Contents   Enter to go there, h and l to fold, t to close".to_owned(), MUTED)
-            }
+            (None, None) if self.contents.is_some() => ("Contents".to_owned(), MUTED),
             (None, None) => {
                 let name = self.path.as_deref().map(file_name).unwrap_or_default();
                 match current {
@@ -739,7 +779,8 @@ impl eframe::App for Viewer {
         self.take_replies(&ctx);
         self.take_new_file(&ctx);
         let whole = ctx.content_rect();
-        let bottom = (whole.bottom() - STATUS_HEIGHT).max(whole.top());
+        let footer_top = (whole.bottom() - FOOTER_HEIGHT).max(whole.top());
+        let bottom = (footer_top - STATUS_HEIGHT).max(whole.top());
         let view = Rect::from_min_max(whole.min, pos2(whole.right(), bottom));
         let window = view.size();
         let mut layout = self.layout(window);
@@ -769,8 +810,9 @@ impl eframe::App for Viewer {
             self.contents_panel(ui, panel, current);
         }
         self.ask_for_pictures(&layout, view, &ctx);
-        let bar = Rect::from_min_max(pos2(whole.left(), bottom), whole.max);
+        let bar = Rect::from_min_max(pos2(whole.left(), bottom), pos2(whole.right(), footer_top));
         self.paint_status(ui, &layout, bar, window, current);
+        self.paint_footer(ui, Rect::from_min_max(pos2(whole.left(), footer_top), whole.max));
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

@@ -1,7 +1,8 @@
 # rPDF
 
 A small PDF viewer for Windows and Linux, driven by Vim keys. It shows the
-pages in one column and a status line under them, and nothing else: no
+pages in one column, a status line and a thin row of key hints under them,
+and nothing else: no
 toolbar, no menus, and the table of contents only when `t` asks for it. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
 the PDF engine in Chrome.
 
@@ -167,6 +168,11 @@ The status line shows the file and the heading you are under, or the search, on
 the left, and on the right any count being typed, the page, the zoom (`width`
 or `page` when it follows the window), the turn, and `dark`.
 
+Under it, a thin row shows the keys that matter for what is on screen: moving,
+headings and search while reading, the panel's keys while it is open, and how
+to finish or cancel while typing after `/`, `?` or `:`. When the window is too
+narrow for them all, the least used drop off the end.
+
 ## Tests
 
 ```powershell
@@ -204,6 +210,7 @@ powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
 | `src/keys.rs`     | Vim keys, counts, and the line typed after `/`, `?` and `:` |
 | `src/found.rs`    | Search results and which one is current                     |
 | `src/outline.rs`  | The table of contents: moving between headings, the panel   |
+| `src/footer.rs`   | Which key hints the row under the status line shows         |
 | `src/dialog.rs`   | The file dialog, and the message shown if rPDF crashes      |
 | `src/dialog/`     | Those two on each system: `win32.rs`, `linux.rs`            |
 | `get-pdfium.ps1`, `get-pdfium.sh` | Downloading the pinned PDFium               |

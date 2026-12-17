@@ -6,6 +6,7 @@
 mod app;
 mod dialog;
 mod document;
+mod footer;
 mod found;
 mod keys;
 mod layout;
