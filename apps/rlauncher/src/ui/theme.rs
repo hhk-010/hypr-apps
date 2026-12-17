@@ -1,6 +1,5 @@
 //! Colours, sizes and fonts of the window.
 
-use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -28,11 +27,19 @@ const HOVER_STRENGTH: f32 = 0.45;
 const DIVIDER_STRENGTH: f32 = 0.55;
 const WARNING: Color32 = Color32::from_rgb(0xf7, 0x76, 0x8e);
 
-/// The system font, so text looks like the rest of Windows.
-const UI_FONT_FILE: &str = "segoeui.ttf";
-/// Its semibold weight, for the few things that should stand out: the
-/// calculator's result, the active view's name and the key caps.
-const STRONG_FONT_FILE: &str = "seguisb.ttf";
+/// The system font, so text looks like the rest of the desktop, and its
+/// semibold weight, for the few things that should stand out: the
+/// calculator's result, the active view's name and the key caps. On Windows
+/// these are font files; on Linux, fontconfig patterns for the font the
+/// desktop uses.
+#[cfg(windows)]
+const UI_FONT: &str = "segoeui.ttf";
+#[cfg(windows)]
+const STRONG_FONT: &str = "seguisb.ttf";
+#[cfg(target_os = "linux")]
+const UI_FONT: &str = "sans-serif";
+#[cfg(target_os = "linux")]
+const STRONG_FONT: &str = "sans-serif:weight=semibold";
 const STRONG_FAMILY: &str = "strong";
 /// Set once the semibold font is loaded; until then strong text is regular.
 static STRONG_FONT_LOADED: OnceLock<()> = OnceLock::new();
@@ -121,22 +128,23 @@ impl Theme {
     }
 }
 
-/// Puts the Windows UI font first, and its semibold weight in a family of its
-/// own. egui's built-in fonts stay as the fallback when a file is missing.
+/// Puts the system's UI font first, and its semibold weight in a family of
+/// its own. egui's built-in fonts stay as the fallback when a file is
+/// missing.
 pub fn install_fonts(ctx: &egui::Context) {
-    install_font(ctx, UI_FONT_FILE, FontFamily::Proportional);
-    if install_font(ctx, STRONG_FONT_FILE, FontFamily::Name(STRONG_FAMILY.into())) {
+    install_font(ctx, UI_FONT, FontFamily::Proportional);
+    if install_font(ctx, STRONG_FONT, FontFamily::Name(STRONG_FAMILY.into())) {
         let _ = STRONG_FONT_LOADED.set(());
     }
 }
 
 /// True when the font file was found and handed to egui.
-fn install_font(ctx: &egui::Context, file: &str, family: FontFamily) -> bool {
-    let Ok(bytes) = fs::read(windows_fonts_folder().join(file)) else {
+fn install_font(ctx: &egui::Context, font: &str, family: FontFamily) -> bool {
+    let Some(bytes) = font_file(font).and_then(|file| fs::read(file).ok()) else {
         return false;
     };
     let first_choice = InsertFontFamily { family, priority: FontPriority::Highest };
-    ctx.add_font(FontInsert::new(file, FontData::from_owned(bytes), vec![first_choice]));
+    ctx.add_font(FontInsert::new(font, FontData::from_owned(bytes), vec![first_choice]));
     true
 }
 
@@ -149,9 +157,18 @@ fn strong_family() -> FontFamily {
     }
 }
 
-fn windows_fonts_folder() -> PathBuf {
-    let windows = env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    PathBuf::from(windows).join("Fonts")
+#[cfg(windows)]
+fn font_file(file: &str) -> Option<PathBuf> {
+    let windows = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
+    Some(PathBuf::from(windows).join("Fonts").join(file))
+}
+
+/// The file fontconfig picks for `pattern`, as every other program gets it.
+#[cfg(target_os = "linux")]
+fn font_file(pattern: &str) -> Option<PathBuf> {
+    let output = std::process::Command::new("fc-match").args(["--format=%{file}", pattern]).output().ok()?;
+    let file = String::from_utf8(output.stdout).ok()?;
+    Some(PathBuf::from(file.trim())).filter(|file| output.status.success() && file.is_file())
 }
 
 #[cfg(test)]
@@ -167,10 +184,21 @@ mod tests {
         assert_ne!(theme.divider, theme.border);
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_windows_fonts_are_where_they_are_expected() {
-        assert!(windows_fonts_folder().join(UI_FONT_FILE).is_file());
-        assert!(windows_fonts_folder().join(STRONG_FONT_FILE).is_file());
+        assert!(font_file(UI_FONT).unwrap().is_file());
+        assert!(font_file(STRONG_FONT).unwrap().is_file());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fontconfig_names_a_font_file_when_it_is_installed() {
+        if std::process::Command::new("fc-match").arg("--version").output().is_err() {
+            return;
+        }
+        assert!(font_file(UI_FONT).is_some());
+        assert!(font_file("sans-serif:rlauncher-no-such-property=").is_none_or(|file| file.is_file()));
     }
 
     #[test]

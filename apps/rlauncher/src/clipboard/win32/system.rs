@@ -15,8 +15,9 @@ use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, Glo
 use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::core::HSTRING;
 
-use super::formats;
-use super::store::{Captured, Limits};
+use super::formats as windows_formats;
+use crate::clipboard::formats;
+use crate::clipboard::store::{Captured, Limits};
 
 /// Another program may hold the clipboard for a moment after changing it.
 const OPEN_ATTEMPTS: u32 = 10;
@@ -74,7 +75,7 @@ pub fn read(limits: &Limits) -> Result<Option<Captured>> {
         return Ok(None);
     }
     if let Some(block) = format_bytes(u32::from(CF_HDROP.0), FILE_LIST_MAX_BYTES) {
-        return Ok(Some(Captured::Files(formats::decode_file_list(&block)?)));
+        return Ok(Some(Captured::Files(windows_formats::decode_file_list(&block)?)));
     }
     if has_format(u32::from(CF_UNICODETEXT.0)) && !is_picture_with_its_link() {
         return Ok(read_text(limits));
@@ -88,7 +89,7 @@ pub fn read(limits: &Limits) -> Result<Option<Captured>> {
 fn is_picture_with_its_link() -> bool {
     let has_picture = has_format(registered(PNG_FORMAT)) || has_format(u32::from(CF_DIB.0));
     let link = format_bytes(u32::from(CF_UNICODETEXT.0), LINK_MAX_BYTES);
-    has_picture && link.is_some_and(|link| formats::is_link(&formats::decode_text(&link)))
+    has_picture && link.is_some_and(|link| formats::is_link(&windows_formats::decode_text(&link)))
 }
 
 fn is_marked_private() -> bool {
@@ -100,7 +101,7 @@ fn is_marked_private() -> bool {
 /// UTF-16 takes at most two bytes for each byte of the text we would keep.
 fn read_text(limits: &Limits) -> Option<Captured> {
     let max_bytes = limits.max_text_bytes.saturating_mul(2).saturating_add(2);
-    let text = formats::decode_text(&format_bytes(u32::from(CF_UNICODETEXT.0), max_bytes)?);
+    let text = windows_formats::decode_text(&format_bytes(u32::from(CF_UNICODETEXT.0), max_bytes)?);
     Some(Captured::Text(text))
 }
 
@@ -116,7 +117,7 @@ fn read_image(limits: &Limits) -> Result<Option<Captured>> {
         return Ok(Some(Captured::Image(image)));
     }
     match format_bytes(u32::from(CF_DIB.0), max_bytes) {
-        Some(dib) => Ok(Some(Captured::Image(formats::dib_to_image(&dib)?))),
+        Some(dib) => Ok(Some(Captured::Image(windows_formats::dib_to_image(&dib)?))),
         None => Ok(None),
     }
 }
@@ -166,13 +167,16 @@ pub fn write_text(text: &str) -> Result<()> {
 }
 
 pub fn text_block(text: &str) -> Block {
-    (u32::from(CF_UNICODETEXT.0), formats::encode_text(text))
+    (u32::from(CF_UNICODETEXT.0), windows_formats::encode_text(text))
 }
 
 /// Files the way Explorer puts them on the clipboard for Ctrl+C.
 pub fn file_blocks(paths: &[PathBuf]) -> Vec<Block> {
     let copy_effect = DROP_EFFECT_COPY.to_le_bytes().to_vec();
-    vec![(u32::from(CF_HDROP.0), formats::encode_file_list(paths)), (registered(DROP_EFFECT_FORMAT), copy_effect)]
+    vec![
+        (u32::from(CF_HDROP.0), windows_formats::encode_file_list(paths)),
+        (registered(DROP_EFFECT_FORMAT), copy_effect),
+    ]
 }
 
 /// The picture as PNG and as a plain bitmap, so any program can paste it,
@@ -180,7 +184,8 @@ pub fn file_blocks(paths: &[PathBuf]) -> Vec<Block> {
 /// Terminal pastes only text and files, so the file is how a picture
 /// reaches Claude Code or any other program running in it.
 pub fn image_blocks(png: &[u8], image: &RgbaImage, file: &Path) -> Result<Vec<Block>> {
-    let mut blocks = vec![(registered(PNG_FORMAT), png.to_vec()), (u32::from(CF_DIB.0), formats::image_to_dib(image)?)];
+    let mut blocks =
+        vec![(registered(PNG_FORMAT), png.to_vec()), (u32::from(CF_DIB.0), windows_formats::image_to_dib(image)?)];
     blocks.extend(file_blocks(&[file.to_path_buf()]));
     Ok(blocks)
 }
@@ -256,18 +261,18 @@ mod tests {
     fn images_round_trip_through_the_clipboard_as_png_and_as_bitmap() {
         let image = RgbaImage::from_fn(7, 5, |x, y| Rgba([(x * 30) as u8, (y * 50) as u8, 99, 255]));
         let png = (registered(PNG_FORMAT), formats::encode_png(&image).unwrap());
-        write(&[png, (u32::from(CF_DIB.0), formats::image_to_dib(&image).unwrap())]).unwrap();
+        write(&[png, (u32::from(CF_DIB.0), windows_formats::image_to_dib(&image).unwrap())]).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image.clone())));
 
         // Without the PNG, the bitmap alone must give the same picture.
-        write(&[(u32::from(CF_DIB.0), formats::image_to_dib(&image).unwrap())]).unwrap();
+        write(&[(u32::from(CF_DIB.0), windows_formats::image_to_dib(&image).unwrap())]).unwrap();
         assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image)));
     }
 
     #[test]
     #[ignore = "replaces the real clipboard"]
     fn copies_marked_private_are_not_read() {
-        let secret = (u32::from(CF_UNICODETEXT.0), formats::encode_text("hunter2"));
+        let secret = (u32::from(CF_UNICODETEXT.0), windows_formats::encode_text("hunter2"));
         write(&[secret.clone(), (registered(EXCLUDE_FORMAT), vec![0])]).unwrap();
         assert_eq!(read(&limits()).unwrap(), None);
         write(&[secret.clone(), (registered(INCLUDE_IN_HISTORY_FORMAT), vec![0, 0, 0, 0])]).unwrap();

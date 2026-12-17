@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, Result, w};
 
 use crate::config::Rgb;
+use crate::window::{Area, Heights, placement};
 
 /// Any number; it only tells our subclass apart from others on the window.
 const TOOL_WINDOW_SUBCLASS_ID: usize = 1;
@@ -135,19 +136,6 @@ unsafe fn set_dwm_attribute<T>(window: HWND, attribute: i32, value: &T) -> Resul
     unsafe { DwmSetWindowAttribute(window, DWMWINDOWATTRIBUTE(attribute), pointer, size) }
 }
 
-/// The window's two heights in pixels: its search bar, which sits on top,
-/// and the tallest the whole window gets.
-#[derive(Debug, Clone, Copy)]
-pub struct Heights {
-    pub bar: i32,
-    pub full: i32,
-}
-
-/// How far down the screen the middle of the search bar sits, as Raycast
-/// places its own bar (measured from a 2160-pixel screen: 900 down).
-const BAR_CENTRE_NUMERATOR: i32 = 5;
-const BAR_CENTRE_DENOMINATOR: i32 = 12;
-
 /// Moves the window onto the monitor under the mouse where Raycast opens:
 /// centred across, with the search bar a little above the middle. The window
 /// keeps its top edge while it grows and shrinks, so the results open
@@ -156,22 +144,12 @@ pub fn place_on_cursor_monitor(window: HWND, heights: Heights) {
     let (Some(area), Some((width, _))) = (cursor_monitor_work_area(), window_size(window)) else {
         return;
     };
+    let area = Area { left: area.left, top: area.top, right: area.right, bottom: area.bottom };
     let (x, y) = placement(area, width, heights);
     let keep = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
     unsafe {
         let _ = SetWindowPos(window, None, x, y, 0, 0, keep);
     }
-}
-
-/// Top-left corner that puts the bar's middle 5/12 of the way down `area`. On
-/// a screen too short for the window at its full height below that, it moves
-/// up just enough to fit.
-fn placement(area: RECT, width: i32, heights: Heights) -> (i32, i32) {
-    let x = area.left + (area.right - area.left - width).max(0) / 2;
-    let bar_centre = (area.bottom - area.top) * BAR_CENTRE_NUMERATOR / BAR_CENTRE_DENOMINATOR;
-    let raycast_top = area.top + bar_centre - heights.bar / 2;
-    let y = raycast_top.min(area.bottom - heights.full).max(area.top);
-    (x, y)
 }
 
 fn cursor_monitor_work_area() -> Option<RECT> {
@@ -221,40 +199,6 @@ fn key_event(key: VIRTUAL_KEY, released: bool) -> INPUT {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn area(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
-        RECT { left, top, right, bottom }
-    }
-
-    const HEIGHTS: Heights = Heights { bar: 56, full: 480 };
-
-    #[test]
-    fn the_search_bar_sits_where_raycast_puts_its_bar() {
-        // Raycast's bar on a 4K screen at 200%: 110 pixels tall, 845 down.
-        let (_, y) = placement(area(0, 0, 3840, 2160), 760, Heights { bar: 112, full: 960 });
-        assert_eq!(y, 844);
-        assert_eq!(y + 112 / 2, 900);
-    }
-
-    #[test]
-    fn the_search_bar_is_centred_across() {
-        assert_eq!(placement(area(0, 0, 1920, 1080), 760, HEIGHTS), (580, 422));
-    }
-
-    #[test]
-    fn placement_follows_a_monitor_that_does_not_start_at_zero() {
-        assert_eq!(placement(area(-1920, 100, 0, 1180), 760, HEIGHTS), (-1340, 522));
-    }
-
-    #[test]
-    fn on_a_short_screen_the_window_moves_up_until_it_fits() {
-        assert_eq!(placement(area(0, 0, 1366, 600), 760, HEIGHTS), (303, 120));
-    }
-
-    #[test]
-    fn a_window_larger_than_the_screen_starts_at_its_corner() {
-        assert_eq!(placement(area(0, 0, 640, 400), 760, HEIGHTS), (0, 0));
-    }
 
     #[test]
     fn tool_style_is_added_and_the_taskbar_style_removed() {

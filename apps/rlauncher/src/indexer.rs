@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
 use crate::config::FilesConfig;
@@ -21,6 +22,8 @@ pub fn spawn(config: FilesConfig, ui: UiSender) -> Sender<FilesConfig> {
 }
 
 fn run(mut config: FilesConfig, queue: &Receiver<FilesConfig>, ui: &UiSender) {
+    // Windows lists the installed apps through the shell, which needs COM.
+    #[cfg(windows)]
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }

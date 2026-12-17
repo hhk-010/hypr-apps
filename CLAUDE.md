@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Small programs in Rust, Windows-only except rPDF, which also runs on Linux, each replacing an app that does too much and built for this one PC. It is
-one Cargo workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `README.md`, `install.ps1`
-and tests. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
+Small programs in Rust for Windows and for Linux under Hyprland on Wayland (with the Noctalia shell), each
+replacing an app that does too much and built for this one PC. It is one Cargo workspace: every folder in `apps/`
+is a program with its own `Cargo.toml`, `README.md`, `install.ps1`, `install.sh` and tests. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
 workspace root. Code shared by two apps goes into a crate under `crates/` once a second app needs it, not before.
 
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
@@ -32,9 +32,15 @@ cargo fmt
 .\apps\rpdf\get-pdfium.ps1                      # once: rPDF's tests and debug builds load PDFium from apps\rpdf\pdfium
 .\apps\rpdf\install.ps1                         # build release, copy rPDF.exe + pdfium.dll, register "Open with"
 cargo run -p rpdf -- some.pdf
-./apps/rpdf/get-pdfium.sh                       # Linux: rPDF only; the other apps build only on Windows
+./apps/rpdf/get-pdfium.sh                       # Linux: PDFium into apps/rpdf/pdfium
 ./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
+./apps/rlauncher/install.sh                     # Linux: build release, install to ~/.local, restart it
+cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
+
+On Linux the toolchain is the host's. rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`;
+they and the ignored clipboard test (which needs `wl-copy`) run under any wlroots compositor, a headless sway
+included. Hyprland itself cannot be faked, so the IPC is tested against `hyprland::tests::FakeHyprland`.
 
 Without `apps\rpdf\pdfium\pdfium.dll` (`libpdfium.so` on Linux) the rPDF document tests fail with "run
 get-pdfium.ps1" (or `.sh`). PDFium is pinned in three places that must move together: `$Build` and `$Sha256` in
@@ -73,6 +79,16 @@ The parts that span several files:
 - **Clipboard history** is `history.json` plus an `images/` folder under the data dir. It is held in an
   `Arc<Mutex<ClipboardStore>>` shared by the watcher thread and the window.
 - **Win32 calls live in `win.rs`.** Window handles cross threads as plain `isize`.
+- **Windows and Hyprland.** A module that differs per system is a facade `foo.rs` holding the shared code, with
+  `foo/win32.rs` and `foo/linux.rs` behind `cfg` and re-exported (never `foo/windows.rs`, which clashes with the
+  `windows` crate). The clipboard's Linux side is `clipboard/wayland/`, through wlr-data-control. `ui/` calls
+  only `window.rs`, never `win.rs` or `hyprland.rs`. On Linux every window and key action is a request on
+  Hyprland's Lua IPC socket (`hyprland.rs`): the window finds its own address in `j/clients` by pid, hides by
+  moving to the special workspace `special:rlauncher`, and is shown by the hotkey thread itself
+  (`window::bring_forward`), because eframe runs `logic` for a hidden Wayland window only every 250 ms. Hotkeys
+  are `hl.bind` calls that run `rLauncher --launcher`, which reaches the running copy through a Unix socket in
+  `$XDG_RUNTIME_DIR`; Hyprland drops them on a config reload, so `configreloaded` on the event socket binds
+  them again. Linux's defaults are `config.default.linux.toml`.
 
 ## rPDF architecture
 

@@ -356,7 +356,7 @@ mod tests {
     }
 
     fn files(paths: &[&str]) -> ClipContent {
-        ClipContent::Files { paths: paths.iter().map(PathBuf::from).collect() }
+        ClipContent::Files { paths: paths.iter().map(|path| PathBuf::from(crate::paths::native(path))).collect() }
     }
 
     fn view_with(folder: &TempDir, copies: &[&str]) -> HistoryView {
@@ -388,7 +388,8 @@ mod tests {
         assert_eq!(label_for(&files(&[r"D:\Docs\Report.pdf"])), "Report.pdf");
         assert_eq!(label_for(&files(&[r"D:\a.pdf", r"D:\b.docx", r"D:\c.txt"])), "a.pdf and 2 more");
         assert_eq!(label_for(&files(&[])), "No files");
-        assert_eq!(label_for(&files(&[r"D:\"])), r"D:\");
+        let root = if cfg!(windows) { r"D:\" } else { "/" };
+        assert_eq!(label_for(&ClipContent::Files { paths: vec![PathBuf::from(root)] }), root);
     }
 
     #[test]

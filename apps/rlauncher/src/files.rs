@@ -2,6 +2,7 @@
 //! Nothing outside those folders is ever read.
 
 use std::collections::HashSet;
+#[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
@@ -10,7 +11,9 @@ use walkdir::{DirEntry, WalkDir};
 use crate::config::FilesConfig;
 use crate::item::Item;
 
+#[cfg(windows)]
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+#[cfg(windows)]
 const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
 
 /// Walks every search folder and returns what it finds, at most
@@ -68,10 +71,22 @@ fn is_wanted(entry: &DirEntry, config: &FilesConfig) -> bool {
     config.include_hidden || !is_hidden(entry, &name)
 }
 
+/// A dot hides a name on both systems; Windows also has the hidden and
+/// system attributes.
 fn is_hidden(entry: &DirEntry, name: &str) -> bool {
+    name.starts_with('.') || has_hidden_attribute(entry)
+}
+
+#[cfg(windows)]
+fn has_hidden_attribute(entry: &DirEntry) -> bool {
     let hidden_or_system = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
     let attributes = entry.metadata().map(|metadata| metadata.file_attributes()).unwrap_or(0);
-    name.starts_with('.') || attributes & hidden_or_system != 0
+    attributes & hidden_or_system != 0
+}
+
+#[cfg(target_os = "linux")]
+fn has_hidden_attribute(_entry: &DirEntry) -> bool {
+    false
 }
 
 /// An exclude entry is a whole name, `*.ext` or `prefix*`; case is ignored.
@@ -90,7 +105,6 @@ fn matches_pattern(name: &str, pattern: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::process::Command;
 
     use tempfile::TempDir;
 
@@ -159,11 +173,12 @@ mod tests {
         assert!(names(&index(&config)).contains(&".secret".to_owned()));
     }
 
+    #[cfg(windows)]
     #[test]
     fn hidden_attribute_hides_a_file() {
         let root = sample_tree();
         let hidden = root.path().join("a.txt");
-        assert!(Command::new("attrib").arg("+h").arg(&hidden).status().unwrap().success());
+        assert!(std::process::Command::new("attrib").arg("+h").arg(&hidden).status().unwrap().success());
         let found = names(&index(&config_for(&[root.path()])));
         assert!(!found.contains(&"a.txt".to_owned()));
     }

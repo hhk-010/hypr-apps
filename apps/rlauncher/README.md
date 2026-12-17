@@ -1,7 +1,8 @@
 # rLauncher
 
-A small keyboard launcher for Windows: open apps, find files and folders in the
-folders you choose, do a quick sum, search the web, and browse what you copied.
+A small keyboard launcher for Windows, and for Linux under Hyprland: open apps,
+find files and folders in the folders you choose, do a quick sum, search the
+web, and browse what you copied.
 It opens as a single search bar where Raycast opens, a little above the middle
 of the screen, and grows a list downwards as you type. There is no settings window; everything is one
 commented config file.
@@ -26,6 +27,18 @@ such as Git Bash run `pwsh -File install.ps1`.
 - `.\install.ps1 -Uninstall` removes the program, the shortcut and the sign-in
   entry. It keeps the config and the clipboard history.
 
+On Linux, from this folder:
+
+```sh
+./install.sh
+```
+
+It builds the program, copies it to `~/.local/lib/rLauncher`, links it into
+`~/.local/bin`, adds a desktop entry to the app menu and starts it in the
+background. `./install.sh --uninstall` removes all of that and keeps the config
+and the clipboard history. See [Linux and Hyprland](#linux-and-hyprland) for
+starting it at sign-in.
+
 To try a build without installing it (Cargo builds into the workspace's
 `target` folder, two levels up):
 
@@ -43,14 +56,15 @@ to the copy that is already running:
 | Command                  | What it does                                    |
 | ------------------------ | ----------------------------------------------- |
 | `rLauncher`              | Open the launcher, starting rLauncher if needed |
+| `rLauncher --launcher`   | The same, said outright                         |
 | `rLauncher --clipboard`  | Open the clipboard history                      |
 | `rLauncher --background` | Start without opening the window, as at sign-in |
 | `rLauncher --quit`       | Stop the running copy                           |
 
 The flags let another tool own the keys: bind a key in AutoHotkey or a window
 manager to `rLauncher --clipboard` and set that hotkey to `""` in the config.
-The install does not put rLauncher on `PATH`, so another tool calls it by its
-full path.
+On Windows the install does not put rLauncher on `PATH`, so another tool calls
+it by its full path; on Linux it is in `~/.local/bin`.
 
 This PC builds with the GNU toolchain
 (`rustup default stable-x86_64-pc-windows-gnu`), which needs no Visual Studio
@@ -73,7 +87,8 @@ Build Tools. The MSVC toolchain works too.
 
 Both hotkeys are set in the config. The footer of the window shows what the keys
 do with the selected row. Typing a `\` or `/` searches whole paths, so
-`docs\rep` finds `D:\Docs\Report.pdf`.
+`docs\rep` finds `D:\Docs\Report.pdf`, and `docs/rep` finds
+`~/Docs/Report.pdf` on Linux.
 
 The launcher also lists its own commands:
 
@@ -88,6 +103,10 @@ The launcher also lists its own commands:
 | Shut Down               | Close every app and turn the PC off           |
 | Sign Out                | Close every app and end your Windows session  |
 | Empty Recycle Bin       | Delete everything in it for good, every drive |
+
+On Linux, Restart and Shut Down go through `systemctl`, Sign Out ends
+Hyprland, and the last command is **Empty Trash**, which uses `gio trash
+--empty` and otherwise empties the Trash in your home folder.
 
 The ones that cannot be undone, from Clear Clipboard History down, ask first and
 run on a second `Enter`; anything else you do in between takes the question
@@ -123,15 +142,20 @@ A file holds a list of commands; `subtitle` and `keys` may be left out:
 }
 ```
 
+On Linux `command` is a line for `sh`, so quote a path with spaces as you
+would in a terminal.
+
 A file is read again when the window opens after it changed. One that does not
 exist lists nothing, and one that cannot be read lists nothing and says why in
 the log. These commands only show up for a search, never among the suggestions.
 
 ## Config
 
-The config lives at `%APPDATA%\rLauncher\config.toml`. rLauncher writes it on
-first run with every option explained;
-[config.default.toml](config.default.toml) is that file. Run **Open rLauncher
+The config lives at `%APPDATA%\rLauncher\config.toml`, or
+`~/.config/rLauncher/config.toml` on Linux. rLauncher writes it on first run
+with every option explained; [config.default.toml](config.default.toml) is that
+file, and [config.default.linux.toml](config.default.linux.toml) its Linux
+twin, which differs only in paths and comments. Run **Open rLauncher
 Config** from the launcher to edit it.
 
 An edit takes effect the next time the window opens, hotkeys included. A mistake
@@ -188,8 +212,9 @@ search_url = "https://duckduckgo.com/?q={query}"
 
 ## Clipboard history
 
-rLauncher records text, pictures, and files copied in Explorer, which covers
-PDFs, documents and anything else: for files it keeps the paths, not copies.
+rLauncher records text, pictures, and files copied in Explorer or a Linux file
+manager, which covers PDFs, documents and anything else: for files it keeps the
+paths, not copies.
 `Enter` puts the entry back on the clipboard and pastes it into the window you
 came from.
 
@@ -199,16 +224,22 @@ came from.
 - Copying the same thing again moves it to the top instead of repeating it.
 - A picture goes back on the clipboard as an image and as its stored file.
   Windows Terminal pastes only text and files, so in a terminal `Enter` pastes
-  the picture's path, which Claude Code turns into an attached image.
+  the picture's path, which Claude Code turns into an attached image. On Linux
+  the file's path goes along as text, for the same reason.
+- On Linux it watches the clipboard through the wlr-data-control protocol,
+  which Hyprland offers. A Wayland clipboard holds no data of its own, so an
+  entry put back stays pasteable while rLauncher runs.
 
 ## Where things are kept
 
-| What                    | Where                                    |
-| ----------------------- | ---------------------------------------- |
-| Config                  | `%APPDATA%\rLauncher\config.toml`        |
-| Clipboard history       | `%LOCALAPPDATA%\rLauncher\clipboard`     |
-| How often you open what | `%LOCALAPPDATA%\rLauncher\usage.json`    |
-| Problems, if any        | `%LOCALAPPDATA%\rLauncher\rLauncher.log` |
+| What                    | Windows                                  | Linux                                     |
+| ----------------------- | ---------------------------------------- | ----------------------------------------- |
+| Config                  | `%APPDATA%\rLauncher\config.toml`        | `~/.config/rLauncher/config.toml`         |
+| Clipboard history       | `%LOCALAPPDATA%\rLauncher\clipboard`     | `~/.local/share/rLauncher/clipboard`      |
+| How often you open what | `%LOCALAPPDATA%\rLauncher\usage.json`    | `~/.local/share/rLauncher/usage.json`     |
+| Problems, if any        | `%LOCALAPPDATA%\rLauncher\rLauncher.log` | `~/.local/share/rLauncher/rLauncher.log`  |
+
+On Linux, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move them as usual.
 
 Setting the `RLAUNCHER_HOME` environment variable moves all of it into that one
 folder and makes the copy independent of the real one. Use it to try a change
@@ -223,8 +254,10 @@ cargo test -- --ignored --test-threads=1     # the real clipboard and the window
 cargo clippy --all-targets -- -D warnings
 ```
 
-The unit tests sit at the bottom of each file in `src`. They also read this PC's
-app list and a few system icons.
+The unit tests sit at the bottom of each file in `src`. On Windows they also
+read this PC's app list and a few system icons. Check that a change still builds
+for Windows from Linux with
+`cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu`.
 
 [tests/program.rs](tests/program.rs) starts the built `rLauncher.exe` the way
 sign-in, a hotkey tool and `--quit` do, and checks what a user would see: the
@@ -235,8 +268,11 @@ its config, history or messages. Most also get a config with the hotkeys,
 folders and clipboard switched off; the two that test the first run and a broken
 config run on the defaults for the second they are up. The copies stay hidden.
 
-The ignored tests replace whatever is on the clipboard, and one of them opens
-the window under the mouse. They also run
+On Linux the program tests need a Wayland session to open the window in and
+pass without one, saying so; the ignored one there copies with `wl-copy`.
+
+The ignored Windows tests replace whatever is on the clipboard, and one of them
+opens the window under the mouse. They also run
 [tests/manual/clipboard-stress.ps1](tests/manual/clipboard-stress.ps1), whose
 copies end up in the everyday copy's history if it is running. That script
 guards against a bug that only shows with rLauncher running: reading the
@@ -245,27 +281,38 @@ own: start rLauncher, run the script, and expect no failures.
 
 ## How it is put together
 
-| File or folder         | Job                                                  |
-| ---------------------- | ---------------------------------------------------- |
-| `src/main.rs`          | Command line, and handing over to a running copy     |
-| `src/config.rs`        | The config file, its defaults and its error messages |
-| `src/environment.rs`   | Starting from a clean environment                    |
-| `src/apps.rs`          | Installed apps, from the shell's Applications list   |
-| `src/files.rs`         | Walking the search folders                           |
-| `src/indexer.rs`       | Background thread that keeps apps and files fresh    |
-| `src/command_files.rs` | Commands other programs list in JSON files           |
-| `src/search.rs`        | Fuzzy ranking of apps, files and commands            |
-| `src/calculator.rs`    | The sums typed into the launcher                     |
-| `src/web.rs`           | The row that takes a query to the browser            |
-| `src/system.rs`        | Restart, shut down, sign out, empty the Recycle Bin  |
-| `src/clipboard/`       | Reading, storing and writing clipboard entries       |
-| `src/hotkey.rs`        | Global hotkeys and messages from a second process    |
-| `src/icons.rs`         | Fetching Explorer's icons on a background thread     |
-| `src/ui/`              | The window: the two views, drawing, keys             |
-| `src/win.rs`           | The Win32 calls the rest shares                      |
-| `install.ps1`          | Building, installing, updating and uninstalling      |
+Code that differs between the systems sits in a folder named after the file
+that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
+`apps/linux.rs`. The same goes for `shell`, `icons`, `hotkey`, `startup`,
+`system`, `environment`, `window` and `clipboard`.
 
-Four choices are worth knowing before changing the window code:
+| File or folder         | Job                                                   |
+| ---------------------- | ----------------------------------------------------- |
+| `src/main.rs`          | Command line, and handing over to a running copy      |
+| `src/config.rs`        | The config file, its defaults and its error messages  |
+| `src/paths.rs`         | Where every file is kept                              |
+| `src/environment.rs`   | Starting from a clean environment (Windows)           |
+| `src/apps.rs`          | Installed apps: the shell's list, or desktop entries  |
+| `src/files.rs`         | Walking the search folders                            |
+| `src/indexer.rs`       | Background thread that keeps apps and files fresh     |
+| `src/command_files.rs` | Commands other programs list in JSON files            |
+| `src/search.rs`        | Fuzzy ranking of apps, files and commands             |
+| `src/calculator.rs`    | The sums typed into the launcher                      |
+| `src/web.rs`           | The row that takes a query to the browser             |
+| `src/shell.rs`         | Opening apps, files, folders and addresses            |
+| `src/system.rs`        | Restart, shut down, sign out, empty the bin           |
+| `src/startup.rs`       | Starting at sign-in                                   |
+| `src/clipboard/`       | Reading, storing and writing clipboard entries        |
+| `src/hotkey.rs`        | Global hotkeys and messages from a second process     |
+| `src/icons.rs`         | Fetching icons on a background thread                 |
+| `src/window.rs`        | Placing, showing and hiding the window, and pasting   |
+| `src/hyprland.rs`      | Hyprland's sockets (Linux)                            |
+| `src/ui/`              | The window: the two views, drawing, keys              |
+| `src/win.rs`           | The Win32 calls the rest shares (Windows)             |
+| `install.ps1`          | Building, installing, updating and uninstalling       |
+| `install.sh`           | The same on Linux                                     |
+
+Four choices are worth knowing before changing the window code on Windows:
 
 - **The window is a tool window.** That keeps it off the taskbar and out of
   Alt+Tab, and makes tiling window managers such as GlazeWM leave it alone. The
@@ -291,3 +338,56 @@ drops what it inherited and takes the environment a new sign-in gets, as
 Explorer's programs do. That makes it safe to start from any terminal or script:
 the shell's private variables and an out-of-date `PATH` do not reach the
 programs you open. Only `RLAUNCHER_HOME` is carried over.
+
+## Linux and Hyprland
+
+On Linux rLauncher is made for Hyprland 0.57 or later, whose config and socket
+speak Lua, on Wayland only. It talks to Hyprland through its socket, so nothing
+needs adding to Hyprland's config for it to work:
+
+- **Hotkeys.** A Wayland program cannot grab keys, so rLauncher asks Hyprland
+  to bind each hotkey to `rLauncher --launcher` or `rLauncher --clipboard`,
+  which hands over to the running copy through a socket in
+  `$XDG_RUNTIME_DIR`. A reload of Hyprland's config drops such binds, so
+  rLauncher listens for reloads and binds them again. The binds outlive
+  rLauncher, so after Quit the hotkey starts it again. To bind the keys
+  yourself, set both hotkeys to `""` and add to `hyprland.lua`:
+
+  ```lua
+  hl.bind("ALT + space", hl.dsp.exec_cmd("rLauncher --launcher"))
+  hl.bind("ALT + SHIFT + v", hl.dsp.exec_cmd("rLauncher --clipboard"))
+  ```
+
+  Write the full path, `~/.local/bin/rLauncher`, if that folder is not on the
+  `PATH` Hyprland was started with.
+
+- **Hiding.** Wayland has no way for a program to hide its own window, so
+  rLauncher keeps it on the special workspace `special:rlauncher` while it is
+  closed and moves it onto the workspace under the mouse to open it, floating,
+  where Raycast would put it. A window rule, added at start and after each
+  reload, puts it there from the moment it appears. A hidden window gets no
+  frames, so the thread that hears the hotkey moves it rather than waiting for
+  the window's own thread.
+- **Opening things.** Apps come from the desktop entries in the XDG data
+  folders, as in any app menu, and are started by Hyprland, so they get the
+  session's environment and live on when rLauncher quits. Files, folders and
+  addresses go to `xdg-open`; showing a file in its folder asks the file
+  manager over D-Bus.
+- **Pasting** sends Ctrl+V to the window you came from, or Ctrl+Shift+V when
+  it is a terminal.
+- **Icons** come from your icon theme: the one GNOME's settings, GTK, KDE or
+  qt6ct name, then Adwaita, breeze and hicolor. The font is the one fontconfig
+  gives for `sans-serif`.
+
+To start rLauncher at sign-in, either set `start_at_login = true`, which writes
+an XDG autostart entry that uwsm or `dex -a` runs, or start it from
+`hyprland.lua`:
+
+```lua
+hl.on("hyprland.start", function()
+  hl.exec_cmd("rLauncher --background")
+end)
+```
+
+Outside Hyprland rLauncher still runs on a Wayland compositor with the
+data-control protocol, such as sway, but cannot hide its window or bind keys.

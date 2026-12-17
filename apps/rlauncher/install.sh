@@ -1,0 +1,78 @@
+#!/bin/sh
+# Builds rLauncher and installs it for the current user, the Linux twin of
+# install.ps1: the program goes to ~/.local/lib/rLauncher, a link to it in
+# ~/.local/bin, a desktop entry lists it in the app menu, and it is started in
+# the background. Run it again after a change to update the installed copy.
+#
+# rLauncher is made for Hyprland: it binds its hotkeys there itself while it
+# runs. Starting it at sign-in is up to the config's start_at_login (see the
+# README).
+#
+# --uninstall stops rLauncher and removes the program, the link, the desktop
+# entry and the autostart entry. The config and the clipboard history are kept.
+set -eu
+
+name=rLauncher
+here="$(cd "$(dirname "$0")" && pwd)"
+# Cargo builds every app in the workspace into the target folder at its root.
+built="$here/../../target/release/$name"
+install_folder="$HOME/.local/lib/$name"
+program="$install_folder/$name"
+link="$HOME/.local/bin/$name"
+applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+entry="$applications/$name.desktop"
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$name.desktop"
+
+# Asks the running copy to quit, as the Quit command does, and waits for it.
+stop_running_copy() {
+    [ -x "$program" ] || return 0
+    "$program" --quit || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -x "$name" >/dev/null || return 0
+        sleep 1
+    done
+}
+
+# Removes only what the install put there, never a whole folder with other files in it.
+if [ "${1:-}" = "--uninstall" ]; then
+    stop_running_copy
+    rm -f "$entry" "$program" "$autostart"
+    [ -L "$link" ] && rm -f "$link"
+    rmdir "$install_folder" 2>/dev/null || true
+    echo "Removed $name. Its config and clipboard history are kept."
+    exit 0
+fi
+
+# A terminal opened before Rust was installed does not have cargo on its PATH.
+cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
+if [ ! -x "$cargo" ]; then
+    echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
+    exit 1
+fi
+if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
+    echo "The build failed, so the installed copy was left as it was." >&2
+    exit 1
+fi
+
+# The program is written beside its place and then renamed onto it, so a copy
+# still running keeps the old file until it quits.
+stop_running_copy
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+cp "$built" "$program.new" && mv -f "$program.new" "$program"
+ln -sfn "$program" "$link"
+
+# StartupWMClass matches the window's app id, which the window rules match too.
+cat >"$entry" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=$name
+Comment=Keyboard launcher for apps, files and clipboard history
+Exec="$program"
+Terminal=false
+Categories=Utility;
+StartupWMClass=$name
+ENTRY
+
+# In a session of its own, so closing this terminal does not stop it.
+setsid "$program" --background >/dev/null 2>&1 < /dev/null &
+echo "Installed and started $program"

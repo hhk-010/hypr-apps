@@ -1,11 +1,14 @@
-//! Tests that run the built `rLauncher.exe` the way the sign-in entry, a hotkey
-//! tool and the Quit command do. Each copy gets its own `RLAUNCHER_HOME`, which
+//! Tests that run the built `rLauncher` the way the sign-in entry, a hotkey
+//! and the Quit command do. Each copy gets its own `RLAUNCHER_HOME`, which
 //! also gives it its own identity, so these tests neither touch nor talk to the
 //! copy in everyday use.
 //!
-//! Two tests reach outside that home and are ignored: one copies to the real
-//! clipboard and the other opens the window on screen. Run them on purpose,
-//! one at a time: `cargo test -- --ignored --test-threads=1`.
+//! Two Windows tests reach outside that home and are ignored: one copies to
+//! the real clipboard and the other opens the window on screen. Run them on
+//! purpose, one at a time: `cargo test -- --ignored --test-threads=1`.
+//!
+//! On Linux the window needs a Wayland session, so without one the tests say
+//! so and pass.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,10 +17,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, RECT};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetWindowRect, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible,
 };
+#[cfg(windows)]
 use windows::core::{HSTRING, PCWSTR, w};
 
 /// Long enough for a debug build to open its window on a busy machine.
@@ -25,6 +31,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const POLL_EVERY: Duration = Duration::from_millis(50);
 /// rLauncher parks its window at -30000 until it is first asked for; no
 /// monitor layout reaches this far left.
+#[cfg(windows)]
 const OFF_SCREEN_BEYOND: i32 = -20000;
 
 /// Keeps a test copy to itself: no global hotkeys, no folders to scan, no
@@ -110,11 +117,24 @@ impl Home {
 
     /// Looks for the copy the way a second rLauncher does: by the hidden
     /// message window named after its home.
+    #[cfg(windows)]
     fn is_running(&self) -> bool {
         let instance = self.path().to_string_lossy().to_lowercase();
         let title = HSTRING::from(format!("rLauncherMessages:{instance}"));
         let found = unsafe { FindWindowExW(Some(HWND_MESSAGE), None, w!("STATIC"), &title) };
         found.is_ok_and(|window| !window.is_invalid())
+    }
+
+    /// Looks for the copy the way a second rLauncher does: by the socket
+    /// named after its home.
+    #[cfg(target_os = "linux")]
+    fn is_running(&self) -> bool {
+        let instance = self.path().to_string_lossy().to_lowercase();
+        let hash = instance
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        std::os::unix::net::UnixStream::connect(runtime.join(format!("rLauncher-{hash:016x}.sock"))).is_ok()
     }
 
     fn log(&self) -> String {
@@ -143,6 +163,7 @@ impl Instance {
     }
 
     /// The launcher window itself, which exists from start even while hidden.
+    #[cfg(windows)]
     fn window(&self) -> HWND {
         let mut window = None;
         wait_for("the window to be created", || {
@@ -168,8 +189,18 @@ fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
     }
 }
 
+/// The window needs a display; without one a test cannot start rLauncher.
+fn has_display() -> bool {
+    if cfg!(windows) || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return true;
+    }
+    eprintln!("skipped: no Wayland session to open the window in");
+    false
+}
+
 /// The top-level window titled rLauncher that belongs to `process`. Other
 /// copies, the everyday one included, have windows with the same title.
+#[cfg(windows)]
 fn window_of_process(process: u32) -> Option<HWND> {
     let mut after = None;
     loop {
@@ -184,12 +215,14 @@ fn window_of_process(process: u32) -> Option<HWND> {
     }
 }
 
+#[cfg(windows)]
 fn is_visible(window: HWND) -> bool {
     unsafe { IsWindowVisible(window) }.as_bool()
 }
 
 /// Shown where it can be seen. The window starts far off screen and is
 /// briefly visible there, which does not count.
+#[cfg(windows)]
 fn is_on_screen(window: HWND) -> bool {
     let mut area = RECT::default();
     let placed = unsafe { GetWindowRect(window, &mut area) }.is_ok();
@@ -198,14 +231,24 @@ fn is_on_screen(window: HWND) -> bool {
 
 #[test]
 fn first_run_writes_the_documented_config() {
+    if !has_display() {
+        return;
+    }
     let home = Home::empty();
     let copy = home.start();
-    assert_eq!(fs::read_to_string(home.config_file()).unwrap(), include_str!("../config.default.toml"));
+    #[cfg(windows)]
+    let documented = include_str!("../config.default.toml");
+    #[cfg(target_os = "linux")]
+    let documented = include_str!("../config.default.linux.toml");
+    assert_eq!(fs::read_to_string(home.config_file()).unwrap(), documented);
     home.quit(copy);
 }
 
 #[test]
 fn starts_and_quits_without_a_word_in_the_log() {
+    if !has_display() {
+        return;
+    }
     let home = Home::quiet();
     let copy = home.start();
     home.quit(copy);
@@ -214,6 +257,9 @@ fn starts_and_quits_without_a_word_in_the_log() {
 
 #[test]
 fn a_second_start_leaves_the_running_copy_in_charge() {
+    if !has_display() {
+        return;
+    }
     let home = Home::quiet();
     let mut copy = home.start();
     assert!(home.run("--background").success());
@@ -231,6 +277,9 @@ fn quit_with_nothing_running_starts_nothing_and_writes_nothing() {
 
 #[test]
 fn copies_with_different_homes_run_side_by_side() {
+    if !has_display() {
+        return;
+    }
     let (first, second) = (Home::quiet(), Home::quiet());
     let first_copy = first.start();
     let mut second_copy = second.start();
@@ -242,6 +291,9 @@ fn copies_with_different_homes_run_side_by_side() {
 
 #[test]
 fn a_broken_config_is_left_alone_and_does_not_stop_it() {
+    if !has_display() {
+        return;
+    }
     let broken = "[window\nwidth = ";
     let home = Home::with_config(broken);
     let copy = home.start();
@@ -249,6 +301,7 @@ fn a_broken_config_is_left_alone_and_does_not_stop_it() {
     home.quit(copy);
 }
 
+#[cfg(windows)]
 #[test]
 #[ignore = "opens the window on screen"]
 fn the_flag_a_hotkey_tool_sends_opens_and_closes_the_window() {
@@ -265,6 +318,7 @@ fn the_flag_a_hotkey_tool_sends_opens_and_closes_the_window() {
 /// Runs the stress script from `tests/manual` against a copy of its own and
 /// checks that the last copy reached the history. The copies also replace
 /// what is on the clipboard and land in the everyday copy's history.
+#[cfg(windows)]
 #[test]
 #[ignore = "copies to the real clipboard"]
 fn copies_are_all_recorded_and_none_of_them_fail() {
@@ -284,5 +338,29 @@ fn copies_are_all_recorded_and_none_of_them_fail() {
     wait_for("the last copy to be recorded", || {
         fs::read_to_string(home.history_file()).is_ok_and(|history| history.contains(last_copy))
     });
+    home.quit(copy);
+}
+
+/// Copies with `wl-copy`, as any Wayland program would, and checks that the
+/// copy reached the history. It replaces what is on the clipboard.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "copies to the real clipboard"]
+fn a_copy_in_another_program_is_recorded() {
+    if !has_display() {
+        return;
+    }
+    let home = Home::with_config(&QUIET_CONFIG.replace("enabled = false", "enabled = true"));
+    let copy = home.start();
+    let text = format!("rLauncher program test {}", std::process::id());
+    // A moment for the watcher to connect, since a copy made before that is
+    // the clipboard rLauncher found and not a new one.
+    thread::sleep(Duration::from_millis(500));
+    assert!(Command::new("wl-copy").arg(&text).status().unwrap().success());
+    wait_for("the copy to be recorded", || {
+        fs::read_to_string(home.history_file()).is_ok_and(|history| history.contains(&text))
+    });
+    // wl-copy stays behind to serve the copy until the clipboard changes.
+    let _ = Command::new("wl-copy").arg("--clear").status();
     home.quit(copy);
 }
