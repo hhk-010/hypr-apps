@@ -7,7 +7,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use eframe::egui::{self, CentralPanel, Frame, Key, Modifiers, Panel, Stroke, Vec2, ViewportCommand, vec2};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::bars::{self, Hint};
 use super::history::HistoryView;
@@ -25,12 +24,13 @@ use crate::hotkey::HotkeyService;
 use crate::item::{Command, Item, ItemKind};
 use crate::search::Catalog;
 use crate::usage::Usage;
-use crate::{icons, indexer, paths, shell, startup, system, web, win};
+use crate::window::{self, Shape};
+use crate::{icons, indexer, paths, shell, startup, system, web};
 
 /// Opening the window twice within this time does not scan the folders twice.
 const RESCAN_PAUSE: Duration = Duration::from_secs(10);
 /// How long the hidden window sits idle before its memory is handed back to
-/// Windows. Long enough that closing and reopening straight away costs nothing.
+/// the system. Long enough that closing and reopening straight away costs nothing.
 const RELEASE_MEMORY_AFTER: Duration = Duration::from_secs(5);
 
 /// The background threads and what they share with the window.
@@ -124,7 +124,7 @@ impl RLauncherApp {
         let (ui, events) = UiSender::new(move || ctx.request_repaint());
         let services = Services::start(&loaded.config, &ui);
         if let Some(mode) = first_mode {
-            ui.send(UiEvent::Toggle { mode, previous_window: win::foreground_window() });
+            ui.send(UiEvent::Toggle { mode, previous_window: window::foreground_window() });
         }
         let app = Self {
             config_stamp: config::modified_at(&paths::config_file()),
@@ -143,7 +143,7 @@ impl RLauncherApp {
             icons: IconCache::new(icons::spawn_loader(ui)),
             mode: Mode::Launcher,
             window: WindowState {
-                handle: window_handle(cc),
+                handle: window::handle(cc),
                 shown: false,
                 focus_seen: false,
                 previous: 0,
@@ -161,8 +161,7 @@ impl RLauncherApp {
     fn style_window(&self, ctx: &egui::Context) {
         theme::install_fonts(ctx);
         self.theme.apply(ctx);
-        win::keep_as_tool_window(win::hwnd(self.window.handle));
-        win::round_corners(win::hwnd(self.window.handle), self.config.theme.border);
+        window::style(self.window.handle, self.config.theme.border);
         sync_start_at_login(&self.config);
     }
 
@@ -223,21 +222,31 @@ impl RLauncherApp {
         }
     }
 
-    /// Win32 places windows in pixels, while egui sizes them in points.
     fn place_window(&self, ctx: &egui::Context) {
-        let pixels = |points: f32| (points * ctx.pixels_per_point()).round() as i32;
-        let heights = win::Heights { bar: pixels(SEARCH_BAR_HEIGHT), full: pixels(self.config.window.height) };
-        win::place_on_cursor_monitor(win::hwnd(self.window.handle), heights);
+        window::place(self.window.handle, self.shape(ctx));
+    }
+
+    /// The window's size as last asked for, and what placing it needs.
+    fn shape(&self, ctx: &egui::Context) -> Shape {
+        let size = self.window.size.unwrap_or(vec2(self.config.window.width, self.config.window.height));
+        Shape {
+            width: size.x,
+            height: size.y,
+            bar: SEARCH_BAR_HEIGHT,
+            full: self.config.window.height,
+            pixels_per_point: ctx.pixels_per_point(),
+        }
     }
 
     fn hide(&mut self, ctx: &egui::Context) {
         self.window.shown = false;
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        window::hidden(self.window.handle);
         self.window.idle_since = Some(Instant::now());
     }
 
     /// A launcher is hidden nearly all the time, so once it has sat idle it
-    /// lets Windows have its memory back until the next hotkey press. Until
+    /// lets the system have its memory back until the next hotkey press. Until
     /// then it asks to be woken when the wait is over; a wake-up can come a
     /// moment early, in which case it waits out the rest.
     fn release_memory_once_idle(&mut self, ctx: &egui::Context) {
@@ -248,7 +257,7 @@ impl RLauncherApp {
             Some(remaining) if !remaining.is_zero() => ctx.request_repaint_after(remaining),
             _ => {
                 self.window.idle_since = None;
-                win::release_unused_memory();
+                window::release_unused_memory();
             }
         }
     }
@@ -257,7 +266,7 @@ impl RLauncherApp {
     /// is painted, even when rLauncher starts in the background. The window
     /// starts off screen so that is never seen, and is hidden again here.
     fn hide_if_shown_uninvited(&mut self, ctx: &egui::Context) {
-        if !self.window.shown && win::is_visible(win::hwnd(self.window.handle)) {
+        if !self.window.shown && window::is_visible(self.window.handle) {
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
             ctx.request_repaint();
         }
@@ -333,7 +342,7 @@ impl RLauncherApp {
     fn apply_theme(&mut self, ctx: &egui::Context) {
         self.theme = Theme::from(&self.config.theme);
         self.theme.apply(ctx);
-        win::round_corners(win::hwnd(self.window.handle), self.config.theme.border);
+        window::restyle(self.window.handle, self.config.theme.border);
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
@@ -474,7 +483,7 @@ impl RLauncherApp {
         let image_file = self.history.image_file(entry.id);
         let copied = self.close_if_done(ctx, clipboard::copy_to_clipboard(&entry, &image_file));
         if copied && action == Action::Primary && self.config.clipboard.paste_on_select {
-            win::paste_into(self.window.previous);
+            window::paste_into(self.window.previous);
         }
     }
 
@@ -563,6 +572,7 @@ impl RLauncherApp {
         if self.window.size != Some(size) {
             self.window.size = Some(size);
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+            window::resized(self.window.handle, self.shape(ctx));
             ctx.request_repaint();
         }
     }
@@ -660,12 +670,5 @@ fn pressed(ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
 fn sync_start_at_login(config: &Config) {
     if paths::is_default_instance() {
         startup::sync(config.general.start_at_login);
-    }
-}
-
-fn window_handle(cc: &eframe::CreationContext<'_>) -> isize {
-    match cc.window_handle().map(|handle| handle.as_raw()) {
-        Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
-        _ => 0,
     }
 }

@@ -13,6 +13,8 @@ mod environment;
 mod events;
 mod files;
 mod hotkey;
+#[cfg(target_os = "linux")]
+mod hyprland;
 mod icons;
 mod indexer;
 mod item;
@@ -25,7 +27,9 @@ mod system;
 mod ui;
 mod usage;
 mod web;
+#[cfg(windows)]
 mod win;
+mod window;
 
 use std::env;
 
@@ -94,9 +98,13 @@ fn main() {
     }
 }
 
-/// Creates the window and runs until rLauncher quits. The window is made far
-/// off screen because the windowing library shows it once at start; rLauncher
-/// hides it again and moves it into view each time it is asked for.
+/// Creates the window and runs until rLauncher quits. On Windows the window is
+/// made far off screen because the windowing library shows it once at start;
+/// rLauncher hides it again and moves it into view each time it is asked for.
+/// Hyprland ignores the position and hides it by a window rule instead, which
+/// matches the app id. A Wayland window that cannot be resized is held at its
+/// first size, so there it stays resizable; Hyprland floats it, so no one
+/// drags its edges.
 fn run(loaded: LoadedConfig, first_mode: Option<Mode>) -> eframe::Result {
     let window = &loaded.config.window;
     let viewport = ViewportBuilder::default()
@@ -104,7 +112,8 @@ fn run(loaded: LoadedConfig, first_mode: Option<Mode>) -> eframe::Result {
         .with_inner_size([window.width, window.height])
         .with_position(OFF_SCREEN)
         .with_decorations(false)
-        .with_resizable(false)
+        .with_resizable(cfg!(target_os = "linux"))
+        .with_app_id(window::APP_ID)
         .with_taskbar(false)
         .with_always_on_top()
         .with_visible(false);

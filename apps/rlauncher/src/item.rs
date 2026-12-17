@@ -9,7 +9,8 @@ pub struct Item {
     /// The detail next to the title: a folder, what a command does, or the
     /// calculation a result came from.
     pub subtitle: String,
-    /// What opens it: an AppsFolder id for an app, a full path for a file or
+    /// What opens it: an AppsFolder id for an app on Windows, its desktop
+    /// entry's path on Linux, a full path for a file or
     /// folder, an address for the browser, a command line for another
     /// program's command. For a calculation, what is copied.
     pub target: String,
@@ -32,6 +33,23 @@ pub enum ItemKind {
     /// The result of arithmetic typed into the launcher.
     Calculation,
 }
+
+#[cfg(windows)]
+const TRASH_TITLE: &str = "Empty Recycle Bin";
+#[cfg(windows)]
+const TRASH_QUESTION: &str = "Press Enter again to empty the Recycle Bin for good";
+#[cfg(windows)]
+const RESTART_SUBTITLE: &str = "Close every app and start Windows again";
+#[cfg(windows)]
+const SIGN_OUT_SUBTITLE: &str = "Close every app and end your Windows session";
+#[cfg(target_os = "linux")]
+const TRASH_TITLE: &str = "Empty Trash";
+#[cfg(target_os = "linux")]
+const TRASH_QUESTION: &str = "Press Enter again to empty the Trash for good";
+#[cfg(target_os = "linux")]
+const RESTART_SUBTITLE: &str = "Close every app and start the PC again";
+#[cfg(target_os = "linux")]
+const SIGN_OUT_SUBTITLE: &str = "Close every app and leave Hyprland";
 
 /// Things rLauncher does itself, listed next to the apps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +88,7 @@ impl Command {
             Self::Restart => "Restart",
             Self::ShutDown => "Shut Down",
             Self::SignOut => "Sign Out",
-            Self::EmptyRecycleBin => "Empty Recycle Bin",
+            Self::EmptyRecycleBin => TRASH_TITLE,
         }
     }
 
@@ -81,9 +99,9 @@ impl Command {
             Self::OpenConfig => "Edit hotkeys, search folders and colours",
             Self::Reindex => "Scan the search folders again now",
             Self::Quit => "Stop rLauncher until it is started again",
-            Self::Restart => "Close every app and start Windows again",
+            Self::Restart => RESTART_SUBTITLE,
             Self::ShutDown => "Close every app and turn the PC off",
-            Self::SignOut => "Close every app and end your Windows session",
+            Self::SignOut => SIGN_OUT_SUBTITLE,
             Self::EmptyRecycleBin => "Delete everything in it for good",
         }
     }
@@ -96,19 +114,19 @@ impl Command {
             Self::Restart => Some("Press Enter again to restart the PC"),
             Self::ShutDown => Some("Press Enter again to shut the PC down"),
             Self::SignOut => Some("Press Enter again to sign out"),
-            Self::EmptyRecycleBin => Some("Press Enter again to empty the Recycle Bin for good"),
+            Self::EmptyRecycleBin => Some(TRASH_QUESTION),
             Self::ClipboardHistory | Self::OpenConfig | Self::Reindex | Self::Quit => None,
         }
     }
 }
 
 impl Item {
-    pub fn app(name: &str, apps_folder_id: &str) -> Self {
+    pub fn app(name: &str, id: &str) -> Self {
         Self {
             kind: ItemKind::App,
             title: name.to_owned(),
             subtitle: String::new(),
-            target: apps_folder_id.to_owned(),
+            target: id.to_owned(),
             keys: Vec::new(),
         }
     }
@@ -208,30 +226,38 @@ fn parent_folder(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::path::PathBuf;
 
-    #[test]
-    fn path_items_split_name_and_folder() {
-        let item = Item::path(Path::new(r"D:\Docs\Report.pdf"), false);
-        assert_eq!(item.kind, ItemKind::File);
-        assert_eq!(item.title, "Report.pdf");
-        assert_eq!(item.subtitle, r"D:\Docs");
-        assert_eq!(item.target, r"D:\Docs\Report.pdf");
+    use super::*;
+    use crate::paths::native;
+
+    fn path(windows_path: &str) -> PathBuf {
+        PathBuf::from(native(windows_path))
     }
 
     #[test]
-    fn drive_root_is_named_after_itself() {
-        let item = Item::path(Path::new(r"D:\"), true);
+    fn path_items_split_name_and_folder() {
+        let item = Item::path(&path(r"D:\Docs\Report.pdf"), false);
+        assert_eq!(item.kind, ItemKind::File);
+        assert_eq!(item.title, "Report.pdf");
+        assert_eq!(item.subtitle, native(r"D:\Docs"));
+        assert_eq!(item.target, native(r"D:\Docs\Report.pdf"));
+    }
+
+    #[test]
+    fn a_root_is_named_after_itself() {
+        let root = if cfg!(windows) { r"D:\" } else { "/" };
+        let item = Item::path(Path::new(root), true);
         assert_eq!(item.kind, ItemKind::Folder);
-        assert_eq!(item.title, r"D:\");
+        assert_eq!(item.title, root);
         assert_eq!(item.subtitle, "");
     }
 
     #[test]
     fn usage_key_ignores_case_and_separates_kinds() {
-        let file = Item::path(Path::new(r"D:\Docs\A.txt"), false);
-        let same = Item::path(Path::new(r"d:\docs\a.TXT"), false);
-        let folder = Item::path(Path::new(r"D:\Docs\A.txt"), true);
+        let file = Item::path(&path(r"D:\Docs\A.txt"), false);
+        let same = Item::path(&path(r"d:\docs\a.TXT"), false);
+        let folder = Item::path(&path(r"D:\Docs\A.txt"), true);
         assert_eq!(file.usage_key(), same.usage_key());
         assert_ne!(file.usage_key(), folder.usage_key());
     }

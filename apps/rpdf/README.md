@@ -1,14 +1,17 @@
 # rPDF
 
-A small PDF viewer for Windows, driven by Vim keys. It shows the pages in one
-column and a status line under them, and nothing else: no toolbar, no menus,
-no sidebar. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
+A small PDF viewer for Windows and Linux, driven by Vim keys. It shows the
+pages in one column and a status line under them, and nothing else: no
+toolbar, no menus, no sidebar. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
 the PDF engine in Chrome.
 
 ## Install
 
-rPDF is a Rust program, so it needs [Rust](https://rustup.rs). From this
-folder:
+rPDF is a Rust program, so it needs [Rust](https://rustup.rs).
+
+### Windows
+
+From this folder:
 
 ```powershell
 .\install.ps1
@@ -26,23 +29,57 @@ locks its program file.
 - `.\install.ps1 -Uninstall` removes the program, PDFium, the shortcut and the
   **Open with** entry.
 
-To try a build without installing it:
+### Linux
+
+From this folder:
+
+```sh
+./install.sh
+```
+
+The script builds the optimised program, downloads PDFium, and copies both to
+`~/.local/lib/rPDF`. It links the program into `~/.local/bin`, which most
+distributions put on the `PATH`, and writes a desktop entry to
+`~/.local/share/applications`, which puts rPDF in the app menu and in the
+**Open with** list for PDFs. Run it again after a change to update the
+installed copy; an open rPDF keeps running the old one.
+
+- `xdg-mime default rPDF.desktop application/pdf` makes rPDF the app that
+  opens PDFs with a double-click.
+- `./install.sh --uninstall` removes the program, PDFium, the link and the
+  desktop entry.
+
+On Linux rPDF is a Wayland program, made for Hyprland: it draws no title bar
+of its own, as Hyprland expects, and its window class is `rPDF`, for window
+rules. It needs nothing beyond what a Hyprland desktop already has:
+
+- `o` asks the [desktop portal](https://flatpak.github.io/xdg-desktop-portal/)
+  for a file, so the picker is whichever one the portal is set up with:
+  GTK's through xdg-desktop-portal-gtk, which Hyprland's wiki suggests
+  installing beside xdg-desktop-portal-hyprland, or a terminal one such as yazi
+  through xdg-desktop-portal-termfilechooser. Without a portal it uses zenity.
+- If rPDF crashes, it says why in a notification, which the shell (Noctalia)
+  shows, through `notify-send`; without it, in a zenity box. The message also
+  goes to the terminal.
+
+### Trying a build without installing it
 
 ```powershell
-.\get-pdfium.ps1                 # once
+.\get-pdfium.ps1                 # once; ./get-pdfium.sh on Linux
 cargo run -- some.pdf
 ```
 
 ## PDFium
 
-rPDF loads `pdfium.dll` while running. [get-pdfium.ps1](get-pdfium.ps1)
-downloads a prebuilt copy from
+rPDF loads PDFium while running: `pdfium.dll` on Windows, `libpdfium.so` on
+Linux. [get-pdfium.ps1](get-pdfium.ps1) and [get-pdfium.sh](get-pdfium.sh)
+download a prebuilt copy from
 [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) into
-`pdfium\`, which git ignores. It is pinned to build 8125, the one the
-`pdfium_8125` feature in [Cargo.toml](Cargo.toml) is written for, and the
+`pdfium/`, which git ignores. Both are pinned to build 8125, the one the
+`pdfium_8125` feature in [Cargo.toml](Cargo.toml) is written for, and each
 download is checked against a known SHA-256 before it is used. To move to a
-newer PDFium, change the build number and hash in the script and the feature in
-`Cargo.toml` together.
+newer PDFium, change the build number and hash in both scripts and the feature
+in `Cargo.toml` together.
 
 The installed program loads the copy next to it. A development build loads the
 one in `pdfium\`.
@@ -51,7 +88,7 @@ one in `pdfium\`.
 
 - `rPDF some.pdf` from a terminal or a shortcut, or **Open with** in Explorer.
 - Drop a PDF on the window.
-- `o` opens the Windows file dialog.
+- `o` opens the file dialog.
 
 Each file opens in its own window. Opening the same file again in a window, or
 pressing `R`, reloads it in place, which suits a PDF that another program
@@ -100,10 +137,13 @@ window), the turn, and `dark`.
 ## Tests
 
 ```powershell
-.\get-pdfium.ps1                             # once; the tests load PDFium
+.\get-pdfium.ps1                             # once; the tests load PDFium (./get-pdfium.sh on Linux)
 cargo test -p rpdf
-cargo clippy --all-targets -- -D warnings
+cargo clippy -p rpdf --all-targets -- -D warnings
 ```
+
+On Linux, test rPDF alone with `-p rpdf`: rLauncher, the other app in the
+workspace, builds only on Windows.
 
 The tests write small PDFs with PDFium, then open, draw, turn and search them
 through the same thread the window uses. The keys, the page layout and the
@@ -131,8 +171,9 @@ powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
 | `src/keys.rs`     | Vim keys, counts, and the line typed after `/`, `?` and `:` |
 | `src/found.rs`    | Search results and which one is current                     |
 | `src/dialog.rs`   | The file dialog, and the message shown if rPDF crashes      |
-| `get-pdfium.ps1`  | Downloading the pinned PDFium                               |
-| `install.ps1`     | Building, installing, updating and uninstalling             |
+| `src/dialog/`     | Those two on each system: `win32.rs`, `linux.rs`            |
+| `get-pdfium.ps1`, `get-pdfium.sh` | Downloading the pinned PDFium               |
+| `install.ps1`, `install.sh`       | Building, installing, updating and uninstalling |
 
 PDFium does all its work on one thread, the document thread, so a heavy page
 never holds up the window. The window asks it for pictures of the pages on

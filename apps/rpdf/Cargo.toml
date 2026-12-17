@@ -2,7 +2,7 @@
 name = "rpdf"
 version = "0.1.0"
 edition = "2024"
-description = "A small PDF viewer for Windows, driven by Vim keys."
+description = "A small PDF viewer for Windows and Linux, driven by Vim keys."
 
 # The program keeps the capitals of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -12,11 +12,12 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.105"
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
-# `pdfium_8125` must match the PDFium build get-pdfium.ps1 downloads. `thread_safe`
-# lets the one loaded PDFium be shared, which the tests do from several threads.
+# `pdfium_8125` must match the PDFium build get-pdfium.ps1 and get-pdfium.sh
+# download. `thread_safe` lets the one loaded PDFium be shared, which the tests
+# do from several threads.
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"
 features = [
     "Win32_Foundation",
@@ -24,6 +25,16 @@ features = [
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+# On Linux rPDF is a Wayland program: it is used under Hyprland, which runs no
+# X server of its own.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
+# The file dialog, through the desktop portal; see src/dialog/linux.rs.
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+# Never used directly; it only switches on `wayland-dlopen`, which loads the
+# Wayland library at run time, so building needs no Wayland headers.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

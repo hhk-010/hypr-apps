@@ -2,7 +2,7 @@
 name = "rlauncher"
 version = "0.1.0"
 edition = "2024"
-description = "A small keyboard launcher for Windows: apps, files in chosen folders, clipboard history."
+description = "A small keyboard launcher for Windows and Hyprland: apps, files in chosen folders, clipboard history."
 
 # The program keeps the capital L of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -20,7 +20,7 @@ serde_json = "1.0.154"
 toml = "1.2.3"
 walkdir = "2.5.1"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"
 features = [
     "Win32_Foundation",
@@ -39,6 +39,22 @@ features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+# On Linux rLauncher is made for Hyprland, a Wayland compositor with no X server.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
+# Icon themes are mostly SVG.
+resvg = { version = "0.51.0", default-features = false }
+# Polling the Wayland connection with a timeout, and the pipes clipboard data
+# travels through.
+rustix = { version = "1.1.2", features = ["event", "pipe"] }
+# The clipboard: wlr-data-control lets a program watch and set it without a
+# window in focus, which plain Wayland does not allow.
+wayland-client = "0.31.11"
+wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
+# Never used directly; it only switches on `wayland-dlopen`, which loads the
+# Wayland library at run time, so building needs no Wayland headers.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

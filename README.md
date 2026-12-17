@@ -1,13 +1,14 @@
 # personal-apps
 
-Small Windows programs written to replace apps that do too much. Each one does
-only the part that gets used, follows the same keys as the rest of the desktop,
-and is built for this PC rather than for sharing.
+Small programs written to replace apps that do too much, for Windows and for
+Linux under Hyprland on Wayland. Each one does only the part that gets used,
+follows the same keys as the rest of the desktop, and is built for this PC
+rather than for sharing.
 
-| App                              | Replaces | What it does                                         |
-| -------------------------------- | -------- | ---------------------------------------------------- |
-| [rLauncher](apps/rlauncher/)     | Raycast  | Launch apps, find files, sums, web search, clipboard |
-| [rPDF](apps/rpdf/)               | MuPDF    | Read PDFs with Vim keys                              |
+| App                          | Replaces | What it does                                         |
+| ---------------------------- | -------- | ---------------------------------------------------- |
+| [rLauncher](apps/rlauncher/) | Raycast  | Launch apps, find files, sums, web search, clipboard |
+| [rPDF](apps/rpdf/)           | MuPDF    | Read PDFs with Vim keys                              |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`. The
 program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
@@ -16,7 +17,7 @@ the same name in lower case, as Cargo requires.
 ## Layout
 
 The repo is one Cargo workspace. Every folder in `apps/` is a program with its
-own README, `install.ps1` and tests. Cargo builds all of them into the shared
+own README, `install.ps1` (and `install.sh` for Linux) and tests. Cargo builds all of them into the shared
 `target` folder at the root, and the release settings in the root `Cargo.toml`
 apply to all of them.
 
@@ -37,8 +38,14 @@ cargo clippy --all-targets -- -D warnings
 rPDF draws pages with PDFium, a library that is downloaded rather than kept in
 git. Run `.\apps\rpdf\get-pdfium.ps1` once before the first `cargo test`.
 
-To install or update an app, run its `install.ps1`, for example
-`.\apps\rlauncher\install.ps1`.
+Both apps also run on Linux, built for Wayland and the Hyprland compositor.
+There `./apps/rpdf/get-pdfium.sh` downloads PDFium, and a plain `cargo test`
+tests everything. rLauncher needs Hyprland 0.57 or later, whose config and IPC
+are Lua; its README explains the hotkeys and window rules it sets up.
+
+To install or update an app, run its `install.ps1` on Windows, for example
+`.\apps\rlauncher\install.ps1`, or its `install.sh` on Linux, for example
+`./apps/rlauncher/install.sh`.
 
 ## Configs and keys
 

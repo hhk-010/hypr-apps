@@ -10,8 +10,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, KillTimer, MSG, SetTimer, WM_CLIPBOARDUPDATE, WM_TIMER,
 };
 
-use super::store::{self, ClipboardStore, Limits};
 use super::system;
+use crate::clipboard::store::{self, ClipboardStore, Limits};
 use crate::events::{UiEvent, UiSender};
 use crate::{log, win};
 
