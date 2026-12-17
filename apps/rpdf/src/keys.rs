@@ -1,6 +1,6 @@
 //! Vim keys. A number typed first repeats the key after it or names a page,
-//! `g` waits for a second key, and `/`, `?` and `:` open a line at the bottom
-//! of the window to type into.
+//! `g`, `[` and `]` wait for a second key, and `/`, `?` and `:` open a line at
+//! the bottom of the window to type into.
 
 /// A key as rPDF sees it: a typed character, a Ctrl+letter, or a named key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,14 @@ pub enum Action {
     PreviousMatch,
     /// Escape: forgets the matches and any message.
     Clear,
+    /// `]]` and `[[` with `top_level`, `][` and `[]` without: that many
+    /// headings of the table of contents on, or back when negative.
+    Headings {
+        count: i32,
+        top_level: bool,
+    },
+    /// `t`: shows or hides the table of contents.
+    Contents,
 }
 
 /// More digits than this is a typing slip, not a page anyone has.
@@ -83,6 +91,8 @@ const LONGEST_COUNT: usize = 999_999;
 pub struct Keys {
     count: Option<usize>,
     after_g: bool,
+    /// The `[` or `]` that starts a jump between headings.
+    bracket: Option<char>,
 }
 
 impl Keys {
@@ -92,6 +102,13 @@ impl Keys {
             return (key == Key::Char('g')).then(|| count.map_or(Action::FirstPage, Action::GoToPage));
         }
         let times = count.unwrap_or(1).min(i32::MAX as usize) as i32;
+        if let Some(first) = self.bracket.take() {
+            // As in Vim, a doubled bracket moves between sections; the mixed
+            // pairs here move between headings of any level.
+            let Key::Char(second @ ('[' | ']')) = key else { return None };
+            let count = if first == ']' { times } else { -times };
+            return Some(Action::Headings { count, top_level: first == second });
+        }
         let action = match key {
             Key::Char(digit @ '0'..='9') if digit != '0' || count.is_some() => {
                 let digit = digit.to_digit(10).unwrap_or(0) as usize;
@@ -101,6 +118,11 @@ impl Keys {
             Key::Char('g') => {
                 self.count = count;
                 self.after_g = true;
+                return None;
+            }
+            Key::Char(bracket @ ('[' | ']')) => {
+                self.count = count;
+                self.bracket = Some(bracket);
                 return None;
             }
             Key::Char('G') => count.map_or(Action::LastPage, Action::GoToPage),
@@ -130,6 +152,7 @@ impl Keys {
             Key::Char('?') => Action::OpenLine(Line::SearchBackwards),
             Key::Char(':') => Action::OpenLine(Line::Command),
             Key::Char('n') => Action::NextMatch,
+            Key::Char('t') => Action::Contents,
             Key::Char('N') => Action::PreviousMatch,
             Key::Escape => Action::Clear,
             _ => return None,
@@ -139,8 +162,10 @@ impl Keys {
 
     /// What has been typed so far, for the status line, as Vim shows it.
     pub fn pending(&self) -> String {
-        let count = self.count.map(|count| count.to_string()).unwrap_or_default();
-        if self.after_g { count + "g" } else { count }
+        let mut pending = self.count.map(|count| count.to_string()).unwrap_or_default();
+        pending.extend(self.after_g.then_some('g'));
+        pending.extend(self.bracket);
+        pending
     }
 }
 
@@ -300,6 +325,37 @@ mod tests {
             chars("/?:"),
             [Action::OpenLine(Line::Search), Action::OpenLine(Line::SearchBackwards), Action::OpenLine(Line::Command),]
         );
+    }
+
+    #[test]
+    fn doubled_brackets_move_between_top_level_headings_and_mixed_ones_between_any() {
+        assert_eq!(chars("]]"), [Action::Headings { count: 1, top_level: true }]);
+        assert_eq!(chars("[["), [Action::Headings { count: -1, top_level: true }]);
+        assert_eq!(chars("]["), [Action::Headings { count: 1, top_level: false }]);
+        assert_eq!(chars("[]"), [Action::Headings { count: -1, top_level: false }]);
+        assert_eq!(chars("3]]"), [Action::Headings { count: 3, top_level: true }]);
+        assert_eq!(chars("2[]"), [Action::Headings { count: -2, top_level: false }]);
+    }
+
+    #[test]
+    fn a_bracket_followed_by_another_key_does_nothing() {
+        assert_eq!(chars("]j"), []);
+        assert_eq!(chars("[jj"), [Action::Scroll { right: 0, down: 1 }]);
+    }
+
+    #[test]
+    fn t_shows_the_table_of_contents() {
+        assert_eq!(chars("t"), [Action::Contents]);
+    }
+
+    #[test]
+    fn pending_shows_a_waiting_bracket() {
+        let mut keys = Keys::default();
+        keys.press(Key::Char('2'));
+        keys.press(Key::Char(']'));
+        assert_eq!(keys.pending(), "2]");
+        keys.press(Key::Char(']'));
+        assert_eq!(keys.pending(), "");
     }
 
     #[test]

@@ -1,22 +1,25 @@
-//! The window: the pages in one column, a status line along the bottom, and
-//! the keys and mouse that move around them. Pictures of the pages come from
-//! the document thread; until a page's picture arrives it shows as blank paper.
+//! The window: the pages in one column, a status line along the bottom, the
+//! table of contents in a panel on the left when `t` opens it, and the keys and
+//! mouse that move around them. Pictures of the pages come from the document
+//! thread; until a page's picture arrives it shows as blank paper.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    self, Align2, Color32, Context, Event, FontId, Modifiers, Rect, Sense, Stroke, TextureHandle, TextureOptions, Ui,
-    Vec2, ViewportCommand, pos2, vec2,
+    self, Align2, Color32, Context, Event, FontId, Modifiers, Pos2, Rect, Sense, Shape, Stroke, TextureHandle,
+    TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 
 use crate::dialog;
-use crate::document::{self, PageSize, Picture, Reply, Request};
+use crate::document::{self, Area, PageSize, Picture, Reply, Request};
 use crate::found::Found;
 use crate::keys::{self, Action, Key, Keys, Line, LineOutcome, TypedLine};
 use crate::layout::{self, Anchor, Layout, Rotation, Zoom};
+use crate::outline::{Contents, ContentsAction, Outline};
 
 const STATUS_HEIGHT: f32 = 26.0;
 const STATUS_PADDING: f32 = 10.0;
@@ -30,6 +33,17 @@ const PERCENT_PER_SCALE: f32 = 75.0;
 const PAGES_AHEAD: usize = 1;
 /// Pictures this many pages from the screen are let go, to free the GPU.
 const PAGES_KEPT: usize = 4;
+/// The table of contents panel: its share of the window and its limits, in points.
+const CONTENTS_SHARE: f32 = 0.4;
+const CONTENTS_NARROWEST: f32 = 240.0;
+const CONTENTS_WIDEST: f32 = 440.0;
+const ROW_HEIGHT: f32 = 26.0;
+const ROW_PADDING: f32 = 12.0;
+/// How far each level of the table of contents is set in.
+const INDENT: f32 = 16.0;
+/// Room for the triangle that folds a heading, before its title.
+const FOLD_WIDTH: f32 = 14.0;
+const NO_CONTENTS: &str = "This PDF has no table of contents";
 
 const BACKGROUND: Color32 = Color32::from_rgb(0x1a, 0x1b, 0x26);
 const BAR: Color32 = Color32::from_rgb(0x16, 0x16, 0x1e);
@@ -38,6 +52,9 @@ const MUTED: Color32 = Color32::from_rgb(0x73, 0x7a, 0xa2);
 const PROBLEM: Color32 = Color32::from_rgb(0xf7, 0x76, 0x8e);
 const MATCH: Color32 = Color32::from_rgba_unmultiplied_const(0xe0, 0xaf, 0x68, 90);
 const CURRENT_MATCH: Color32 = Color32::from_rgba_unmultiplied_const(0xff, 0x9e, 0x64, 150);
+const SELECTED: Color32 = Color32::from_rgb(0x29, 0x2e, 0x42);
+const EDGE: Color32 = Color32::from_rgb(0x29, 0x2e, 0x42);
+const CURRENT_HEADING: Color32 = Color32::from_rgb(0x7a, 0xa2, 0xf7);
 
 enum Message {
     Note(String),
@@ -48,6 +65,8 @@ enum Message {
 enum Goal {
     Anchor(Anchor),
     CurrentMatch,
+    /// A heading of the table of contents, by its index.
+    Heading(usize),
 }
 
 /// A picture of a page, and which opening of the document it shows.
@@ -87,6 +106,14 @@ pub struct Viewer {
     current_page: usize,
     message: Option<Message>,
     picked: Option<Receiver<Option<PathBuf>>>,
+    outline: Outline,
+    /// The table of contents panel, while it is open.
+    contents: Option<Contents>,
+    /// The heading last jumped to and where the jump left the window, so the
+    /// next jump counts from it while the window has not moved.
+    jumped: Option<(usize, f32)>,
+    /// Mouse wheel movement over the panel not yet a whole row.
+    wheel: f32,
 }
 
 impl Viewer {
@@ -120,6 +147,10 @@ impl Viewer {
             current_page: 0,
             message: None,
             picked: None,
+            outline: Outline::default(),
+            contents: None,
+            jumped: None,
+            wheel: 0.0,
         };
         if let Some(path) = file {
             viewer.open(path, &ctx);
@@ -142,6 +173,7 @@ impl Viewer {
         self.generation += 1;
         self.found = None;
         self.searching = None;
+        self.jumped = None;
         self.message = Some(Message::Note(format!("Opening {}", file_name(&path))));
         let _ = self.requests.send(Request::Open { path: path.clone(), generation: self.generation });
         ctx.send_viewport_cmd(ViewportCommand::Title(format!("{} — rPDF", file_name(&path))));
@@ -151,8 +183,11 @@ impl Viewer {
     fn take_replies(&mut self, ctx: &Context) {
         while let Ok(reply) = self.replies.try_recv() {
             match reply {
-                Reply::Opened { generation, pages } if generation == self.generation => {
+                Reply::Opened { generation, pages, outline } if generation == self.generation => {
                     self.pages = pages;
+                    // The panel's state names headings by index, so it starts again.
+                    self.outline = Outline::new(outline);
+                    self.contents = None;
                     self.asked.clear();
                     self.message = None;
                     self.goal = self.reload_anchor.take().map(Goal::Anchor);
@@ -243,6 +278,17 @@ impl Viewer {
                 }
                 continue;
             }
+            if self.contents.is_some() {
+                let keys: Vec<Key> = match event {
+                    Event::Text(text) => text.chars().filter(|character| *character != ' ').map(Key::Char).collect(),
+                    Event::Key { key, pressed: true, modifiers, .. } => key_from(key, modifiers).into_iter().collect(),
+                    _ => Vec::new(),
+                };
+                for key in keys {
+                    self.press_in_contents(key, ctx);
+                }
+                continue;
+            }
             match event {
                 Event::Text(text) => {
                     // Space arrives as a key too, where Shift+Space can be told apart.
@@ -265,6 +311,20 @@ impl Viewer {
         match self.keys.press(key) {
             Some(Action::OpenLine(kind)) => self.line = Some(TypedLine::new(kind)),
             Some(action) => actions.push(action),
+            None => {}
+        }
+    }
+
+    /// The panel takes every key while it is open, as a dialog would.
+    fn press_in_contents(&mut self, key: Key, ctx: &Context) {
+        let Some(contents) = &mut self.contents else { return };
+        match contents.press(&self.outline, key) {
+            Some(ContentsAction::Jump(index)) => {
+                self.contents = None;
+                self.goal = Some(Goal::Heading(index));
+                ctx.request_repaint();
+            }
+            Some(ContentsAction::Close) => self.contents = None,
             None => {}
         }
     }
@@ -348,7 +408,62 @@ impl Viewer {
                 self.searching = None;
                 self.message = None;
             }
+            Action::Headings { count, top_level } => self.step_heading(count, top_level, layout, window),
+            Action::Contents => {
+                if self.outline.is_empty() {
+                    self.message = Some(Message::Note(NO_CONTENTS.to_owned()));
+                } else {
+                    let current = self.current_heading(&self.heading_places(layout));
+                    self.contents = Some(Contents::new(&self.outline, current));
+                }
+            }
         }
+    }
+
+    /// Where each heading sits down the column of pages, as laid out now.
+    fn heading_places(&self, layout: &Layout) -> Vec<Option<f32>> {
+        (0..self.outline.len())
+            .map(|index| {
+                let heading = self.outline.heading(index);
+                let page = heading.page.filter(|page| *page < layout.page_count())?;
+                let top = heading.top.unwrap_or(0.0);
+                let line = Area { left: 0.0, top, right: 1.0, bottom: top };
+                Some(layout::area_on(layout.page(page), self.rotation.turn_area(line)).top())
+            })
+            .collect()
+    }
+
+    /// The heading last jumped to, if the window is still where the jump left it.
+    fn jumped_from(&self) -> Option<usize> {
+        self.jumped.filter(|(_, y)| (self.offset.y - y).abs() < 0.5).map(|(index, _)| index)
+    }
+
+    fn current_heading(&self, places: &[Option<f32>]) -> Option<usize> {
+        self.outline.current(places, self.offset.y, self.jumped_from())
+    }
+
+    fn step_heading(&mut self, count: i32, top_level: bool, layout: &Layout, window: Vec2) {
+        if self.outline.is_empty() {
+            self.message = Some(Message::Note(NO_CONTENTS.to_owned()));
+            return;
+        }
+        let places = self.heading_places(layout);
+        match self.outline.step(&places, self.offset.y, self.jumped_from(), count, top_level) {
+            Some(index) => self.go_to_heading(index, &places, layout, window),
+            None => {
+                let way = if count > 0 { "below" } else { "above" };
+                let kind = if top_level { "top-level heading" } else { "heading" };
+                self.message = Some(Message::Note(format!("No {kind} {way}")));
+            }
+        }
+    }
+
+    /// Puts the heading at the top of the window, or as near as the end of the document allows.
+    fn go_to_heading(&mut self, index: usize, places: &[Option<f32>], layout: &Layout, window: Vec2) {
+        let Some(y) = places.get(index).copied().flatten() else { return };
+        self.offset.y = y.clamp(0.0, layout.max_offset(window).y);
+        self.jumped = Some((index, self.offset.y));
+        self.message = None;
     }
 
     fn step_match(&mut self, next: bool, layout: &Layout, window: Vec2) {
@@ -396,8 +511,9 @@ impl Viewer {
         self.offset = vec2(across * layout.size.x - at.x, layout.y_of(anchor) - at.y);
     }
 
-    fn use_mouse(&mut self, ui: &Ui, view: Rect, layout: &mut Layout) {
-        let response = ui.interact(view, egui::Id::unique("pages"), Sense::drag());
+    /// The mouse over `area`, the part of `view` not under the panel.
+    fn use_mouse(&mut self, ui: &Ui, view: Rect, area: Rect, layout: &mut Layout) {
+        let response = ui.interact(area, egui::Id::unique("pages"), Sense::drag());
         if response.dragged() {
             self.offset -= response.drag_delta();
         }
@@ -442,6 +558,84 @@ impl Viewer {
         }
     }
 
+    /// The table of contents panel: clicks and the wheel, then the rows. A
+    /// click on a title goes there; on the triangle before it, folds it.
+    fn contents_panel(&mut self, ui: &Ui, panel: Rect, current: Option<usize>) {
+        let Some(contents) = &mut self.contents else { return };
+        let outline = &self.outline;
+        let page_rows = (((panel.height() - 2.0 * ROW_PADDING) / ROW_HEIGHT).floor() as usize).max(1);
+        let response = ui.interact(panel, egui::Id::unique("contents"), Sense::click());
+        if response.contains_pointer() {
+            self.wheel -= ui.input(|input| input.smooth_scroll_delta.y);
+            let rows = (self.wheel / ROW_HEIGHT).trunc();
+            if rows != 0.0 {
+                contents.scroll(rows as isize);
+                self.wheel -= rows * ROW_HEIGHT;
+            }
+        }
+        let shown = contents.view(outline, page_rows);
+        let rows = contents.rows(outline);
+        let top = panel.top() + ROW_PADDING;
+        let row_rect = |row: usize| {
+            let y = top + (row - shown.start) as f32 * ROW_HEIGHT;
+            Rect::from_min_max(pos2(panel.left() + 6.0, y), pos2(panel.right() - 6.0, y + ROW_HEIGHT))
+        };
+        let fold_left = |index: usize| panel.left() + ROW_PADDING + outline.heading(index).level as f32 * INDENT;
+        if response.clicked()
+            && let Some(pointer) = response.interact_pointer_pos()
+            && let Some(row) = shown.clone().find(|row| row_rect(*row).contains(pointer))
+        {
+            let index = rows[row];
+            if outline.has_children(index) && pointer.x < fold_left(index) + FOLD_WIDTH {
+                contents.toggle(outline, index);
+            } else {
+                contents.select(index);
+                if outline.heading(index).page.is_some() {
+                    self.contents = None;
+                    self.goal = Some(Goal::Heading(index));
+                    ui.ctx().request_repaint();
+                    return;
+                }
+            }
+        }
+        // A fold may have changed the rows.
+        let shown = contents.view(outline, page_rows);
+        let rows = contents.rows(outline);
+        let painter = ui.painter().with_clip_rect(panel);
+        painter.rect_filled(panel, 0.0, BAR);
+        painter.line_segment([panel.right_top(), panel.right_bottom()], Stroke::new(1.0, EDGE));
+        let font = FontId::proportional(14.0);
+        for row in shown {
+            let index = rows[row];
+            let heading = outline.heading(index);
+            let rect = row_rect(row);
+            if index == contents.selected() {
+                painter.rect_filled(rect, 4.0, SELECTED);
+            }
+            let colour = match (heading.page, Some(index) == current) {
+                (None, _) => MUTED,
+                (Some(_), true) => CURRENT_HEADING,
+                (Some(_), false) => TEXT,
+            };
+            let fold_left = fold_left(index);
+            if outline.has_children(index) {
+                fold_triangle(
+                    &painter,
+                    pos2(fold_left + FOLD_WIDTH / 2.0 - 2.0, rect.center().y),
+                    contents.is_open(index),
+                );
+            }
+            let number = heading.page.map(|page| (page + 1).to_string()).unwrap_or_default();
+            let number =
+                painter.text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, number, font.clone(), MUTED);
+            let title_left = fold_left + FOLD_WIDTH;
+            let mut job = LayoutJob::simple_singleline(heading.title.clone(), font.clone(), colour);
+            job.wrap = TextWrapping::truncate_at_width((number.left() - 12.0 - title_left).max(0.0));
+            let title = painter.layout_job(job);
+            painter.galley(pos2(title_left, rect.center().y - title.size().y / 2.0), title, colour);
+        }
+    }
+
     /// Asks for pictures of the pages on screen, then those just off it, at
     /// the size they are drawn, and lets go of pictures far from the screen.
     fn ask_for_pictures(&mut self, layout: &Layout, view: Rect, ctx: &Context) {
@@ -477,12 +671,12 @@ impl Viewer {
             .is_some_and(|shown| shown.generation == self.generation && shown.picture == *picture)
     }
 
-    fn paint_status(&self, ui: &Ui, layout: &Layout, bar: Rect, window: Vec2) {
+    fn paint_status(&self, ui: &Ui, layout: &Layout, bar: Rect, window: Vec2, current: Option<usize>) {
         let painter = ui.painter().with_clip_rect(bar);
         painter.rect_filled(bar, 0.0, BAR);
         let font = FontId::proportional(13.5);
         let left = bar.left_center() + vec2(STATUS_PADDING, 0.0);
-        let (text, colour) = self.status_text();
+        let (text, colour) = self.status_text(current);
         let written = painter.text(left, Align2::LEFT_CENTER, text, font.clone(), colour);
         if self.line.is_some() {
             let x = written.right() + 1.0;
@@ -503,14 +697,18 @@ impl Viewer {
             rotation => format!("   {}°", rotation.degrees()),
         };
         let dark = if self.dark { "   dark" } else { "" };
-        let pending = self.keys.pending();
+        let pending = match &self.contents {
+            Some(contents) => contents.pending().to_owned(),
+            None => self.keys.pending(),
+        };
         let right = format!("{pending}   {page} / {}   {zoom}{percent}%{turned}{dark}", layout.page_count());
         painter.text(bar.right_center() - vec2(STATUS_PADDING, 0.0), Align2::RIGHT_CENTER, right, font, MUTED);
     }
 
     /// The left of the status line: the line being typed, else a message,
-    /// else the search and where its current match is, else the file's name.
-    fn status_text(&self) -> (String, Color32) {
+    /// else the search and where its current match is, else the file's name
+    /// and the heading the window is under.
+    fn status_text(&self, current: Option<usize>) -> (String, Color32) {
         if let Some(line) = &self.line {
             return (format!("{}{}", line.kind.prefix(), line.text), TEXT);
         }
@@ -521,7 +719,16 @@ impl Viewer {
                 let (current, count) = found.position();
                 (format!("{}   {current} of {count}", found.text), TEXT)
             }
-            (None, None) => (self.path.as_deref().map(file_name).unwrap_or_default(), MUTED),
+            (None, None) if self.contents.is_some() => {
+                ("Contents   Enter to go there, h and l to fold, t to close".to_owned(), MUTED)
+            }
+            (None, None) => {
+                let name = self.path.as_deref().map(file_name).unwrap_or_default();
+                match current {
+                    Some(heading) => (format!("{name}   ·   {}", self.outline.trail(heading)), MUTED),
+                    None => (name, MUTED),
+                }
+            }
         }
     }
 }
@@ -544,23 +751,49 @@ impl eframe::App for Viewer {
         match self.goal.take() {
             Some(Goal::Anchor(anchor)) => self.offset.y = layout.y_of(anchor),
             Some(Goal::CurrentMatch) => self.show_current_match(&layout, window),
+            Some(Goal::Heading(index)) => self.go_to_heading(index, &self.heading_places(&layout), &layout, window),
             None => {}
         }
         for action in self.read_keys(&ctx) {
             self.act(action, &mut layout, window, &ctx);
         }
-        self.use_mouse(ui, view, &mut layout);
+        let panel = self.contents.as_ref().map(|_| contents_area(view));
+        let pages_area = panel.map_or(view, |panel| Rect::from_min_max(pos2(panel.right(), view.top()), view.max));
+        self.use_mouse(ui, view, pages_area, &mut layout);
         self.offset = self.offset.clamp(Vec2::ZERO, layout.max_offset(window));
         self.current_page = layout.page_at(self.offset.y + window.y / 2.0);
         self.last_frame = Some((window, layout.anchor_at(self.offset.y)));
+        let current = self.current_heading(&self.heading_places(&layout));
         self.paint_pages(ui, &layout, view);
+        if let Some(panel) = panel {
+            self.contents_panel(ui, panel, current);
+        }
         self.ask_for_pictures(&layout, view, &ctx);
-        self.paint_status(ui, &layout, Rect::from_min_max(pos2(whole.left(), bottom), whole.max), window);
+        let bar = Rect::from_min_max(pos2(whole.left(), bottom), whole.max);
+        self.paint_status(ui, &layout, bar, window, current);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         BACKGROUND.to_normalized_gamma_f32()
     }
+}
+
+/// The table of contents panel's place: the left of the pages, over them.
+fn contents_area(view: Rect) -> Rect {
+    let width = (view.width() * CONTENTS_SHARE).clamp(CONTENTS_NARROWEST.min(view.width()), CONTENTS_WIDEST);
+    Rect::from_min_size(view.min, vec2(width, view.height()))
+}
+
+/// The triangle before a heading with others under it: pointing right while
+/// they are folded away, down while they show.
+fn fold_triangle(painter: &egui::Painter, centre: Pos2, open: bool) {
+    let size = 4.0;
+    let points = if open {
+        vec![centre + vec2(-size, -size / 2.0), centre + vec2(size, -size / 2.0), centre + vec2(0.0, size)]
+    } else {
+        vec![centre + vec2(-size / 2.0, -size), centre + vec2(size, 0.0), centre + vec2(-size / 2.0, size)]
+    };
+    painter.add(Shape::convex_polygon(points, MUTED, Stroke::NONE));
 }
 
 /// The keys rPDF knows besides typed characters, which arrive as text.

@@ -50,6 +50,28 @@ pub struct Match {
     pub areas: Vec<Area>,
 }
 
+/// One entry of the document's table of contents, which PDF calls its
+/// outline. The outline is a tree; it is kept flat, in its own order, with each
+/// heading naming its parent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heading {
+    pub title: String,
+    /// Zero for the top level.
+    pub level: usize,
+    pub parent: Option<usize>,
+    /// `None` for a heading that leads nowhere in this document, such as one
+    /// that opens a web address; it is listed but cannot be jumped to.
+    pub page: Option<usize>,
+    /// How far down the upright page it starts, as a fraction of the page;
+    /// `None` for the top of the page.
+    pub top: Option<f32>,
+}
+
+/// More headings than this is a broken outline, perhaps one that loops.
+const MOST_HEADINGS: usize = 20_000;
+/// Deeper than this is a broken outline too.
+const DEEPEST: usize = 32;
+
 /// One picture of a page: which page, how many pixels, which way up, and
 /// whether its colours are inverted for reading in the dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,7 +94,7 @@ pub enum Request {
 }
 
 pub enum Reply {
-    Opened { generation: u64, pages: Vec<PageSize> },
+    Opened { generation: u64, pages: Vec<PageSize>, outline: Vec<Heading> },
     NotOpened { generation: u64, problem: String },
     Drawn { generation: u64, picture: Picture, image: ColorImage },
     Found { generation: u64, text: String, matches: Vec<Match> },
@@ -160,8 +182,9 @@ impl Worker {
         let opened = pdfium().map_err(|problem| anyhow!(problem)).and_then(|pdfium| open(pdfium, path));
         match opened {
             Ok((document, pages)) => {
+                let outline = outline(&document);
                 self.document = Some(document);
-                self.reply(Reply::Opened { generation, pages });
+                self.reply(Reply::Opened { generation, pages, outline });
             }
             Err(problem) => self.reply(Reply::NotOpened { generation, problem: problem.to_string() }),
         }
@@ -216,6 +239,68 @@ fn open(pdfium: &'static Pdfium, path: &Path) -> Result<(PdfDocument<'static>, V
         })
         .collect::<Result<_>>()?;
     Ok((document, sizes))
+}
+
+/// The table of contents, or nothing for a document without one.
+fn outline(document: &PdfDocument) -> Vec<Heading> {
+    let mut headings = Vec::new();
+    add_headings(document, document.bookmarks().root(), 0, None, &mut headings);
+    headings
+}
+
+/// Adds `first`, its siblings after it and all their children, in order.
+fn add_headings(
+    document: &PdfDocument,
+    first: Option<PdfBookmark>,
+    level: usize,
+    parent: Option<usize>,
+    headings: &mut Vec<Heading>,
+) {
+    let mut next = first;
+    while let Some(bookmark) = next {
+        if headings.len() >= MOST_HEADINGS {
+            return;
+        }
+        let index = headings.len();
+        let (page, top) = place_of(document, &bookmark).unwrap_or((None, None));
+        let title = tidy_title(&bookmark.title().unwrap_or_default());
+        headings.push(Heading { title, level, parent, page, top });
+        if level + 1 < DEEPEST {
+            add_headings(document, bookmark.first_child(), level + 1, Some(index), headings);
+        }
+        next = bookmark.next_sibling();
+    }
+}
+
+/// The page a heading leads to and how far down it. Most outlines name the
+/// place directly; others through an action that goes there.
+fn place_of(document: &PdfDocument, bookmark: &PdfBookmark) -> Option<(Option<usize>, Option<f32>)> {
+    let action = bookmark.action();
+    let destination = match bookmark.destination() {
+        Some(destination) => destination,
+        None => action.as_ref()?.as_local_destination_action()?.destination().ok()?,
+    };
+    let page = destination.page_index().ok()?;
+    let top = match destination.view_settings() {
+        Ok(
+            PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, Some(y), _)
+            | PdfDestinationViewSettings::FitPageHorizontallyToWindow(Some(y))
+            | PdfDestinationViewSettings::FitBoundsHorizontallyToWindow(Some(y)),
+        ) => Some(y),
+        Ok(PdfDestinationViewSettings::FitPageToRectangle(rect)) => Some(rect.top()),
+        _ => None,
+    };
+    let bounds = document.pages().page_size(page).ok()?;
+    let height = bounds.height().value.max(f32::EPSILON);
+    let top = top.map(|y| ((bounds.top().value - y.value) / height).clamp(0.0, 1.0));
+    Some((Some(page as usize), top))
+}
+
+/// Titles often carry line breaks or tabs from the program that wrote them.
+fn tidy_title(title: &str) -> String {
+    let words = title.split(|character: char| character.is_whitespace() || character.is_control());
+    let title = words.filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    if title.is_empty() { "Untitled".to_owned() } else { title }
 }
 
 fn draw(document: &PdfDocument, picture: Picture) -> Result<ColorImage> {
@@ -303,6 +388,88 @@ pub mod tests {
         document.save_to_file(path).unwrap();
     }
 
+    /// Where a heading of `write_pdf_with_outline` leads.
+    #[derive(Clone, Copy)]
+    pub enum Target {
+        Nowhere,
+        /// A page and how far below its top edge, in points, named directly.
+        Place(usize, f32),
+        /// The same, through a GoTo action as some programs write it.
+        Action(usize, f32),
+        /// A page, with no place on it.
+        Page(usize),
+    }
+
+    /// Writes a PDF of `pages` blank letter-sized pages with a table of
+    /// contents. PDFium cannot add one, so the file is written by hand; each
+    /// heading is its level, its title and where it leads.
+    pub fn write_pdf_with_outline(path: &Path, pages: usize, headings: &[(usize, &str, Target)]) {
+        const HEIGHT: f32 = 792.0;
+        let page_object = |page: usize| 4 + page;
+        let heading_object = |index: usize| 4 + pages + index;
+        let parent_of = |index: usize| (0..index).rev().find(|&other| headings[other].0 < headings[index].0);
+        let children =
+            |parent: Option<usize>| (0..headings.len()).filter(|&index| parent_of(index) == parent).collect::<Vec<_>>();
+        let first_and_last = |kids: &[usize]| match (kids.first(), kids.last()) {
+            (Some(first), Some(last)) => {
+                format!(
+                    " /First {} 0 R /Last {} 0 R /Count {}",
+                    heading_object(*first),
+                    heading_object(*last),
+                    kids.len()
+                )
+            }
+            _ => String::new(),
+        };
+        let kids = (0..pages).map(|page| format!("{} 0 R", page_object(page))).collect::<Vec<_>>().join(" ");
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>".to_owned(),
+            format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>"),
+            format!("<< /Type /Outlines{} >>", first_and_last(&children(None))),
+        ];
+        objects.extend((0..pages).map(|_| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {HEIGHT}] >>")));
+        for (index, (_, title, target)) in headings.iter().enumerate() {
+            let parent = parent_of(index);
+            let siblings = children(parent);
+            let at = siblings.iter().position(|&other| other == index).unwrap();
+            let title: String = title.encode_utf16().map(|unit| format!("{unit:04X}")).collect();
+            let mut entry = format!("<< /Title <FEFF{title}> /Parent {} 0 R", parent.map_or(3, heading_object));
+            if at > 0 {
+                entry += &format!(" /Prev {} 0 R", heading_object(siblings[at - 1]));
+            }
+            if let Some(next) = siblings.get(at + 1) {
+                entry += &format!(" /Next {} 0 R", heading_object(*next));
+            }
+            entry += &first_and_last(&children(Some(index)));
+            entry += &match *target {
+                Target::Nowhere => String::new(),
+                Target::Place(page, down) => format!(" /Dest [{} 0 R /XYZ 0 {} 0]", page_object(page), HEIGHT - down),
+                Target::Action(page, down) => {
+                    format!(" /A << /S /GoTo /D [{} 0 R /XYZ 0 {} 0] >>", page_object(page), HEIGHT - down)
+                }
+                Target::Page(page) => format!(" /Dest [{} 0 R /Fit]", page_object(page)),
+            };
+            objects.push(entry + " >>");
+        }
+        let mut file = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(file.len());
+            file.extend(format!("{} 0 obj\n{object}\nendobj\n", index + 1).bytes());
+        }
+        let table = file.len();
+        file.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            file.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        let size = objects.len() + 1;
+        file.extend(format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n").bytes());
+        std::fs::write(path, file).unwrap();
+    }
+
+    /// A document's pages and its table of contents, or why it did not open.
+    pub type Opened = Result<(Vec<PageSize>, Vec<Heading>), String>;
+
     /// An open document thread and its replies.
     pub struct DocumentThread {
         pub requests: Sender<Request>,
@@ -311,15 +478,21 @@ pub mod tests {
 
     impl DocumentThread {
         pub fn new(path: &Path) -> (Self, Result<Vec<PageSize>, String>) {
+            let (thread, opened) = Self::open(path);
+            (thread, opened.map(|(pages, _)| pages))
+        }
+
+        /// Opens `path` and returns its pages and its table of contents.
+        pub fn open(path: &Path) -> (Self, Opened) {
             let (requests, replies) = spawn(|| {});
             requests.send(Request::Open { path: path.to_owned(), generation: 1 }).unwrap();
             let thread = Self { requests, replies };
-            let pages = match thread.next() {
-                Reply::Opened { pages, .. } => Ok(pages),
+            let opened = match thread.next() {
+                Reply::Opened { pages, outline, .. } => Ok((pages, outline)),
                 Reply::NotOpened { problem, .. } => Err(problem),
                 _ => panic!("expected an answer to opening"),
             };
-            (thread, pages)
+            (thread, opened)
         }
 
         pub fn next(&self) -> Reply {
@@ -445,13 +618,71 @@ pub mod tests {
         loop {
             match opened.next() {
                 Reply::Drawn { generation, .. } => assert_eq!(generation, 1),
-                Reply::Opened { generation, pages } => {
+                Reply::Opened { generation, pages, .. } => {
                     assert_eq!((generation, pages.len()), (2, 2));
                     break;
                 }
                 _ => panic!("unexpected reply"),
             }
         }
+    }
+
+    fn outline_of(pages: usize, headings: &[(usize, &str, Target)]) -> Vec<Heading> {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("outline.pdf");
+        write_pdf_with_outline(&path, pages, headings);
+        let (_opened, opened) = DocumentThread::open(&path);
+        opened.unwrap().1
+    }
+
+    fn heading(title: &str, level: usize, parent: Option<usize>, page: usize, top: Option<f32>) -> Heading {
+        Heading { title: title.to_owned(), level, parent, page: Some(page), top }
+    }
+
+    #[test]
+    fn the_table_of_contents_is_read_in_order_with_levels_pages_and_places() {
+        let outline = outline_of(
+            3,
+            &[
+                (0, "Introduction", Target::Place(0, 0.0)),
+                (0, "Methods", Target::Place(1, 198.0)),
+                (1, "Samples", Target::Action(1, 396.0)),
+                (2, "Storage", Target::Page(2)),
+                (1, "Analysis", Target::Place(2, 594.0)),
+                (0, "Results", Target::Place(2, 792.0)),
+            ],
+        );
+        assert_eq!(
+            outline,
+            [
+                heading("Introduction", 0, None, 0, Some(0.0)),
+                heading("Methods", 0, None, 1, Some(0.25)),
+                heading("Samples", 1, Some(1), 1, Some(0.5)),
+                heading("Storage", 2, Some(2), 2, None),
+                heading("Analysis", 1, Some(1), 2, Some(0.75)),
+                heading("Results", 0, None, 2, Some(1.0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_heading_that_leads_nowhere_is_still_listed() {
+        let outline = outline_of(1, &[(0, "Cover", Target::Page(0)), (0, "Website", Target::Nowhere)]);
+        assert_eq!(outline[1], Heading { title: "Website".to_owned(), level: 0, parent: None, page: None, top: None });
+    }
+
+    #[test]
+    fn titles_keep_their_letters_and_lose_line_breaks() {
+        let outline = outline_of(1, &[(0, "Chapitre\r\n 1\tDébut", Target::Page(0)), (0, "  ", Target::Page(0))]);
+        assert_eq!(outline[0].title, "Chapitre 1 Début");
+        assert_eq!(outline[1].title, "Untitled");
+    }
+
+    #[test]
+    fn a_document_without_a_table_of_contents_has_an_empty_one() {
+        let (_folder, path) = sample(&["no outline here"]);
+        let (_opened, opened) = DocumentThread::open(&path);
+        assert!(opened.unwrap().1.is_empty());
     }
 
     #[test]

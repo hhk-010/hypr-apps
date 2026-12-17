@@ -9,6 +9,7 @@ mod document;
 mod found;
 mod keys;
 mod layout;
+mod outline;
 
 use std::env;
 use std::path::PathBuf;
