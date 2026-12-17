@@ -1,0 +1,9 @@
+# rLauncher's colours, which Noctalia fills in from its palette each time the
+# palette changes. rLauncher reads the result when its window opens.
+background = "{{colors.surface.default.hex}}"
+surface = "{{colors.surface_container_high.default.hex}}"
+border = "{{colors.outline_variant.default.hex}}"
+text = "{{colors.on_surface.default.hex}}"
+muted = "{{colors.on_surface_variant.default.hex}}"
+accent = "{{colors.primary.default.hex}}"
+warning = "{{colors.error.default.hex}}"

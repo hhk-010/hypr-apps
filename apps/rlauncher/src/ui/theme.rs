@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 use eframe::egui::{self, Color32, FontData, FontFamily, FontId};
 use eframe::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
 
-use crate::config::{Rgb, ThemeConfig};
+use crate::config::{Colours, Rgb};
+use crate::system_theme;
 
 pub const SEARCH_BAR_HEIGHT: f32 = 56.0;
 pub const FOOTER_HEIGHT: f32 = 38.0;
@@ -25,7 +26,6 @@ const HOVER_STRENGTH: f32 = 0.45;
 /// Dividing lines are the border colour, held back so they do not cut the
 /// window into boxes.
 const DIVIDER_STRENGTH: f32 = 0.55;
-const WARNING: Color32 = Color32::from_rgb(0xf7, 0x76, 0x8e);
 
 /// The system font, so text looks like the rest of the desktop, and its
 /// semibold weight, for the few things that should stand out: the
@@ -55,21 +55,24 @@ pub struct Theme {
     pub muted: Color32,
     pub accent: Color32,
     pub warning: Color32,
+    /// Whether the background is light, for egui's own widgets.
+    pub light: bool,
 }
 
-impl From<&ThemeConfig> for Theme {
-    fn from(config: &ThemeConfig) -> Self {
-        let (surface, border) = (colour(config.surface), colour(config.border));
+impl From<&Colours> for Theme {
+    fn from(colours: &Colours) -> Self {
+        let (surface, border) = (colour(colours.surface), colour(colours.border));
         Self {
-            background: colour(config.background),
+            background: colour(colours.background),
             surface,
             hover: surface.gamma_multiply(HOVER_STRENGTH),
             border,
             divider: border.gamma_multiply(DIVIDER_STRENGTH),
-            text: colour(config.text),
-            muted: colour(config.muted),
-            accent: colour(config.accent),
-            warning: WARNING,
+            text: colour(colours.text),
+            muted: colour(colours.muted),
+            accent: colour(colours.accent),
+            warning: colour(colours.warning),
+            light: system_theme::is_light(colours.background),
         }
     }
 }
@@ -111,7 +114,7 @@ impl Theme {
     /// Makes egui's own widgets, such as the text cursor and scroll bars,
     /// follow the theme.
     pub fn apply(&self, ctx: &egui::Context) {
-        let mut visuals = egui::Visuals::dark();
+        let mut visuals = if self.light { egui::Visuals::light() } else { egui::Visuals::dark() };
         visuals.panel_fill = self.background;
         visuals.window_fill = self.background;
         visuals.extreme_bg_color = self.background;
@@ -177,11 +180,13 @@ mod tests {
 
     #[test]
     fn theme_takes_its_colours_from_the_config() {
-        let theme = Theme::from(&ThemeConfig::default());
+        let theme = Theme::from(&crate::config::ThemeConfig::default().colours());
         assert_eq!(theme.background, Color32::from_rgb(0x1a, 0x1b, 0x26));
         assert_eq!(theme.accent, Color32::from_rgb(0x7a, 0xa2, 0xf7));
         assert_ne!(theme.hover, theme.surface);
         assert_ne!(theme.divider, theme.border);
+        assert!(!theme.light);
+        assert!(Theme::from(&system_theme::LIGHT).light);
     }
 
     #[cfg(windows)]

@@ -6,9 +6,11 @@
 mod app;
 mod dialog;
 mod document;
+mod footer;
 mod found;
 mod keys;
 mod layout;
+mod outline;
 
 use std::env;
 use std::path::PathBuf;

@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn rows_take_the_height_their_kind_is_given() {
-        let theme = Theme::from(&crate::config::ThemeConfig::default());
+        let theme = Theme::from(&crate::config::ThemeConfig::default().colours());
         let row = Row {
             picture: Picture::Symbol(Symbol::Calculator),
             title: "4",
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn keys_take_the_tags_place_and_leave_the_text_room_for_every_cap() {
-        let theme = Theme::from(&crate::config::ThemeConfig::default());
+        let theme = Theme::from(&crate::config::ThemeConfig::default().colours());
         let keys = ["w".to_owned(), "s".to_owned(), "Space".to_owned()];
         let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, ROW_HEIGHT));
         let (tagged, keyed, caps) = in_a_pass(|ui| {

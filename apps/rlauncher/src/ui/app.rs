@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
@@ -18,11 +19,12 @@ use super::widgets;
 use crate::clipboard::store::{ClipboardStore, Limits};
 use crate::clipboard::{self, watcher};
 use crate::command_files::CommandFiles;
-use crate::config::{self, Config, FilesConfig, LoadedConfig};
+use crate::config::{self, Colours, Config, FilesConfig, LoadedConfig};
 use crate::events::{Mode, UiEvent, UiSender};
 use crate::hotkey::HotkeyService;
 use crate::item::{Command, Item, ItemKind};
 use crate::search::Catalog;
+use crate::system_theme::{self, SystemTheme};
 use crate::usage::Usage;
 use crate::window::{self, Shape};
 use crate::{icons, indexer, paths, shell, startup, system, web};
@@ -104,6 +106,11 @@ pub struct RLauncherApp {
     /// The command whose question is showing, which the next Enter runs.
     armed: Option<Command>,
     theme: Theme,
+    /// What the system last said about colours; `None` when it says nothing
+    /// or the config does not follow it.
+    system_theme: Option<SystemTheme>,
+    /// For the threads the window starts itself.
+    ui: UiSender,
     events: Receiver<UiEvent>,
     services: Services,
     catalog: Catalog,
@@ -123,6 +130,8 @@ impl RLauncherApp {
         let ctx = cc.egui_ctx.clone();
         let (ui, events) = UiSender::new(move || ctx.request_repaint());
         let services = Services::start(&loaded.config, &ui);
+        let system_theme = loaded.config.theme.follow_system.then(system_theme::read).flatten();
+        let colours = system_theme::colours(&loaded.config.theme, system_theme.as_ref());
         if let Some(mode) = first_mode {
             ui.send(UiEvent::Toggle { mode, previous_window: window::foreground_window() });
         }
@@ -132,7 +141,9 @@ impl RLauncherApp {
             hotkey_problems: Vec::new(),
             notice: None,
             armed: None,
-            theme: Theme::from(&loaded.config.theme),
+            theme: Theme::from(&colours),
+            system_theme,
+            ui: ui.clone(),
             events,
             history: HistoryView::new(Arc::clone(&services.store)),
             services,
@@ -161,7 +172,7 @@ impl RLauncherApp {
     fn style_window(&self, ctx: &egui::Context) {
         theme::install_fonts(ctx);
         self.theme.apply(ctx);
-        window::style(self.window.handle, self.config.theme.border);
+        window::style(self.window.handle, self.colours().border);
         sync_start_at_login(&self.config);
     }
 
@@ -179,6 +190,12 @@ impl RLauncherApp {
                 self.launcher.catalog_changed();
             }
             UiEvent::ClipboardChanged => self.history.reload(),
+            UiEvent::SystemTheme(system_theme) => {
+                if system_theme != self.system_theme {
+                    self.system_theme = system_theme;
+                    self.apply_theme(ctx);
+                }
+            }
             UiEvent::Icon { key, pixels } => self.icons.store(ctx, key, pixels),
         }
     }
@@ -194,6 +211,7 @@ impl RLauncherApp {
 
     fn show(&mut self, ctx: &egui::Context, mode: Mode, previous_window: isize) {
         self.reload_config_if_edited(ctx);
+        self.read_system_theme();
         self.reload_external_commands();
         self.services.rescan_if_stale(&self.config.files);
         self.window.shown = true;
@@ -340,9 +358,24 @@ impl RLauncherApp {
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        self.theme = Theme::from(&self.config.theme);
+        let colours = self.colours();
+        self.theme = Theme::from(&colours);
         self.theme.apply(ctx);
-        window::restyle(self.window.handle, self.config.theme.border);
+        window::restyle(self.window.handle, colours.border);
+    }
+
+    fn colours(&self) -> Colours {
+        system_theme::colours(&self.config.theme, self.system_theme.as_ref())
+    }
+
+    /// The system's theme may have changed while the window was hidden. It is
+    /// read on a thread of its own, since asking a desktop's settings takes a
+    /// moment the opening window should not wait for; a change repaints it.
+    fn read_system_theme(&self) {
+        if self.config.theme.follow_system {
+            let ui = self.ui.clone();
+            thread::spawn(move || ui.send(UiEvent::SystemTheme(system_theme::read())));
+        }
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {

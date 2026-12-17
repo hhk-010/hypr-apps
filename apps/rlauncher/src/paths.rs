@@ -18,6 +18,13 @@ pub fn config_file() -> PathBuf {
     }
 }
 
+/// Where Noctalia writes its palette for rLauncher, from the template in
+/// `noctalia/`; beside the config, so `RLAUNCHER_HOME` moves it too.
+#[cfg(target_os = "linux")]
+pub fn system_colours_file() -> PathBuf {
+    config_file().with_file_name("system-colours.toml")
+}
+
 pub fn data_dir() -> PathBuf {
     match home_override() {
         Some(home) => home.join("data"),

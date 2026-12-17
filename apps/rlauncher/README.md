@@ -180,6 +180,22 @@ The window is compact by default: a search bar that grows to fit its results.
 Set `compact = false` under `[window]` to have it always open at full height,
 listing your most used apps.
 
+The colours follow the system, read again each time the window opens. On
+Windows that is the light or dark mode set for apps and the accent colour, in
+the shade Windows uses for accent text. On Linux it is Noctalia's palette when
+Noctalia writes it for rLauncher (see [Linux and Hyprland](#linux-and-hyprland)),
+else the desktop's light or dark preference and accent from GNOME's settings,
+which Noctalia keeps in step. The colours under `[theme]` are the dark look
+when the system names only light or dark; set `follow_system = false` to use
+them as they are:
+
+```toml
+[theme]
+follow_system = false
+background = "#1a1b26"
+accent = "#7aa2f7"
+```
+
 ## Calculator
 
 Type a sum and its result is the first row. `Enter` copies it.
@@ -284,7 +300,7 @@ own: start rLauncher, run the script, and expect no failures.
 Code that differs between the systems sits in a folder named after the file
 that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 `apps/linux.rs`. The same goes for `shell`, `icons`, `hotkey`, `startup`,
-`system`, `environment`, `window` and `clipboard`.
+`system`, `system_theme`, `environment`, `window` and `clipboard`.
 
 | File or folder         | Job                                                   |
 | ---------------------- | ----------------------------------------------------- |
@@ -302,6 +318,8 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/shell.rs`         | Opening apps, files, folders and addresses            |
 | `src/system.rs`        | Restart, shut down, sign out, empty the bin           |
 | `src/startup.rs`       | Starting at sign-in                                   |
+| `src/system_theme.rs`  | The system's colours, light or dark, and its accent   |
+| `noctalia/`            | The template Noctalia fills in with its palette       |
 | `src/clipboard/`       | Reading, storing and writing clipboard entries        |
 | `src/hotkey.rs`        | Global hotkeys and messages from a second process     |
 | `src/icons.rs`         | Fetching icons on a background thread                 |
@@ -378,6 +396,22 @@ needs adding to Hyprland's config for it to work:
 - **Icons** come from your icon theme: the one GNOME's settings, GTK, KDE or
   qt6ct name, then Adwaita, breeze and hicolor. The font is the one fontconfig
   gives for `sans-serif`.
+- **Colours** come from Noctalia's palette, wallpaper colours included. Noctalia
+  keeps no file of its palette for other programs; it fills in templates
+  instead, each time the palette or the light or dark mode changes. The install
+  script puts rLauncher's template beside the program, and one entry in
+  Noctalia's config turns it on:
+
+  ```toml
+  [theme.templates.user.rlauncher]
+  input_path  = "~/.local/lib/rLauncher/noctalia-template.toml"
+  output_path = "$XDG_CONFIG_HOME/rLauncher/system-colours.toml"
+  ```
+
+  rLauncher reads `system-colours.toml` each time its window opens, so a new
+  palette shows the next time you open it. Without the entry it follows the
+  desktop's light or dark preference, which Noctalia sets when its sync of the
+  colour scheme is on. The template is [noctalia/rlauncher.toml](noctalia/rlauncher.toml).
 
 To start rLauncher at sign-in, either set `start_at_login = true`, which writes
 an XDG autostart entry that uwsm or `dex -a` runs, or start it from

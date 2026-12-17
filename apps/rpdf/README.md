@@ -1,8 +1,9 @@
 # rPDF
 
 A small PDF viewer for Windows and Linux, driven by Vim keys. It shows the
-pages in one column and a status line under them, and nothing else: no
-toolbar, no menus, no sidebar. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
+pages in one column, a status line and a thin row of key hints under them,
+and nothing else: no
+toolbar, no menus, and the table of contents only when `t` asks for it. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
 the PDF engine in Chrome.
 
 ## Install
@@ -116,6 +117,10 @@ A number typed first repeats a key or names a page: `5j` scrolls five steps,
 | `/` then text then `Enter`                 | Search forwards                                |
 | `?` then text then `Enter`                 | Search backwards                               |
 | `n` `N`                                    | Next or previous match, the way the search went |
+| `]]` `[[`                                  | Next or previous top-level heading, as chapters |
+| `][` `[]`                                  | Next or previous heading of any level          |
+| `3]]`                                      | Three top-level headings on                    |
+| `t`                                        | Show or hide the table of contents             |
 | `Esc`                                      | Clear the search and any message               |
 | `R`                                        | Reload the file                                |
 | `o`                                        | Open another file                              |
@@ -127,12 +132,46 @@ an empty search repeats the last one. While typing after `/`, `?` or `:`,
 `Backspace` deletes, `Ctrl + u` clears the line, and `Esc` or `Backspace` on an
 empty line closes it.
 
+### The table of contents
+
+Most books and papers carry a table of contents, which PDF calls an outline.
+`]]` puts the next top-level heading at the top of the window and `[[` goes
+back; inside a chapter, `[[` first goes back to its start, as in Vim. `][` and
+`[]` do the same through every heading, sections and subsections included.
+Headings go by where they sit on the page, not by the outline's order, which
+some programs write wrongly. The status line shows which heading the top of the
+window is under, as `2 Methods · 2.1 Samples`.
+
+`t` opens the table of contents on the left, unfolded down to where you are:
+
+| Keys                              | Action                                        |
+| --------------------------------- | --------------------------------------------- |
+| `j` `k` or `Down` `Up`            | Next or previous heading in the list          |
+| `Ctrl + d` `Ctrl + u`, `Page Down` `Page Up` | Half a panel, or a whole one, down or up |
+| `gg` or `Home`, `G` or `End`      | First or last heading in the list             |
+| `l` or `Right`                    | Show the headings under this one, then go in  |
+| `h` or `Left`                     | Fold them away, then go out to the parent     |
+| `Enter`                           | Go to the heading and close the panel         |
+| `t`, `q` or `Esc`                 | Close the panel                               |
+
+A click on a title goes there and a click on its triangle folds it. Page
+numbers sit on the right; a heading that leads outside the document, such as a
+web address, is greyed and goes nowhere. A PDF without an outline says so when
+`t` or a bracket key is pressed.
+
+### The mouse and the status line
+
 The mouse works too: the wheel scrolls (with `Shift` sideways), `Ctrl` with the
 wheel zooms around the pointer, and dragging moves the pages.
 
-The status line shows the file or the search on the left, and on the right any
-count being typed, the page, the zoom (`width` or `page` when it follows the
-window), the turn, and `dark`.
+The status line shows the file and the heading you are under, or the search, on
+the left, and on the right any count being typed, the page, the zoom (`width`
+or `page` when it follows the window), the turn, and `dark`.
+
+Under it, a thin row shows the keys that matter for what is on screen: moving,
+headings and search while reading, the panel's keys while it is open, and how
+to finish or cancel while typing after `/`, `?` or `:`. When the window is too
+narrow for them all, the least used drop off the end.
 
 ## Tests
 
@@ -142,12 +181,12 @@ cargo test -p rpdf
 cargo clippy -p rpdf --all-targets -- -D warnings
 ```
 
-On Linux, test rPDF alone with `-p rpdf`: rLauncher, the other app in the
-workspace, builds only on Windows.
-
 The tests write small PDFs with PDFium, then open, draw, turn and search them
-through the same thread the window uses. The keys, the page layout and the
-search results have tests of their own that need no PDFium.
+through the same thread the window uses. PDFium cannot write a table of
+contents, so the outline tests write their PDF by hand
+(`document::tests::write_pdf_with_outline`). The keys, the page layout, the
+search results and the moves between headings have tests of their own that
+need no PDFium.
 
 [tests/manual/keys.ps1](tests/manual/keys.ps1) checks the keys through the real
 window. It opens a PDF in the debug build, posts a round of keys straight to
@@ -170,6 +209,8 @@ powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
 | `src/layout.rs`   | Where each page sits at a zoom and turn                     |
 | `src/keys.rs`     | Vim keys, counts, and the line typed after `/`, `?` and `:` |
 | `src/found.rs`    | Search results and which one is current                     |
+| `src/outline.rs`  | The table of contents: moving between headings, the panel   |
+| `src/footer.rs`   | Which key hints the row under the status line shows         |
 | `src/dialog.rs`   | The file dialog, and the message shown if rPDF crashes      |
 | `src/dialog/`     | Those two on each system: `win32.rs`, `linux.rs`            |
 | `get-pdfium.ps1`, `get-pdfium.sh` | Downloading the pinned PDFium               |

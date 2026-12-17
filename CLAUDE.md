@@ -89,6 +89,11 @@ The parts that span several files:
   are `hl.bind` calls that run `rLauncher --launcher`, which reaches the running copy through a Unix socket in
   `$XDG_RUNTIME_DIR`; Hyprland drops them on a config reload, so `configreloaded` on the event socket binds
   them again. Linux's defaults are `config.default.linux.toml`.
+- **Colours follow the system** unless `theme.follow_system` is off. `system_theme::read` runs at start and on
+  a thread each time the window opens, and its answer arrives as `UiEvent::SystemTheme`;
+  `system_theme::colours` decides between it and the config. Noctalia publishes no palette file, so rLauncher
+  ships a template (`noctalia/rlauncher.toml`) that Noctalia renders into `system-colours.toml` beside the
+  config; its keys are `config::Colours`, so a new colour needs a line in the template too.
 
 ## rPDF architecture
 
@@ -100,8 +105,12 @@ The parts that span several files:
 - **Generations.** Every `Open`, reloads included, gets a new generation number; replies carry it and the window
   drops stale ones. A cached picture is reused only if its generation and its `Picture` key (page, pixel size,
   rotation, dark) both match.
-- **`layout.rs`, `keys.rs` and `found.rs` are pure** and hold the logic worth testing: page positions per zoom
-  and rotation, the Vim key state machine (counts, `g` prefix, the `/` `?` `:` line), and match navigation.
+- **`layout.rs`, `keys.rs`, `found.rs`, `outline.rs` and `footer.rs` are pure** and hold the logic worth testing: page
+  positions per zoom and rotation, the Vim key state machine (counts, `g` `[` `]` prefixes, the `/` `?` `:`
+  line), match navigation, heading moves plus the contents panel's folding, and which key hints
+  the footer shows (add a hint there when a key is added). `outline.rs` never sees the
+  layout: `app.rs` passes each heading's y in the column (`heading_places`), and the heading last jumped to
+  while the window has not moved, because near the end the window cannot bring a heading to its top.
   `app.rs` is the glue: it turns egui events into `keys::Key`, applies `Action`s to the scroll offset, paints.
   Typed characters arrive as `Event::Text`; only named keys and Ctrl+letters come from `Event::Key`.
 - **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
@@ -120,7 +129,8 @@ The parts that span several files:
   behaviour (`a_typed_address_is_opened_as_it_is`). A test that touches the real clipboard or the screen is
   `#[ignore = "<reason>"]`. rLauncher's `tests/program.rs` runs the built exe, each copy in its own `tempfile`
   home; its `QUIET_CONFIG` switches off hotkeys, folders and clipboard. rPDF's document tests write their own
-  PDFs with PDFium (`document::tests::write_pdf`) instead of keeping fixtures.
+  PDFs with PDFium (`document::tests::write_pdf`) instead of keeping fixtures; PDFium cannot write an outline,
+  so `write_pdf_with_outline` writes that PDF by hand.
 - Doc comments, READMEs and commit messages are plain English and explain why, not what. Commit subjects are
   imperative sentences with no prefix (`Open as a search bar and add a calculator and web search`).
 - When a flag, key, config option or module changes, update the app's README too: its tables are the user

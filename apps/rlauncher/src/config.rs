@@ -87,12 +87,51 @@ pub struct WebConfig {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ThemeConfig {
+    /// Take the colours from the system; the ones below are then the dark
+    /// look, used when the system names only dark or light.
+    pub follow_system: bool,
     pub background: Rgb,
     pub surface: Rgb,
     pub border: Rgb,
     pub text: Rgb,
     pub muted: Rgb,
     pub accent: Rgb,
+}
+
+/// Every colour the window is drawn in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Colours {
+    pub background: Rgb,
+    /// The selected row.
+    pub surface: Rgb,
+    pub border: Rgb,
+    pub text: Rgb,
+    pub muted: Rgb,
+    pub accent: Rgb,
+    #[serde(default = "Colours::default_warning")]
+    pub warning: Rgb,
+}
+
+impl Colours {
+    fn default_warning() -> Rgb {
+        Rgb(0xf7, 0x76, 0x8e)
+    }
+}
+
+impl ThemeConfig {
+    /// The colours written in the config.
+    pub fn colours(&self) -> Colours {
+        Colours {
+            background: self.background,
+            surface: self.surface,
+            border: self.border,
+            text: self.text,
+            muted: self.muted,
+            accent: self.accent,
+            warning: Colours::default_warning(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -152,6 +191,7 @@ impl Default for WindowConfig {
 impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
+            follow_system: true,
             background: Rgb(0x1a, 0x1b, 0x26),
             surface: Rgb(0x29, 0x2e, 0x42),
             border: Rgb(0x3b, 0x42, 0x61),
