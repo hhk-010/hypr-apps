@@ -1,6 +1,6 @@
 //! rPDF: a small PDF viewer driven by Vim keys.
 
-// No console window; a crash is reported in a message box instead.
+// No console window on Windows; a crash is reported in a message box instead.
 #![windows_subsystem = "windows"]
 
 mod app;

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Small Windows-only programs in Rust, each replacing an app that does too much and built for this one PC. It is
+Small programs in Rust, Windows-only except rPDF, which also runs on Linux, each replacing an app that does too much and built for this one PC. It is
 one Cargo workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `README.md`, `install.ps1`
 and tests. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
 workspace root. Code shared by two apps goes into a crate under `crates/` once a second app needs it, not before.
@@ -32,11 +32,14 @@ cargo fmt
 .\apps\rpdf\get-pdfium.ps1                      # once: rPDF's tests and debug builds load PDFium from apps\rpdf\pdfium
 .\apps\rpdf\install.ps1                         # build release, copy rPDF.exe + pdfium.dll, register "Open with"
 cargo run -p rpdf -- some.pdf
+./apps/rpdf/get-pdfium.sh                       # Linux: rPDF only; the other apps build only on Windows
+./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
 ```
 
-Without `apps\rpdf\pdfium\pdfium.dll` the rPDF document tests fail with "run get-pdfium.ps1". PDFium is pinned in
-two places that must move together: `$Build` and `$Sha256` in `get-pdfium.ps1`, and the `pdfium_<build>` feature of
-`pdfium-render` in `apps/rpdf/Cargo.toml`.
+Without `apps\rpdf\pdfium\pdfium.dll` (`libpdfium.so` on Linux) the rPDF document tests fail with "run
+get-pdfium.ps1" (or `.sh`). PDFium is pinned in three places that must move together: `$Build` and `$Sha256` in
+`get-pdfium.ps1`, `build` and `sha256` in `get-pdfium.sh`, and the `pdfium_<build>` feature of `pdfium-render` in
+`apps/rpdf/Cargo.toml`.
 
 The installed rLauncher is normally running (`%LOCALAPPDATA%\Programs\rLauncher\rLauncher.exe`). To run a
 development build beside it, set `RLAUNCHER_HOME` to a scratch folder: that moves config, data and log there
@@ -87,6 +90,9 @@ The parts that span several files:
   Typed characters arrive as `Event::Text`; only named keys and Ctrl+letters come from `Event::Key`.
 - **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
   `layout::area_on` place them on a turned, zoomed page.
+- **Windows and Linux.** Only `dialog.rs` differs per system: `dialog/win32.rs` calls Win32, `dialog/linux.rs`
+  runs zenity or kdialog. Everything else, `LIBRARY` in `document.rs` aside, is shared, so keep system calls in
+  `dialog/` and check Windows from Linux with `cargo clippy -p rpdf --all-targets --target x86_64-pc-windows-gnu`.
 - **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
   one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
   that does not follow a key-down, and a real key's own translated character would be typed twice.

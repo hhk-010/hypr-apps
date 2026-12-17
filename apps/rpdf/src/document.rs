@@ -15,9 +15,16 @@ use pdfium_render::prelude::*;
 
 use crate::layout::Rotation;
 
-/// Where a development build and the tests find PDFium; get-pdfium.ps1 puts it there.
-const DEVELOPMENT_LIBRARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "\\pdfium\\pdfium.dll");
+/// PDFium's file, and the script that downloads it into `pdfium` in this
+/// folder, where a development build and the tests find it.
+#[cfg(windows)]
 const LIBRARY: &str = "pdfium.dll";
+#[cfg(windows)]
+const GET_PDFIUM: &str = "get-pdfium.ps1";
+#[cfg(target_os = "linux")]
+const LIBRARY: &str = "libpdfium.so";
+#[cfg(target_os = "linux")]
+const GET_PDFIUM: &str = "get-pdfium.sh";
 
 /// A page's size in PDF points, upright.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,11 +92,12 @@ fn pdfium() -> Result<&'static Pdfium, String> {
     PDFIUM.get_or_init(load_pdfium).as_ref().map_err(Clone::clone)
 }
 
-/// Next to the program when installed, else where get-pdfium.ps1 put it.
+/// Next to the program when installed, else where the download script put it.
 fn load_pdfium() -> Result<Pdfium, String> {
     let beside_program = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(LIBRARY)));
-    let found = beside_program.into_iter().chain([PathBuf::from(DEVELOPMENT_LIBRARY)]).find(|path| path.exists());
-    let path = found.ok_or("pdfium.dll is missing: run get-pdfium.ps1 or install.ps1")?;
+    let downloaded = Path::new(env!("CARGO_MANIFEST_DIR")).join("pdfium").join(LIBRARY);
+    let found = beside_program.into_iter().chain([downloaded]).find(|path| path.exists());
+    let path = found.ok_or_else(|| format!("{LIBRARY} is missing: run {GET_PDFIUM} or the install script"))?;
     let bindings =
         Pdfium::bind_to_library(&path).map_err(|error| format!("{} did not load: {error}", path.display()))?;
     Ok(Pdfium::new(bindings))
@@ -282,7 +290,7 @@ pub mod tests {
     /// Writes a PDF with one line of text near the top-left corner of each
     /// page, `lines[0]` on the first page and so on, for tests to open.
     pub fn write_pdf(path: &Path, lines: &[&str]) {
-        let pdfium = pdfium().expect("PDFium is needed for these tests: run get-pdfium.ps1");
+        let pdfium = pdfium().unwrap_or_else(|problem| panic!("PDFium is needed for these tests: {problem}"));
         let mut document = pdfium.create_new_pdf().unwrap();
         let font = document.fonts_mut().helvetica();
         for line in lines {
