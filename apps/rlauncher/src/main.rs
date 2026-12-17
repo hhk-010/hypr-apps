@@ -24,6 +24,7 @@ mod search;
 mod shell;
 mod startup;
 mod system;
+mod system_theme;
 mod ui;
 mod usage;
 mod web;

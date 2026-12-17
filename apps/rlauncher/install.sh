@@ -2,7 +2,7 @@
 # Builds rLauncher and installs it for the current user, the Linux twin of
 # install.ps1: the program goes to ~/.local/lib/rLauncher, a link to it in
 # ~/.local/bin, a desktop entry lists it in the app menu, and it is started in
-# the background. Run it again after a change to update the installed copy.
+# the background. Noctalia's template for its colours goes beside the program. Run it again after a change to update the installed copy.
 #
 # rLauncher is made for Hyprland: it binds its hotkeys there itself while it
 # runs. Starting it at sign-in is up to the config's start_at_login (see the
@@ -22,6 +22,7 @@ link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
 autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$name.desktop"
+template="$install_folder/noctalia-template.toml"
 
 # Asks the running copy to quit, as the Quit command does, and waits for it.
 stop_running_copy() {
@@ -36,7 +37,7 @@ stop_running_copy() {
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
     stop_running_copy
-    rm -f "$entry" "$program" "$autostart"
+    rm -f "$entry" "$program" "$autostart" "$template"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     echo "Removed $name. Its config and clipboard history are kept."
@@ -60,6 +61,7 @@ stop_running_copy
 mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
+cp "$here/noctalia/rlauncher.toml" "$template"
 
 # StartupWMClass matches the window's app id, which the window rules match too.
 cat >"$entry" <<ENTRY

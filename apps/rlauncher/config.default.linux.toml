@@ -69,6 +69,11 @@ close_on_focus_loss = true
 search_url = "https://www.google.com/search?q={query}"
 
 [theme]
+# Follow the system: the shell's palette when Noctalia writes it for rLauncher
+# (see the README), else the desktop's light or dark preference and accent.
+# The colours below are your own, used when this is off and as the dark look
+# when the system names only light or dark.
+follow_system = true
 background = "#1a1b26"
 surface = "#292e42"
 border = "#3b4261"

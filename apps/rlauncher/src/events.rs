@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crate::icons::IconPixels;
 use crate::item::Item;
+use crate::system_theme::SystemTheme;
 
 /// Which of the two views the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,8 @@ pub enum UiEvent {
     Apps(Vec<Item>),
     Files(Vec<Item>),
     ClipboardChanged,
+    /// The system's colours, read again as the window opens.
+    SystemTheme(Option<SystemTheme>),
     /// `pixels` is `None` when the shell has no icon for `key`.
     Icon {
         key: String,

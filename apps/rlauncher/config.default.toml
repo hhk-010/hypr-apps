@@ -68,6 +68,10 @@ close_on_focus_loss = true
 search_url = "https://www.google.com/search?q={query}"
 
 [theme]
+# Follow the system: Windows' light or dark mode for apps, and its accent colour.
+# The colours below are your own, used when this is off and as the dark look
+# when the system names only light or dark.
+follow_system = true
 background = "#1a1b26"
 surface = "#292e42"
 border = "#3b4261"
