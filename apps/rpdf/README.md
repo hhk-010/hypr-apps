@@ -49,11 +49,18 @@ installed copy; an open rPDF keeps running the old one.
 - `./install.sh --uninstall` removes the program, PDFium, the link and the
   desktop entry.
 
-rPDF runs on X11 and Wayland. It needs no packages beyond what a desktop
-already has, except that `o` opens its file dialog through
-[zenity](https://gitlab.gnome.org/GNOME/zenity) or kdialog, whichever is
-installed: GNOME ships the first and KDE the second. The same program shows
-the message if rPDF crashes, which also goes to the terminal.
+On Linux rPDF is a Wayland program, made for Hyprland: it draws no title bar
+of its own, as Hyprland expects, and its window class is `rPDF`, for window
+rules. It needs nothing beyond what a Hyprland desktop already has:
+
+- `o` asks the [desktop portal](https://flatpak.github.io/xdg-desktop-portal/)
+  for a file, so the picker is whichever one the portal is set up with:
+  GTK's through xdg-desktop-portal-gtk, which Hyprland's wiki suggests
+  installing beside xdg-desktop-portal-hyprland, or a terminal one such as yazi
+  through xdg-desktop-portal-termfilechooser. Without a portal it uses zenity.
+- If rPDF crashes, it says why in a notification, which the shell (Noctalia)
+  shows, through `notify-send`; without it, in a zenity box. The message also
+  goes to the terminal.
 
 ### Trying a build without installing it
 

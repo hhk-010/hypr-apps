@@ -26,16 +26,15 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-# Linux has two kinds of desktop, X11 and Wayland, and eframe opens a window on
-# neither unless told which to support.
+# On Linux rPDF is a Wayland program: it is used under Hyprland, which runs no
+# X server of its own.
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["x11", "wayland"] }
-# Never used directly; it only switches on two winit features eframe leaves off.
-# `wayland-dlopen` loads the Wayland library at run time, so building needs no
-# Wayland headers and the program still starts on an X11-only machine.
-# `wayland-csd-adwaita` draws a title bar on desktops such as GNOME, whose
-# Wayland leaves that to each program.
-winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen", "wayland-csd-adwaita"] }
+eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
+# The file dialog, through the desktop portal; see src/dialog/linux.rs.
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+# Never used directly; it only switches on `wayland-dlopen`, which loads the
+# Wayland library at run time, so building needs no Wayland headers.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

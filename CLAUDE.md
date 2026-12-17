@@ -91,7 +91,8 @@ The parts that span several files:
 - **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
   `layout::area_on` place them on a turned, zoomed page.
 - **Windows and Linux.** Only `dialog.rs` differs per system: `dialog/win32.rs` calls Win32, `dialog/linux.rs`
-  runs zenity or kdialog. Everything else, `LIBRARY` in `document.rs` aside, is shared, so keep system calls in
+  asks the desktop portal through `rfd` and notifies through `notify-send`. On Linux rPDF is built for Wayland
+  only, for Hyprland with the Noctalia shell. Everything else, `LIBRARY` in `document.rs` aside, is shared, so keep system calls in
   `dialog/` and check Windows from Linux with `cargo clippy -p rpdf --all-targets --target x86_64-pc-windows-gnu`.
 - **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
   one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
