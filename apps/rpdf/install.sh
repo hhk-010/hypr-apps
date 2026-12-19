@@ -61,6 +61,15 @@ mv -f "$install_folder/libpdfium.so.new" "$install_folder/libpdfium.so"
 # that through the link's target, so the link finds it too.
 ln -sfn "$program" "$link"
 
+# The desktop entry quotes the program only when its path needs it. Outside a
+# desktop environment that opens files itself, as under Hyprland, xdg-open takes
+# the first word of Exec as it stands, finds no program named with the quotes,
+# and gives the file to the browser instead.
+case "$program" in
+    *[!A-Za-z0-9/._+-]*) exec_program="\"$program\"" ;;
+    *) exec_program="$program" ;;
+esac
+
 # StartupWMClass matches the app id main.rs gives the window, so the dock groups
 # an open rPDF under this entry.
 cat >"$entry" <<ENTRY
@@ -69,7 +78,7 @@ Type=Application
 Name=$name
 GenericName=PDF Viewer
 Comment=PDF viewer with Vim keys
-Exec="$program" %f
+Exec=$exec_program %f
 Terminal=false
 MimeType=application/pdf;
 Categories=Office;Viewer;
