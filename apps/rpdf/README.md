@@ -105,8 +105,8 @@ A number typed first repeats a key or names a page: `5j` scrolls five steps,
 | `j` `k` or `Down` `Up`                     | Scroll down or up                              |
 | `h` `l` or `Left` `Right`                  | Scroll left or right, when zoomed in           |
 | `Ctrl + d` `Ctrl + u`                      | Half a screen down or up                       |
-| `Ctrl + f` `Ctrl + b`, `Space` `Shift + Space`, `Page Down` `Page Up` | A screen down or up |
-| `J` `K`                                    | Next or previous page                          |
+| `Ctrl + f` `Ctrl + b`, `Page Down` `Page Up` | A screen down or up                          |
+| `J` `K`, `Space` `b` (or `Shift + Space`)  | Next or previous page                          |
 | `gg` or `Home`, `G` or `End`               | First or last page                             |
 | `12G`, `12gg` or `:12` then `Enter`        | Page 12                                        |
 | `+` or `=`, `-`                            | Zoom in, out                                   |

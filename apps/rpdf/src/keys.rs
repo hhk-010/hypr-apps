@@ -132,10 +132,11 @@ impl Keys {
             Key::Char('l') | Key::Right => Action::Scroll { right: times, down: 0 },
             Key::Ctrl('d') => Action::HalfScreens(times),
             Key::Ctrl('u') => Action::HalfScreens(-times),
-            Key::Ctrl('f') | Key::PageDown | Key::Space => Action::Screens(times),
-            Key::Ctrl('b') | Key::PageUp | Key::ShiftSpace => Action::Screens(-times),
-            Key::Char('J') => Action::Pages(times),
-            Key::Char('K') => Action::Pages(-times),
+            Key::Ctrl('f') | Key::PageDown => Action::Screens(times),
+            Key::Ctrl('b') | Key::PageUp => Action::Screens(-times),
+            // Space and b turn a whole page, as zathura's were set to: reading a page at a time.
+            Key::Char('J') | Key::Space => Action::Pages(times),
+            Key::Char('K' | 'b') | Key::ShiftSpace => Action::Pages(-times),
             Key::Home => Action::FirstPage,
             Key::End => Action::LastPage,
             Key::Char('+' | '=') => Action::ZoomIn,
@@ -287,11 +288,21 @@ mod tests {
     }
 
     #[test]
-    fn whole_screens_by_ctrl_f_and_b_space_and_page_keys() {
+    fn whole_screens_by_ctrl_f_and_b_and_page_keys() {
         let forward = Action::Screens(1);
         let back = Action::Screens(-1);
-        assert_eq!(typed(&[Key::Ctrl('f'), Key::Space, Key::PageDown]), [forward, forward, forward]);
-        assert_eq!(typed(&[Key::Ctrl('b'), Key::ShiftSpace, Key::PageUp]), [back, back, back]);
+        assert_eq!(typed(&[Key::Ctrl('f'), Key::PageDown]), [forward, forward]);
+        assert_eq!(typed(&[Key::Ctrl('b'), Key::PageUp]), [back, back]);
+    }
+
+    #[test]
+    fn space_and_b_turn_whole_pages_as_shift_j_and_k_do() {
+        assert_eq!(typed(&[Key::Char('J'), Key::Space]), [Action::Pages(1), Action::Pages(1)]);
+        assert_eq!(typed(&[Key::Char('K'), Key::Char('b'), Key::ShiftSpace]), [Action::Pages(-1); 3]);
+        assert_eq!(
+            typed(&[Key::Char('3'), Key::Space, Key::Char('2'), Key::Char('b')]),
+            [Action::Pages(3), Action::Pages(-2)]
+        );
     }
 
     #[test]
