@@ -4,7 +4,16 @@
 //! socket. Hyprland forgets binds made this way when its config is reloaded,
 //! so rLauncher listens for reloads and binds them again.
 //!
-//! The binds stay when rLauncher quits, so the hotkey starts it again.
+//! Hyprland keeps every bind it is given, even one just like another, and a
+//! key bound twice runs its command twice: two toggles open the window and
+//! close it again. So each bind carries a description naming the copy that
+//! made it. Before binding, a copy takes away the binds it made earlier, and
+//! leaves alone a key that the user or another copy has bound, as Windows
+//! refuses a hotkey another program holds.
+//!
+//! The default copy's binds stay when it quits, so the hotkey starts it again.
+//! A copy with its own home takes its binds away when it quits, because its
+//! home may be gone by the time the key is pressed.
 
 use std::env;
 use std::io::{BufRead, BufReader, Write};
@@ -13,6 +22,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+
+use serde_json::Value;
 
 use super::{Hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Remote, VK_F1, is_function_key, parse};
 use crate::apps::linux::shell_quote;
@@ -79,7 +90,7 @@ impl HotkeyService {
     /// process can find this one from then on.
     pub fn start(hotkeys: HotkeyConfig, ui: UiSender) -> Self {
         listen(ui.clone());
-        let binds = Arc::new(Binds { wanted: Mutex::new(hotkeys), bound: Mutex::new(Vec::new()), ui });
+        let binds = Arc::new(Binds { wanted: Mutex::new(hotkeys), ui });
         binds.bind_all();
         let watched = Arc::clone(&binds);
         thread::spawn(move || watch_reloads(&watched));
@@ -89,7 +100,16 @@ impl HotkeyService {
     /// Swaps the bound hotkeys for the ones in `hotkeys`.
     pub fn rebind(&self, hotkeys: &HotkeyConfig) {
         *self.binds.wanted.lock().unwrap() = hotkeys.clone();
-        self.binds.unbind_all();
+        self.binds.bind_all();
+    }
+
+    /// Runs on Quit. Only a copy with its own home takes its binds away; the
+    /// default copy's stay, so its hotkey starts it again.
+    pub fn release(&self) {
+        if paths::is_default_instance() {
+            return;
+        }
+        *self.binds.wanted.lock().unwrap() = HotkeyConfig { launcher: String::new(), clipboard: String::new() };
         self.binds.bind_all();
     }
 }
@@ -131,55 +151,151 @@ fn handle(remote: Remote, ui: &UiSender) {
     }
 }
 
-/// The hotkeys the config asks for, and the ones Hyprland has now.
+/// The hotkeys the config asks for.
 struct Binds {
     wanted: Mutex<HotkeyConfig>,
-    bound: Mutex<Vec<String>>,
     ui: UiSender,
 }
 
 impl Binds {
-    /// Binds both hotkeys and reports what went wrong.
+    /// Brings Hyprland's binds in line with the wanted hotkeys and reports
+    /// what went wrong. The lock is held throughout, so a reload and a config
+    /// change cannot both read the binds before either has bound.
     fn bind_all(&self) {
-        let hotkeys = self.wanted.lock().unwrap().clone();
-        let wanted = [(Mode::Launcher, &hotkeys.launcher), (Mode::Clipboard, &hotkeys.clipboard)];
-        let wanted: Vec<(Mode, &String)> = wanted.into_iter().filter(|(_, text)| !text.trim().is_empty()).collect();
-        if wanted.is_empty() {
-            return self.ui.send(UiEvent::HotkeyProblems(Vec::new()));
-        }
-        let hyprland = match Hyprland::connect() {
-            Ok(hyprland) => hyprland,
+        let hotkeys = self.wanted.lock().unwrap();
+        let (wanted, mut problems) = wanted_keys(&hotkeys);
+        match Hyprland::connect() {
+            Ok(hyprland) => problems.extend(apply(&hyprland, &wanted, &owner())),
+            // Outside Hyprland there is nothing to bind and nothing to take away.
+            Err(_) if wanted.is_empty() => {}
             Err(_) => {
-                let problem =
-                    "Hotkeys need Hyprland; elsewhere, bind rLauncher --launcher in your compositor".to_owned();
-                return self.ui.send(UiEvent::HotkeyProblems(vec![problem]));
+                problems.push("Hotkeys need Hyprland; elsewhere, bind rLauncher --launcher in your compositor".into())
             }
-        };
-        let problems = wanted.into_iter().filter_map(|(mode, text)| self.bind(&hyprland, mode, text).err()).collect();
+        }
         self.ui.send(UiEvent::HotkeyProblems(problems));
     }
+}
 
-    fn bind(&self, hyprland: &Hyprland, mode: Mode, text: &str) -> Result<(), String> {
-        let Some(hotkey) = parse(text).map_err(|problem| format!("Hotkey {problem}"))? else {
-            return Ok(());
-        };
-        let keys = bind_keys(hotkey).ok_or_else(|| format!("Hotkey {text} has no Hyprland name"))?;
-        let command = command_line(mode).map_err(|problem| format!("Hotkey {text}: {problem}"))?;
-        let bind = format!("hl.bind({}, hl.dsp.exec_cmd({}))", lua_string(&keys), lua_string(&command));
-        hyprland.eval(&bind).map_err(|problem| format!("Hotkey {text} was refused: {problem}"))?;
-        self.bound.lock().unwrap().push(keys);
-        Ok(())
-    }
+/// A hotkey from the config, with the keys Hyprland knows it by.
+#[derive(Debug)]
+struct Wanted {
+    mode: Mode,
+    keys: Keys,
+    text: String,
+}
 
-    fn unbind_all(&self) {
-        let bound = std::mem::take(&mut *self.bound.lock().unwrap());
-        let Ok(hyprland) = Hyprland::connect() else { return };
-        for keys in bound {
-            if let Err(problem) = hyprland.eval(&format!("hl.unbind({})", lua_string(&keys))) {
-                log::warn(format!("unbind {keys}: {problem:#}"));
-            }
+/// The keys each hotkey asks for, and what is wrong with the ones that cannot
+/// be bound. A hotkey switched off asks for nothing.
+fn wanted_keys(hotkeys: &HotkeyConfig) -> (Vec<Wanted>, Vec<String>) {
+    let (mut wanted, mut problems) = (Vec::new(), Vec::new());
+    for (mode, text) in [(Mode::Launcher, &hotkeys.launcher), (Mode::Clipboard, &hotkeys.clipboard)] {
+        match parse(text) {
+            Ok(None) => {}
+            Ok(Some(hotkey)) => match bind_keys(hotkey) {
+                Some(keys) => wanted.push(Wanted { mode, keys, text: text.clone() }),
+                None => problems.push(format!("Hotkey {text} has no Hyprland name")),
+            },
+            Err(problem) => problems.push(format!("Hotkey {problem}")),
         }
     }
+    (wanted, problems)
+}
+
+/// Makes Hyprland's binds for `owner` match `wanted` and returns what went
+/// wrong.
+fn apply(hyprland: &Hyprland, wanted: &[Wanted], owner: &str) -> Vec<String> {
+    let now = match hyprland.json("binds") {
+        Ok(list) => binds_now(&list),
+        Err(problem) => return vec![format!("Hotkeys: Hyprland did not list its binds: {problem:#}")],
+    };
+    let plan = plan(&now, wanted, owner);
+    for keys in &plan.unbind {
+        if let Err(problem) = hyprland.eval(&format!("hl.unbind({})", lua_string(&keys.written()))) {
+            log::warn(format!("unbind {}: {problem:#}", keys.written()));
+        }
+    }
+    let taken = plan.taken.iter().map(|text| format!("Hotkey {text} is already bound in Hyprland"));
+    let refused = plan.bind.iter().filter_map(|wanted| bind(hyprland, wanted, owner).err());
+    taken.chain(refused).collect()
+}
+
+fn bind(hyprland: &Hyprland, wanted: &Wanted, owner: &str) -> Result<(), String> {
+    let text = &wanted.text;
+    let command = command_line(wanted.mode).map_err(|problem| format!("Hotkey {text}: {problem}"))?;
+    let bind = format!(
+        "hl.bind({}, hl.dsp.exec_cmd({}), {{ description = {} }})",
+        lua_string(&wanted.keys.written()),
+        lua_string(&command),
+        lua_string(&description(owner, wanted.mode)),
+    );
+    hyprland.eval(&bind).map_err(|problem| format!("Hotkey {text} was refused: {problem}"))
+}
+
+/// Who a bind belongs to, as its description starts: the default copy, or a
+/// copy with its own home, named by that home.
+fn owner() -> String {
+    match env::var(paths::HOME_OVERRIDE).ok().filter(|home| !home.is_empty()) {
+        Some(home) => format!("rLauncher at {home}"),
+        None => "rLauncher".to_owned(),
+    }
+}
+
+fn description(owner: &str, mode: Mode) -> String {
+    let what = match mode {
+        Mode::Launcher => "open the launcher",
+        Mode::Clipboard => "open the clipboard history",
+    };
+    format!("{owner}: {what}")
+}
+
+fn is_ours(description: &str, owner: &str) -> bool {
+    [Mode::Launcher, Mode::Clipboard].into_iter().any(|mode| self::description(owner, mode) == description)
+}
+
+/// A bind Hyprland has now, as `j/binds` lists it.
+#[derive(Debug, Clone, PartialEq)]
+struct Bound {
+    keys: Keys,
+    description: String,
+}
+
+/// The binds of Hyprland's main key map. Binds in a submap work only inside
+/// it, and binds by key code have no name to clash with, so both are left out.
+fn binds_now(list: &Value) -> Vec<Bound> {
+    let binds = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    let in_main_map = binds.iter().filter(|bind| bind["submap"].as_str().unwrap_or_default().is_empty());
+    in_main_map
+        .filter_map(|bind| {
+            let key = bind["key"].as_str().filter(|key| !key.is_empty())?;
+            let mask = u32::try_from(bind["modmask"].as_u64()?).ok()?;
+            let description = bind["description"].as_str().unwrap_or_default().to_owned();
+            Some(Bound { keys: Keys { mask, key: key.to_owned() }, description })
+        })
+        .collect()
+}
+
+/// What to change so that Hyprland holds each wanted key for this copy once.
+#[derive(Debug)]
+struct Plan<'a> {
+    /// Keys this copy bound earlier, whose binds go before binding again.
+    unbind: Vec<Keys>,
+    bind: Vec<&'a Wanted>,
+    /// Hotkeys whose keys the user or another copy has bound.
+    taken: Vec<&'a str>,
+}
+
+fn plan<'a>(now: &[Bound], wanted: &'a [Wanted], owner: &str) -> Plan<'a> {
+    let ours = |bound: &Bound| is_ours(&bound.description, owner);
+    let held_by_another = |keys: &Keys| now.iter().any(|bound| bound.keys == *keys && !ours(bound));
+    let mut unbind: Vec<Keys> = Vec::new();
+    for bound in now.iter().filter(|bound| ours(bound)) {
+        // hl.unbind takes every bind on the keys, so ours stays on keys another holds too.
+        if !held_by_another(&bound.keys) && !unbind.contains(&bound.keys) {
+            unbind.push(bound.keys.clone());
+        }
+    }
+    let (bind, taken): (Vec<&Wanted>, Vec<&Wanted>) = wanted.iter().partition(|wanted| !held_by_another(&wanted.keys));
+    Plan { unbind, bind, taken: taken.into_iter().map(|wanted| wanted.text.as_str()).collect() }
 }
 
 /// A reload runs the config again, which drops the binds and window rules
@@ -193,7 +309,6 @@ fn watch_reloads(binds: &Binds) {
             Ok(events) => {
                 for line in events.lines().map_while(Result::ok) {
                     if line.starts_with("configreloaded>>") {
-                        binds.bound.lock().unwrap().clear();
                         binds.bind_all();
                         if let Err(problem) = window::add_rules() {
                             log::warn(format!("window rules after a reload: {problem:#}"));
@@ -221,13 +336,38 @@ fn command_line(mode: Mode) -> Result<String, String> {
     })
 }
 
-/// The keys as Hyprland writes them in a bind, such as `SUPER + SHIFT + v`.
-fn bind_keys(hotkey: Hotkey) -> Option<String> {
-    let modifiers = [(MOD_WIN, "SUPER"), (MOD_CONTROL, "CTRL"), (MOD_ALT, "ALT"), (MOD_SHIFT, "SHIFT")];
-    let mut parts: Vec<String> =
-        modifiers.iter().filter(|(bit, _)| hotkey.modifiers & bit != 0).map(|(_, name)| (*name).to_owned()).collect();
-    parts.push(key_name(hotkey.key)?);
-    Some(parts.join(" + "))
+/// Each modifier as `parse` gives it, as `j/binds` gives it, and as a bind
+/// writes it, in the order a bind writes them.
+const MODIFIERS: [(u32, u32, &str); 4] =
+    [(MOD_WIN, 64, "SUPER"), (MOD_CONTROL, 4, "CTRL"), (MOD_ALT, 8, "ALT"), (MOD_SHIFT, 1, "SHIFT")];
+
+/// Keys as Hyprland lists a bind: its modifier mask and the key's name.
+#[derive(Debug, Clone)]
+struct Keys {
+    mask: u32,
+    key: String,
+}
+
+/// Hyprland finds a key by its name whatever the case, so `V` and `v` are
+/// one key.
+impl PartialEq for Keys {
+    fn eq(&self, other: &Self) -> bool {
+        self.mask == other.mask && self.key.eq_ignore_ascii_case(&other.key)
+    }
+}
+
+impl Keys {
+    /// The keys as a bind writes them, such as `SUPER + SHIFT + v`.
+    fn written(&self) -> String {
+        let held = MODIFIERS.iter().filter(|(_, mask, _)| self.mask & mask != 0).map(|(_, _, name)| *name);
+        held.chain([self.key.as_str()]).collect::<Vec<_>>().join(" + ")
+    }
+}
+
+/// The keys of a hotkey, or `None` for a key Hyprland has no name for.
+fn bind_keys(hotkey: Hotkey) -> Option<Keys> {
+    let held = MODIFIERS.iter().filter(|(bit, _, _)| hotkey.modifiers & bit != 0);
+    Some(Keys { mask: held.fold(0, |mask, (_, bit, _)| mask | bit), key: key_name(hotkey.key)? })
 }
 
 /// The XKB name of a key, from the Windows key code `parse` gives it.
@@ -270,10 +410,97 @@ fn key_name(key: u32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::hyprland::tests::FakeHyprland;
 
     fn keys(text: &str) -> Option<String> {
-        bind_keys(parse(text).unwrap().unwrap())
+        bind_keys(parse(text).unwrap().unwrap()).map(|keys| keys.written())
+    }
+
+    fn keys_of(text: &str) -> Keys {
+        bind_keys(parse(text).unwrap().unwrap()).unwrap()
+    }
+
+    fn wanted(mode: Mode, text: &str) -> Wanted {
+        Wanted { mode, keys: keys_of(text), text: text.to_owned() }
+    }
+
+    fn bound(text: &str, description: &str) -> Bound {
+        Bound { keys: keys_of(text), description: description.to_owned() }
+    }
+
+    #[test]
+    fn a_bind_this_copy_made_earlier_is_replaced_rather_than_doubled() {
+        let now = [bound("Alt+Space", "rLauncher: open the launcher")];
+        let wanted = [wanted(Mode::Launcher, "Alt+Space")];
+        let plan = plan(&now, &wanted, "rLauncher");
+        assert_eq!(plan.unbind, [keys_of("Alt+Space")]);
+        assert_eq!(plan.bind.len(), 1);
+        assert!(plan.taken.is_empty());
+    }
+
+    #[test]
+    fn a_key_the_user_or_another_copy_has_bound_is_left_alone_and_reported() {
+        let now =
+            [bound("Alt+Space", "My own launcher"), bound("Alt+Shift+V", "rLauncher at /tmp/x: open the launcher")];
+        let wanted = [wanted(Mode::Launcher, "Alt+Space"), wanted(Mode::Clipboard, "Alt+Shift+V")];
+        let plan = plan(&now, &wanted, "rLauncher");
+        assert!(plan.unbind.is_empty());
+        assert!(plan.bind.is_empty());
+        assert_eq!(plan.taken, ["Alt+Space", "Alt+Shift+V"]);
+    }
+
+    #[test]
+    fn binds_no_longer_wanted_are_taken_away() {
+        let now = [bound("Alt+Space", "rLauncher at /tmp/x: open the launcher")];
+        let plan = plan(&now, &[], "rLauncher at /tmp/x");
+        assert_eq!(plan.unbind, [keys_of("Alt+Space")]);
+    }
+
+    #[test]
+    fn only_a_copys_own_descriptions_make_a_bind_its_own() {
+        assert!(is_ours("rLauncher: open the clipboard history", "rLauncher"));
+        assert!(!is_ours("rLauncher at /tmp/x: open the launcher", "rLauncher"));
+        assert!(!is_ours("rLauncher: open the launcher", "rLauncher at /tmp/x"));
+        assert!(!is_ours("", "rLauncher"));
+    }
+
+    #[test]
+    fn hyprland_compares_key_names_without_case() {
+        assert_eq!(Keys { mask: 9, key: "V".to_owned() }, keys_of("Alt+Shift+V"));
+        assert_ne!(Keys { mask: 8, key: "v".to_owned() }, keys_of("Alt+Shift+V"));
+    }
+
+    #[test]
+    fn the_binds_listed_leave_out_submaps_and_key_codes() {
+        let list = json!([
+            {"modmask": 8, "key": "space", "keycode": 0, "submap": "", "description": "rLauncher: open the launcher"},
+            {"modmask": 0, "key": "v", "keycode": 0, "submap": "leader", "description": "Clipboard history"},
+            {"modmask": 0, "key": "", "keycode": 193, "submap": "", "description": "Double Shift"},
+        ]);
+        assert_eq!(binds_now(&list), [bound("Alt+Space", "rLauncher: open the launcher")]);
+    }
+
+    #[test]
+    fn binds_are_replaced_and_described_through_hyprlands_socket() {
+        let fake = FakeHyprland::start(|request| match request {
+            "j/binds" => json!([
+                {"modmask": 8, "key": "space", "submap": "", "description": "rLauncher: open the launcher"},
+                {"modmask": 9, "key": "V", "submap": "", "description": "My own clipboard"},
+            ])
+            .to_string(),
+            _ => "ok".to_owned(),
+        });
+        let wanted = [wanted(Mode::Launcher, "Alt+Space"), wanted(Mode::Clipboard, "Alt+Shift+V")];
+        let problems = apply(&fake.hyprland, &wanted, "rLauncher");
+        assert_eq!(problems, ["Hotkey Alt+Shift+V is already bound in Hyprland"]);
+        let command = lua_string(&command_line(Mode::Launcher).unwrap());
+        let bind = format!(
+            "eval hl.bind('ALT + space', hl.dsp.exec_cmd({command}), {{ description = 'rLauncher: open the launcher' }})"
+        );
+        assert_eq!(fake.requests(), ["j/binds".to_owned(), "eval hl.unbind('ALT + space')".to_owned(), bind]);
     }
 
     #[test]

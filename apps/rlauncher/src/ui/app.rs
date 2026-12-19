@@ -291,6 +291,7 @@ impl RLauncherApp {
     }
 
     fn quit(&mut self, ctx: &egui::Context) {
+        self.services.hotkeys.release();
         self.window.quitting = true;
         ctx.send_viewport_cmd(ViewportCommand::Close);
         ctx.request_repaint();

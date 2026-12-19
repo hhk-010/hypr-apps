@@ -67,6 +67,10 @@ impl HotkeyService {
             let _ = win::post(win::hwnd(self.window), WM_APP_REBIND, 0);
         }
     }
+
+    /// Runs on Quit. Windows takes a program's hotkeys away when it ends, so
+    /// there is nothing to do.
+    pub fn release(&self) {}
 }
 
 fn listen(hotkeys: &Mutex<HotkeyConfig>, ui: &UiSender, ready: &Sender<isize>) {
