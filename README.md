@@ -9,8 +9,9 @@ rather than for sharing.
 | ---------------------------- | -------- | ---------------------------------------------------- |
 | [rLauncher](apps/rlauncher/) | Raycast  | Launch apps, find files, sums, web search, clipboard |
 | [rPDF](apps/rpdf/)           | MuPDF    | Read PDFs with Vim keys                              |
+| [rView](apps/rview/)         | mpv, image viewers | Pictures and videos with the same keys     |
 
-Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`. The
+Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`. The
 program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
@@ -22,7 +23,8 @@ own README, `install.ps1` (and `install.sh` for Linux) and tests. Cargo builds a
 apply to all of them.
 
 Code that two apps need goes into a crate under `crates/` once the second app
-needs it, not before.
+needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
+status line, dialogs and window that rPDF and rView share.
 
 ## Build and test
 
@@ -35,13 +37,15 @@ cargo test -p rlauncher                  # one app
 cargo clippy --all-targets -- -D warnings
 ```
 
-rPDF draws pages with PDFium, a library that is downloaded rather than kept in
-git. Run `.\apps\rpdf\get-pdfium.ps1` once before the first `cargo test`.
+rPDF draws pages with PDFium, and rView plays videos with libmpv, libraries
+that are downloaded rather than kept in git. Run `.\apps\rpdf\get-pdfium.ps1`
+and `.\apps\rview\get-mpv.ps1` once before the first `cargo test`.
 
-Both apps also run on Linux, built for Wayland and the Hyprland compositor.
-There `./apps/rpdf/get-pdfium.sh` downloads PDFium, and a plain `cargo test`
-tests everything. rLauncher needs Hyprland 0.57 or later, whose config and IPC
-are Lua; its README explains the hotkeys and window rules it sets up.
+All the apps also run on Linux, built for Wayland and the Hyprland compositor.
+There `./apps/rpdf/get-pdfium.sh` downloads PDFium, libmpv comes with the
+system's mpv package, and a plain `cargo test` tests everything. rLauncher needs
+Hyprland 0.57 or later, whose config and IPC are Lua; its README explains the
+hotkeys and window rules it sets up.
 
 To install or update an app, run its `install.ps1` on Windows, for example
 `.\apps\rlauncher\install.ps1`, or its `install.sh` on Linux, for example

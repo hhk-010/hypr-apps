@@ -19,7 +19,7 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
 - [x] `get-mpv.ps1` and `get-mpv.sh` that fetch a pinned libmpv, like `get-pdfium`. (On Linux it checks for the
       system's libmpv instead, which matches the system's FFmpeg and drivers.)
 - [x] `install.ps1` and `install.sh`, registering "Open with" for image and video types.
-- [ ] README, a row in the root README's table, and an rView section in CLAUDE.md.
+- [x] README, a row in the root README's table, and an rView section in CLAUDE.md.
 
 ## Ideas
 

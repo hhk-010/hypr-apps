@@ -11,9 +11,9 @@ workspace root. Code shared by two apps goes into a crate under `crates/` once a
 
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
 
-Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF). The
-`[[bin]]` name keeps that spelling; the folder `apps/<name>` and the package are lowercase. Name a new app by its
-job, never after the app it replaces.
+Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
+`rView` (replaces an image viewer and mpv for watching). The `[[bin]]` name keeps that spelling; the folder
+`apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
 
@@ -35,6 +35,9 @@ cargo run -p rpdf -- some.pdf
 ./apps/rpdf/get-pdfium.sh                       # Linux: PDFium into apps/rpdf/pdfium
 ./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
 ./apps/rlauncher/install.sh                     # Linux: build release, install to ~/.local, restart it
+.\apps\rview\get-mpv.ps1                         # once: rView's video tests and debug builds load apps\rview\mpv
+.\apps\rview\install.ps1                         # build release, copy rView.exe + libmpv-2.dll, register "Open with"
+./apps/rview/install.sh                         # Linux: install to ~/.local (libmpv comes from the system's mpv)
 cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
@@ -123,6 +126,29 @@ The parts that span several files:
 - **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
   one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
   that does not follow a key-down, and a real key's own translated character would be typed twice.
+
+## rView architecture
+
+- **One file at a time, from a folder.** `folder.rs` lists the pictures and videos beside the opened file in
+  natural order; `n` and `p` move through it. `Kind::of_chosen` decides picture or video: a file opened on purpose
+  with an unknown extension goes to mpv. `PICTURES` and `VIDEOS` must match `$Extensions` in `install.ps1` (a test
+  checks) and the MIME types in `install.sh` (none does).
+- **Pictures** decode on the loader thread (`loader.rs`), as rPDF's document thread: the window sends the list it
+  wants (current first, then neighbours) and a newer list replaces the queue; replies carry a generation that `R`
+  bumps. `view.rs` is pure: zoom, turn, offset; a `Zoom::Scale` counts screen pixels per picture pixel, so 1 is
+  one to one whatever the display scale.
+- **Videos** go through libmpv's render API (`video.rs`). libmpv is loaded with `libloading` (`video/mpv.rs`
+  mirrors the C headers by hand), so builds and picture tests need no libmpv. mpv draws into an FBO rView owns,
+  and a `PaintCallback` blits it into the view; `BLOCK_FOR_TARGET_TIME` is off so mpv never stalls the window.
+  The render context must exist before the first `loadfile`, and is created on the window's thread because
+  eframe keeps a single window's GL context current there; `on_exit` frees the FBO while GL is current.
+  `video/linux.rs` finds GL functions through EGL and passes the Wayland display for hardware decoding;
+  `video/win32.rs` uses WGL with opengl32.dll's fallback. Video tests use `av://lavfi:testsrc` with `vo=null`.
+- **Testing the real window on Linux** works under a headless sway (`WLR_BACKENDS=headless`) with `grim` for
+  screenshots and `wtype` for keys. Send each batch of keys from one `wtype` process: each one brings its own
+  keymap and the window can read later ones with the wrong one. With no GPU, libva crashes inside mpv's
+  hardware-decoding setup (mpv itself crashes the same way), and llvmpipe draws mpv's default scaler black;
+  only for such a test, set `gpu-hwdec-interop=no` and `scale=bilinear`, `dither=no`, `opengl-pbo=no`.
 
 ## crates/viewer
 
