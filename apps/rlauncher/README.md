@@ -230,7 +230,9 @@ search_url = "https://duckduckgo.com/?q={query}"
 ## Keywords
 
 A keyword and a space search one place only: `gg rust` searches Google, `yt
-lofi` YouTube, `file report` only your files. The keyword then sits in the search bar as a chip, and
+lofi` YouTube, `file report` only your files. On Linux, `nvim` lists the git
+repositories under `~/Projects` and opens the chosen one in Neovim, and `tmux`
+lists tmux's sessions and attaches to one. The keyword then sits in the search bar as a chip, and
 `Backspace` in the empty query takes it away again. Each keyword is also a row
 of its own, found by its key or its title, so typing `youtube` lists it with
 the keys to type next time, and `Enter` on it starts it.
@@ -254,10 +256,34 @@ url = "https://github.com/search?q={query}&type=repositories"
 | `title` | What the chip in the search bar says                          |
 | `url`   | A web address with `{query}` where the words go               |
 | `scope` | One part of what rLauncher finds: `apps`, `files`, `commands` |
+| `list`  | A command line that prints one item a line                    |
+| `run`   | With `list`: the command line that opens an item, at `{item}` |
 
-A keyword has either a `url` or a `scope`. With nothing typed after it, a
-`scope` lists what it holds: the apps, the commands, or the files you have
-opened before, most opened first.
+A keyword has a `url`, a `scope`, or a `list` and a `run`. With nothing typed
+after it, a `scope` lists what it holds: the apps, the commands, or the files
+you have opened before, most opened first. A `list` lists every line its
+command prints, the ones opened most first.
+
+A `list` runs through `sh` on Linux and `cmd` on Windows, on a thread of its
+own and again each time the keyword starts, so tmux's sessions are always the
+current ones. The item reaches `run` quoted, and a line that is a full path is
+shown as a name and its folder. If the command prints nothing and fails, the
+window shows what it said. The two Linux defaults open a new `kitty`; change
+that in `run` if your terminal is another:
+
+```toml
+[[keywords]]
+key = "nvim"
+title = "Projects"
+list = "find ~/Projects -maxdepth 3 -name .git -prune -printf '%h\\n'"
+run = "kitty --directory {item} nvim"
+
+[[keywords]]
+key = "tmux"
+title = "tmux sessions"
+list = "tmux list-sessions -F '#S'"
+run = "kitty tmux attach -t {item}"
+```
 
 ## Clipboard history
 

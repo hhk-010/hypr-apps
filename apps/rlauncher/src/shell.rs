@@ -7,6 +7,6 @@ mod linux;
 mod win32;
 
 #[cfg(target_os = "linux")]
-pub use linux::{open, open_path, reveal};
+pub use linux::{open, open_path, quoted, reveal, shell_command};
 #[cfg(windows)]
-pub use win32::{apps_folder_name, open, open_path, reveal};
+pub use win32::{apps_folder_name, open, open_path, quoted, reveal, shell_command};

@@ -50,6 +50,12 @@ pub enum UiEvent {
     ClipboardChanged,
     /// The system's colours, read again as the window opens.
     SystemTheme(Option<SystemTheme>),
+    /// What a list keyword's command printed, or why it printed nothing;
+    /// `listing` tells it from an older list.
+    Listed {
+        listing: u64,
+        lines: Result<Vec<String>, String>,
+    },
     /// `pixels` is `None` when the shell has no icon for `key`.
     Icon {
         key: String,

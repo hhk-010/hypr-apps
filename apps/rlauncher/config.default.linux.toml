@@ -94,6 +94,10 @@ start_at_login = false
 # Each [[keywords]] has a key (one word), a title for the search bar, and:
 #   url    a web address with {query} where the words go, for your browser
 #   scope  one part of what rLauncher finds: "apps", "files" or "commands"
+#   list   a command line for sh that prints one item a line, together with
+#   run    the command line that opens the chosen one, with {item} where it
+#          goes; rLauncher quotes it. A line that is a full path is shown as
+#          a name and its folder.
 [[keywords]]
 key = "gg"
 title = "Google"
@@ -108,3 +112,17 @@ url = "https://www.youtube.com/results?search_query={query}"
 key = "file"
 title = "Files"
 scope = "files"
+
+# The git repositories under ~/Projects, opened in Neovim in a new terminal.
+# Change kitty to your terminal if you use another.
+[[keywords]]
+key = "nvim"
+title = "Projects"
+list = "find ~/Projects -maxdepth 3 -name .git -prune -printf '%h\\n'"
+run = "kitty --directory {item} nvim"
+
+[[keywords]]
+key = "tmux"
+title = "tmux sessions"
+list = "tmux list-sessions -F '#S'"
+run = "kitty tmux attach -t {item}"

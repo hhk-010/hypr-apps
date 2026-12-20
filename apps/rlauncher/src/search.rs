@@ -107,6 +107,20 @@ impl Searcher {
         ranked.into_iter().take(limit).map(|ranked| ranked.item.clone()).collect()
     }
 
+    /// The best `limit` of `items` for `query`, as a list keyword lists
+    /// them: by name, and with nothing typed all of them, most opened first.
+    pub fn search_items(&mut self, items: &[Item], usage: &Usage, query: &str, limit: usize) -> Vec<Item> {
+        let query = query.trim();
+        let mut ranked: Vec<Ranked> = if query.is_empty() {
+            let ordered = most_opened_first(items, usage);
+            return ordered.into_iter().take(limit).cloned().collect();
+        } else {
+            self.rank(items.iter(), usage, query)
+        };
+        ranked.sort_by(best_first);
+        ranked.into_iter().take(limit).map(|ranked| ranked.item.clone()).collect()
+    }
+
     fn rank_names<'a>(
         &mut self,
         scope: Option<Scope>,
@@ -114,11 +128,12 @@ impl Searcher {
         usage: &Usage,
         query: &str,
     ) -> Vec<Ranked<'a>> {
+        self.rank(catalog.parts(scope).into_iter().flatten(), usage, query)
+    }
+
+    fn rank<'a>(&mut self, items: impl Iterator<Item = &'a Item>, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
         let pattern = fuzzy_pattern(query);
-        catalog
-            .parts(scope)
-            .into_iter()
-            .flatten()
+        items
             .filter_map(|item| {
                 let matched = pattern.score(Utf32Str::new(&searched_text(item), &mut self.buffer), &mut self.names)?;
                 let typed_key = item.kind == ItemKind::Keyword && item.target.eq_ignore_ascii_case(query);
@@ -389,6 +404,21 @@ mod tests {
         assert_eq!(titles(&suggested(Scope::Files)), ["Report.pdf"]);
         assert_eq!(titles(&suggested(Scope::Apps)), ["Calculator", "Google Chrome", "Notepad", "Visual Studio Code"]);
         assert_eq!(suggested(Scope::Commands).len(), Command::ALL.len());
+    }
+
+    #[test]
+    fn listed_items_are_found_by_name_and_folder_and_all_listed_most_opened_first() {
+        let items = [
+            Item::external("app", "~/Projects", Vec::new(), "open app"),
+            Item::external("lib", "~/Projects/group", Vec::new(), "open lib"),
+            Item::external("notes", "~/Projects", Vec::new(), "open notes"),
+        ];
+        let mut usage = Usage::default();
+        usage.record(&items[2].usage_key());
+        let found = |query| Searcher::default().search_items(&items, &usage, query, 10);
+        assert_eq!(titles(&found("")), ["notes", "app", "lib"]);
+        assert_eq!(titles(&found("group")), ["lib"]);
+        assert_eq!(titles(&found("ap")), ["app"]);
     }
 
     #[test]

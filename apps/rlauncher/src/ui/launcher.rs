@@ -10,7 +10,7 @@ use super::symbols::Symbol;
 use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::item::{Command, Item, ItemKind};
-use crate::keywords::{self, Action, Keyword};
+use crate::keywords::{self, Action, Keyword, List};
 use crate::search::{Catalog, Searcher};
 use crate::usage::Usage;
 use crate::web::{self, SearchUrl};
@@ -38,6 +38,11 @@ pub struct LauncherView {
     searcher: Searcher,
     /// The keyword in use: only what it searches is listed.
     keyword: Option<Keyword>,
+    /// What a list keyword's command printed, as rows; empty until it has.
+    listed: Vec<Item>,
+    /// Counts the lists asked for, so a late answer to an older one is
+    /// dropped.
+    listing: u64,
     /// The results no longer match the query or the catalog.
     stale: bool,
 }
@@ -76,6 +81,32 @@ impl LauncherView {
         self.keyword = Some(keyword.clone());
         self.query.clear();
         self.query_changed();
+    }
+
+    /// The list to run for the keyword just started, if it is a list
+    /// keyword, and the number its answer must bring back.
+    pub fn begin_listing(&mut self) -> Option<(u64, List)> {
+        let Some(Action::List(list)) = self.keyword.as_ref().map(|keyword| &keyword.action) else { return None };
+        self.listing += 1;
+        self.listed.clear();
+        Some((self.listing, list.clone()))
+    }
+
+    /// Takes in the lines listing number `listing` printed, while it is still
+    /// the one wanted; a failure is handed back to be shown then.
+    pub fn listed(&mut self, listing: u64, lines: Result<Vec<String>, String>) -> Option<String> {
+        let Some(Action::List(list)) = self.keyword.as_ref().map(|keyword| &keyword.action) else { return None };
+        if listing != self.listing {
+            return None;
+        }
+        match lines {
+            Ok(lines) => {
+                self.listed = list.items(&lines);
+                self.catalog_changed();
+                None
+            }
+            Err(problem) => Some(problem),
+        }
     }
 
     /// Back to searching everything. True when a keyword was in use.
@@ -124,6 +155,7 @@ impl LauncherView {
                 Action::Scope(part) => {
                     self.searcher.search_in(Some(*part), scope.catalog, scope.usage, &self.query, scope.limit)
                 }
+                Action::List(_) => self.searcher.search_items(&self.listed, scope.usage, &self.query, scope.limit),
             };
         }
         if !self.has_query() && !scope.suggestions {
@@ -355,6 +387,37 @@ mod tests {
         let view = typed("file alp");
         assert_eq!(view.keyword().unwrap().title, "Files");
         assert_eq!(kinds(&view), [ItemKind::File], "no app, and no row for the browser");
+    }
+
+    #[test]
+    fn a_list_keyword_lists_what_its_command_printed_once_it_arrives() {
+        let tmux = Keyword::list("tmux", "tmux sessions", "tmux ls", "attach {item}");
+        let mut view = LauncherView::default();
+        view.start_keyword(&tmux);
+        let (listing, list) = view.begin_listing().unwrap();
+        assert_eq!(list.list, "tmux ls");
+        refresh(&mut view, &catalog());
+        assert!(view.is_empty());
+        let (older, _) = (listing, view.begin_listing().unwrap());
+        assert_eq!(view.listed(older, Ok(vec!["stale".to_owned()])), None);
+        assert_eq!(view.listed(older + 1, Ok(vec!["work".to_owned(), "play".to_owned()])), None);
+        refresh(&mut view, &catalog());
+        assert_eq!(view.results.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), ["play", "work"]);
+        view.query = "wo".to_owned();
+        view.query_changed();
+        refresh(&mut view, &catalog());
+        assert_eq!(view.selected().unwrap().target, format!("attach {}", crate::shell::quoted("work")));
+    }
+
+    #[test]
+    fn a_failed_list_is_handed_back_only_while_it_is_wanted() {
+        let mut view = LauncherView::default();
+        view.start_keyword(&Keyword::list("t", "T", "tmux ls", "attach {item}"));
+        let (listing, _) = view.begin_listing().unwrap();
+        assert_eq!(view.listed(listing, Err("no server".to_owned())), Some("no server".to_owned()));
+        view.reset();
+        assert_eq!(view.listed(listing, Err("no server".to_owned())), None);
+        assert!(view.begin_listing().is_none(), "only a list keyword lists");
     }
 
     #[test]

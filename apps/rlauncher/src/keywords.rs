@@ -2,10 +2,19 @@
 //! only, such as `gg rust` for Google. Raycast's way rather than a leading
 //! `/`, since a slash already starts a path search and every Linux path.
 
+use std::path::Path;
+
 use serde::{Deserialize, Deserializer};
 
 use crate::item::Item;
 use crate::web::SearchUrl;
+use crate::{paths, shell};
+
+/// Where the item goes in a list keyword's `run`.
+const ITEM_PLACEHOLDER: &str = "{item}";
+/// More lines than this are left out, so a command that prints a whole disk
+/// cannot fill memory.
+const MAX_LISTED: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyword {
@@ -23,6 +32,16 @@ pub enum Action {
     Web(SearchUrl),
     /// One part of what the launcher knows.
     Scope(Scope),
+    /// The lines a command prints, each opened by another command.
+    List(List),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct List {
+    /// A command line for the system's shell that prints one item a line.
+    pub list: String,
+    /// The command line that opens an item, with `{item}` where it goes.
+    pub run: String,
 }
 
 /// The parts of the catalog a keyword can search on their own.
@@ -44,6 +63,8 @@ struct Written {
     title: String,
     url: Option<SearchUrl>,
     scope: Option<Scope>,
+    list: Option<String>,
+    run: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for Keyword {
@@ -61,11 +82,14 @@ impl TryFrom<Written> for Keyword {
         if key.is_empty() || key.contains(char::is_whitespace) {
             return Err(format!("the keyword \"{}\" must be one word", written.key));
         }
-        let action = match (written.url, written.scope) {
-            (Some(url), None) => Action::Web(url),
-            (None, Some(scope)) => Action::Scope(scope),
-            (None, None) => return Err(format!("the keyword {key} needs a url or a scope")),
-            _ => return Err(format!("the keyword {key} takes only one of url and scope")),
+        let action = match (written.url, written.scope, written.list, written.run) {
+            (Some(url), None, None, None) => Action::Web(url),
+            (None, Some(scope), None, None) => Action::Scope(scope),
+            (None, None, Some(list), Some(run)) if run.contains(ITEM_PLACEHOLDER) => Action::List(List { list, run }),
+            (None, None, Some(_), Some(_)) => return Err(format!("the keyword {key} needs {{item}} in its run")),
+            (None, None, Some(_), None) => return Err(format!("the keyword {key} needs a run beside its list")),
+            (None, None, None, None) => return Err(format!("the keyword {key} needs a url, a scope or a list")),
+            _ => return Err(format!("the keyword {key} takes only one of url, scope and list")),
         };
         Ok(Self { key, title: written.title.trim().to_owned(), action })
     }
@@ -81,20 +105,37 @@ impl Keyword {
         Self { key: key.to_owned(), title: title.to_owned(), action: Action::Scope(scope) }
     }
 
+    pub fn list(key: &str, title: &str, list: &str, run: &str) -> Self {
+        let list = List { list: list.to_owned(), run: run.to_owned() };
+        Self { key: key.to_owned(), title: title.to_owned(), action: Action::List(list) }
+    }
+
     /// Words for the empty search bar while the keyword is in use.
     pub fn placeholder(&self) -> String {
         format!("Search {}", self.title)
     }
 }
 
-/// The keywords a new config starts with.
+/// The keywords a new config starts with. On Linux these include the git
+/// repositories under `~/Projects`, opened in Neovim, and tmux's sessions.
 pub fn defaults() -> Vec<Keyword> {
-    vec![
+    let mut keywords = vec![
         Keyword::web("gg", "Google", "https://www.google.com/search?q={query}"),
         Keyword::web("yt", "YouTube", "https://www.youtube.com/results?search_query={query}"),
         Keyword::scope("file", "Files", Scope::Files),
-    ]
+    ];
+    if cfg!(target_os = "linux") {
+        keywords.extend([
+            Keyword::list("nvim", "Projects", PROJECTS, "kitty --directory {item} nvim"),
+            Keyword::list("tmux", "tmux sessions", "tmux list-sessions -F '#S'", "kitty tmux attach -t {item}"),
+        ]);
+    }
+    keywords
 }
+
+/// Every folder with a `.git` in it, down to `~/Projects/group/repository`.
+/// A repository's own folders are not searched for more.
+const PROJECTS: &str = r"find ~/Projects -maxdepth 3 -name .git -prune -printf '%h\n'";
 
 /// A key used twice would make one of the two unreachable.
 pub fn check(keywords: &[Keyword]) -> Result<(), String> {
@@ -112,6 +153,55 @@ pub fn typed<'a, 'q>(query: &'q str, keywords: &'a [Keyword]) -> Option<(&'a Key
     let (word, rest) = query.split_once(' ')?;
     let keyword = keywords.iter().find(|keyword| keyword.key.eq_ignore_ascii_case(word))?;
     Some((keyword, rest.trim_start()))
+}
+
+impl List {
+    /// Runs the list command and returns its lines; slow, so it is called on
+    /// a thread of its own. A command that fails but prints something still
+    /// lists it, since `find` fails over one folder it cannot read. The error
+    /// is what it said, to show in the window.
+    pub fn lines(&self) -> Result<Vec<String>, String> {
+        let output = shell::shell_command(&self.list)
+            .output()
+            .map_err(|problem| format!("{} could not be started: {problem}", self.list))?;
+        let printed = String::from_utf8_lossy(&output.stdout);
+        let lines: Vec<String> = printed
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .take(MAX_LISTED)
+            .map(str::to_owned)
+            .collect();
+        if lines.is_empty() && !output.status.success() {
+            let said = String::from_utf8_lossy(&output.stderr);
+            let reason = said
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .map_or_else(|| format!("ended with {}", output.status), |line| line.trim().to_owned());
+            return Err(format!("{}: {reason}", self.list));
+        }
+        Ok(lines)
+    }
+
+    /// A row for each line, opened by `run` with the line in place of
+    /// `{item}`. A line that is a full path is shown as a name and a folder.
+    pub fn items(&self, lines: &[String]) -> Vec<Item> {
+        lines
+            .iter()
+            .map(|line| {
+                let command_line = self.run.replace(ITEM_PLACEHOLDER, &shell::quoted(line));
+                let path = Path::new(line);
+                let name = path.file_name().filter(|_| path.is_absolute());
+                match (name, path.parent()) {
+                    (Some(name), Some(folder)) => {
+                        let folder = paths::shortened(&folder.to_string_lossy()).into_owned();
+                        Item::external(&name.to_string_lossy(), &folder, Vec::new(), &command_line)
+                    }
+                    _ => Item::external(line, "", Vec::new(), &command_line),
+                }
+            })
+            .collect()
+    }
 }
 
 /// Each keyword as a row of its own, so searching for its key or title finds
@@ -145,7 +235,7 @@ mod tests {
         let url = "url = 'https://a.com/?q={query}'";
         assert!(parse(&format!("[[keywords]]\nkey = 'g g'\ntitle = 'G'\n{url}")).unwrap_err().contains("one word"));
         assert!(parse(&format!("[[keywords]]\nkey = ''\ntitle = 'G'\n{url}")).is_err());
-        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'").unwrap_err().contains("needs a url or a scope"));
+        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'").unwrap_err().contains("needs a url, a scope or a list"));
         let both = format!("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'files'\n{url}");
         assert!(parse(&both).unwrap_err().contains("only one"));
         assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'music'").is_err());
@@ -170,6 +260,61 @@ mod tests {
         for not_yet in ["gg", "ggg rust", " gg rust", "g g", "zz rust"] {
             assert!(typed(not_yet, &keywords).is_none(), "{not_yet}");
         }
+    }
+
+    #[test]
+    fn a_list_keyword_needs_a_run_with_a_place_for_the_item() {
+        let list = "[[keywords]]\nkey = 's'\ntitle = 'S'\nlist = 'ls'\n";
+        let keywords = parse(&format!("{list}run = 'open {{item}}'")).unwrap();
+        assert_eq!(keywords, [Keyword::list("s", "S", "ls", "open {item}")]);
+        assert!(parse(list).unwrap_err().contains("needs a run"));
+        assert!(parse(&format!("{list}run = 'open'")).unwrap_err().contains("{item}"));
+        assert!(parse(&format!("{list}run = 'open {{item}}'\nscope = 'apps'")).unwrap_err().contains("only one"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_is_what_its_command_prints_without_blank_lines() {
+        let list = List { list: "printf 'b\\n\\n  a  \\n'".to_owned(), run: "x {item}".to_owned() };
+        assert_eq!(list.lines(), Ok(vec!["b".to_owned(), "a".to_owned()]));
+        let partly = List { list: "echo kept; exit 1".to_owned(), run: "x {item}".to_owned() };
+        assert_eq!(partly.lines(), Ok(vec!["kept".to_owned()]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_that_fails_and_prints_nothing_says_why() {
+        let list = List { list: "echo 'no server running' >&2; exit 1".to_owned(), run: "x {item}".to_owned() };
+        assert_eq!(list.lines(), Err("echo 'no server running' >&2; exit 1: no server running".to_owned()));
+        let silent = List { list: "exit 3".to_owned(), run: "x {item}".to_owned() };
+        assert!(silent.lines().unwrap_err().contains("exit status: 3"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_default_projects_are_the_git_repositories_under_projects() {
+        let home = tempfile::tempdir().unwrap();
+        for folder in ["Projects/app/.git", "Projects/group/lib/.git", "Projects/app/vendor/dep/.git", "Projects/notes"]
+        {
+            std::fs::create_dir_all(home.path().join(folder)).unwrap();
+        }
+        let list = List { list: PROJECTS.replace('~', &home.path().to_string_lossy()), run: "x {item}".to_owned() };
+        let mut found = list.lines().unwrap();
+        found.sort();
+        let under = |rest: &str| home.path().join(rest).to_string_lossy().into_owned();
+        assert_eq!(found, [under("Projects/app"), under("Projects/group/lib")]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn each_line_is_a_row_whose_command_has_it_quoted() {
+        let list = List { list: String::new(), run: "kitty --directory {item} nvim".to_owned() };
+        let rows = list.items(&["/srv/my app".to_owned(), "main".to_owned()]);
+        assert_eq!((rows[0].title.as_str(), rows[0].subtitle.as_str()), ("my app", "/srv"));
+        assert_eq!(rows[0].target, "kitty --directory '/srv/my app' nvim");
+        assert_eq!((rows[1].title.as_str(), rows[1].subtitle.as_str()), ("main", ""));
+        assert_eq!(rows[1].target, "kitty --directory main nvim");
+        assert_eq!(rows[1].kind, ItemKind::External);
     }
 
     #[test]

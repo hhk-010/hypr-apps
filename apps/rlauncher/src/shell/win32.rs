@@ -2,9 +2,10 @@
 
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, ensure};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
@@ -68,6 +69,21 @@ fn execute(target: &str, working_folder: &str) -> Result<()> {
     let outcome = unsafe { ShellExecuteW(None, PCWSTR::null(), &target_wide, PCWSTR::null(), folder, SW_SHOWNORMAL) };
     ensure!(outcome.0 as usize > SHELL_EXECUTE_FAILURE_MAX, "Windows could not open {target}");
     Ok(())
+}
+
+/// A command line for `cmd`, to read what it prints, without a console
+/// window flashing up.
+pub fn shell_command(command_line: &str) -> Command {
+    let mut command = Command::new("cmd");
+    command.arg("/C").raw_arg(command_line).stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0);
+    command
+}
+
+/// `word` as one argument of a command line. Windows hands the line to the
+/// program as it is, and nearly every program reads a quoted part as one
+/// argument; a quote inside cannot be escaped in a way all of them read.
+pub fn quoted(word: &str) -> String {
+    format!("\"{}\"", word.replace('"', ""))
 }
 
 /// Opens the containing folder with the file or folder selected.

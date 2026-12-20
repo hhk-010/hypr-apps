@@ -31,7 +31,7 @@ finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.tom
       Typing a keyword and a space shows it as a chip in the search bar; Backspace on an empty query leaves it.
 - [x] Scope keywords (`scope = "files"`, `"apps"` or `"commands"`), searching only that part of the catalog:
       `file` searches files only.
-- [ ] List keywords: a `list` command prints one item per line, run on a thread, and `run` opens the chosen one
+- [x] List keywords: a `list` command prints one item per line, run on a thread, and `run` opens the chosen one
       with `{item}`: `nvim` lists the git repositories under `~/Projects`, `tmux` the tmux sessions.
 - [ ] Power: Lock and Suspend commands beside Restart and Shut down, and `scope = "power"` with the battery's
       state on top: `power`.

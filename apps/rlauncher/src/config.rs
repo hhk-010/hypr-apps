@@ -422,7 +422,7 @@ search_url = 'calc.exe'",
         assert_eq!(config.keywords.iter().map(|keyword| keyword.key.as_str()).collect::<Vec<_>>(), ["gh"]);
         assert!(Config::parse(&format!("{one}{one}")).unwrap_err().contains("twice"));
         let problem = Config::parse("[general]\n\n[[keywords]]\nkey = 'gh'\ntitle = 'GitHub'").unwrap_err();
-        assert!(problem.starts_with("line 3: ") && problem.contains("needs a url or a scope"), "{problem}");
+        assert!(problem.starts_with("line 3: ") && problem.contains("needs a url, a scope or a list"), "{problem}");
     }
 
     #[test]

@@ -84,6 +84,18 @@ fn spawn_detached(command_line: &str) -> Result<()> {
     Ok(())
 }
 
+/// A command line for `sh`, to read what it prints.
+pub fn shell_command(command_line: &str) -> Command {
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(command_line).stdin(Stdio::null());
+    command
+}
+
+/// `word` as one word of a command line for `sh`.
+pub fn quoted(word: &str) -> String {
+    shell_quote(word)
+}
+
 /// Opens the containing folder with the file or folder selected, through the
 /// file manager interface that Nautilus, Dolphin, Thunar and Nemo share. A
 /// file manager without it gets the folder alone.

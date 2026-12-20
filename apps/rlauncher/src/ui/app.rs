@@ -196,6 +196,11 @@ impl RLauncherApp {
                     self.apply_theme(ctx);
                 }
             }
+            UiEvent::Listed { listing, lines } => {
+                if let Some(problem) = self.launcher.listed(listing, lines) {
+                    self.notice = Some(problem);
+                }
+            }
             UiEvent::Icon { key, pixels } => self.icons.store(ctx, key, pixels),
         }
     }
@@ -449,6 +454,7 @@ impl RLauncherApp {
             ItemKind::Keyword => {
                 if let Some(keyword) = self.config.keywords.iter().find(|keyword| keyword.key == item.target) {
                     self.launcher.start_keyword(keyword);
+                    self.list_for_keyword();
                 }
             }
             _ => self.open(ctx, &item, action),
@@ -642,9 +648,20 @@ impl RLauncherApp {
         match self.mode {
             Mode::Launcher => {
                 self.launcher.query_changed();
-                self.launcher.start_typed_keyword(&self.config.keywords);
+                if self.launcher.start_typed_keyword(&self.config.keywords) {
+                    self.list_for_keyword();
+                }
             }
             Mode::Clipboard => self.history.query_changed(),
+        }
+    }
+
+    /// A list keyword's command runs on a thread of its own, since a `find`
+    /// over a large folder takes a moment the window should not wait for.
+    fn list_for_keyword(&mut self) {
+        if let Some((listing, list)) = self.launcher.begin_listing() {
+            let ui = self.ui.clone();
+            thread::spawn(move || ui.send(UiEvent::Listed { listing, lines: list.lines() }));
         }
     }
 
