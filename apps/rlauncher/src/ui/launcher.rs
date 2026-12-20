@@ -16,6 +16,9 @@ use crate::usage::Usage;
 use crate::web::{self, SearchUrl};
 use crate::{calculator, paths};
 
+/// Typed alone, lists every keyword, so they can be found without
+/// remembering one.
+const LIST_KEYWORDS: &str = "?";
 /// Space above the first row and below the last.
 const LIST_GAP: f32 = 6.0;
 
@@ -185,6 +188,9 @@ impl LauncherView {
                 }
                 Action::List(_) => self.searcher.search_items(&self.listed, scope.usage, &self.query, scope.limit),
             };
+        }
+        if self.query.trim() == LIST_KEYWORDS {
+            return scope.catalog.keywords.clone();
         }
         if !self.has_query() && !scope.suggestions {
             return Vec::new();
@@ -465,6 +471,15 @@ mod tests {
         );
         view.start_keyword(&keywords::defaults()[0]);
         assert!(!view.wants_power_state());
+    }
+
+    #[test]
+    fn a_question_mark_lists_every_keyword_in_the_order_of_the_config() {
+        let view = view_with(" ? ");
+        let keys: Vec<&str> = view.results.iter().map(|item| item.target.as_str()).collect();
+        let configured: Vec<String> = keywords::defaults().into_iter().map(|keyword| keyword.key).collect();
+        assert_eq!(keys, configured);
+        assert_eq!(view.selected().unwrap().kind, ItemKind::Keyword);
     }
 
     #[test]

@@ -35,7 +35,7 @@ finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.tom
       with `{item}`: `nvim` lists the git repositories under `~/Projects`, `tmux` the tmux sessions.
 - [x] Power: Lock and Suspend commands beside Restart and Shut down, and `scope = "power"` with the battery's
       state on top: `power`.
-- [ ] `?` lists every keyword; README and CLAUDE.md.
+- [x] `?` lists every keyword; README and CLAUDE.md.
 
 ## Ideas
 

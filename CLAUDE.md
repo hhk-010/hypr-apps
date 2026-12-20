@@ -92,6 +92,12 @@ The parts that span several files:
   are `hl.bind` calls that run `rLauncher --launcher`, which reaches the running copy through a Unix socket in
   `$XDG_RUNTIME_DIR`; Hyprland drops them on a config reload, so `configreloaded` on the event socket binds
   them again. Linux's defaults are `config.default.linux.toml`.
+- **Keywords** (`keywords.rs`) are `[[keywords]]` in the config: a key and a space start one, which
+  `LauncherView` keeps beside the query and shows as a chip; Backspace on an empty query leaves it. A keyword
+  has a `url` (one site), a `scope` (`Searcher::search_in` over part of the `Catalog`, or `power`, which puts
+  `battery.rs`'s rows above the power commands), or a `list` and a `run`: the list command runs on a thread
+  and its lines come back as `UiEvent::Listed` with a number, so an older list's late answer is dropped. Each
+  keyword is also a `Keyword` row in the catalog, and `?` lists them all.
 - **Colours follow the system** unless `theme.follow_system` is off. `system_theme::read` runs at start and on
   a thread each time the window opens, and its answer arrives as `UiEvent::SystemTheme`;
   `system_theme::colours` decides between it and the config. Noctalia publishes no palette file, so rLauncher

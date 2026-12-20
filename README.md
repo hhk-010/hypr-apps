@@ -7,7 +7,7 @@ rather than for sharing.
 
 | App                          | Replaces | What it does                                         |
 | ---------------------------- | -------- | ---------------------------------------------------- |
-| [rLauncher](apps/rlauncher/) | Raycast  | Launch apps, find files, sums, web search, clipboard |
+| [rLauncher](apps/rlauncher/) | Raycast  | Apps, files, sums, web search, keywords, clipboard   |
 | [rPDF](apps/rpdf/)           | MuPDF    | Read PDFs with Vim keys                              |
 | [rView](apps/rview/)         | mpv, image viewers | Pictures and videos with the same keys     |
 

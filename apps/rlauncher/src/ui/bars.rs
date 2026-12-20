@@ -77,7 +77,7 @@ fn tab_name(mode: Mode) -> &'static str {
 
 pub fn placeholder(mode: Mode) -> &'static str {
     match mode {
-        Mode::Launcher => "Search apps, files and the web",
+        Mode::Launcher => "Search apps, files and the web, or ? for keywords",
         Mode::Clipboard => "Search what you copied",
     }
 }

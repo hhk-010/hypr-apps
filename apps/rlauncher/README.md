@@ -241,7 +241,8 @@ repositories under `~/Projects` and opens the chosen one in Neovim, and `tmux`
 lists tmux's sessions and attaches to one. The keyword then sits in the search bar as a chip, and
 `Backspace` in the empty query takes it away again. Each keyword is also a row
 of its own, found by its key or its title, so typing `youtube` lists it with
-the keys to type next time, and `Enter` on it starts it.
+the keys to type next time, and `Enter` on it starts it. A `?` on its own
+lists every keyword.
 
 Raycast works this way too. Noctalia's launcher starts its modes with a slash
 instead, but in rLauncher a slash already searches whole paths.
