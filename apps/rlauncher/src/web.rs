@@ -62,6 +62,16 @@ pub fn item_for(query: &str, search: &SearchUrl) -> Option<Item> {
     })
 }
 
+/// The row that searches one site, named `title`, for `query`, as a web
+/// keyword lists it; none while nothing is typed.
+pub fn site_search(query: &str, title: &str, search: &SearchUrl) -> Option<Item> {
+    let query = query.trim();
+    if query.is_empty() {
+        return None;
+    }
+    Some(Item::web(&format!("Search {title} for \"{query}\""), search.site(), &search.address_for(query)))
+}
+
 /// The address to open when `query` is one: it names its scheme, or starts
 /// with `www.`. Anything else, `report.pdf` included, is searched for.
 fn typed_address(query: &str) -> Option<String> {

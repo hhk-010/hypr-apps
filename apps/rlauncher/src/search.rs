@@ -13,6 +13,8 @@ use crate::usage::Usage;
 const APP_BONUS: u32 = 40;
 const COMMAND_BONUS: u32 = 20;
 const FOLDER_BONUS: u32 = 8;
+/// A keyword whose key is typed in full comes first, so Enter takes it.
+const TYPED_KEY_BONUS: u32 = 1000;
 /// Each past open is worth this much, up to `MAX_COUNTED_OPENS`.
 const BONUS_PER_OPEN: u32 = 4;
 const MAX_COUNTED_OPENS: u32 = 20;
@@ -25,6 +27,8 @@ pub struct Catalog {
     /// Commands other programs list, such as the leader keys: found by a
     /// search, never suggested.
     pub external: Vec<Item>,
+    /// The keywords from the config, found by their key or title.
+    pub keywords: Vec<Item>,
 }
 
 impl Default for Catalog {
@@ -34,6 +38,7 @@ impl Default for Catalog {
             files: Vec::new(),
             commands: Command::ALL.into_iter().map(Item::command).collect(),
             external: Vec::new(),
+            keywords: Vec::new(),
         }
     }
 }
@@ -80,9 +85,12 @@ impl Searcher {
         let pattern = fuzzy_pattern(query);
         let everything = catalog.apps.iter().chain(&catalog.commands).chain(&catalog.external).chain(&catalog.files);
         everything
+            .chain(&catalog.keywords)
             .filter_map(|item| {
                 let matched = pattern.score(Utf32Str::new(&searched_text(item), &mut self.buffer), &mut self.names)?;
-                Some(Ranked { score: matched + bonus(item, usage), item })
+                let typed_key = item.kind == ItemKind::Keyword && item.target.eq_ignore_ascii_case(query);
+                let key_bonus = if typed_key { TYPED_KEY_BONUS } else { 0 };
+                Some(Ranked { score: matched + bonus(item, usage) + key_bonus, item })
             })
             .collect()
     }
@@ -113,10 +121,12 @@ fn fuzzy_pattern(query: &str) -> Pattern {
 
 /// What a name search reads: the title, and for another program's command
 /// the group it sits in too, so `toggle` lists every toggle and `send jmr`
-/// finds the right one of two commands titled JMR.
+/// finds the right one of two commands titled JMR. A keyword is found by its
+/// key as well.
 fn searched_text(item: &Item) -> Cow<'_, str> {
     match item.kind {
         ItemKind::External if !item.subtitle.is_empty() => Cow::Owned(format!("{} {}", item.title, item.subtitle)),
+        ItemKind::Keyword => Cow::Owned(format!("{} {}", item.title, item.target)),
         _ => Cow::Borrowed(&item.title),
     }
 }
@@ -124,7 +134,7 @@ fn searched_text(item: &Item) -> Cow<'_, str> {
 fn bonus(item: &Item, usage: &Usage) -> u32 {
     let kind_bonus = match item.kind {
         ItemKind::App => APP_BONUS,
-        ItemKind::Command(_) | ItemKind::External => COMMAND_BONUS,
+        ItemKind::Command(_) | ItemKind::External | ItemKind::Keyword => COMMAND_BONUS,
         ItemKind::Folder => FOLDER_BONUS,
         ItemKind::File | ItemKind::Web | ItemKind::Calculation => 0,
     };
@@ -287,6 +297,26 @@ mod tests {
     fn other_programs_commands_are_never_suggested() {
         let suggested = Searcher::default().search(&with_leader_commands(), &Usage::default(), "", 100);
         assert!(suggested.iter().all(|item| item.kind != ItemKind::External));
+    }
+
+    fn with_keywords() -> Catalog {
+        Catalog { keywords: crate::keywords::items(&crate::keywords::defaults()), ..catalog() }
+    }
+
+    #[test]
+    fn a_keyword_is_found_by_its_title_and_comes_first_when_its_key_is_typed() {
+        let catalog = with_keywords();
+        let found = |query| Searcher::default().search(&catalog, &Usage::default(), query, 10);
+        assert_eq!(found("youtu")[0].title, "YouTube");
+        let typed = found("GG");
+        assert_eq!((typed[0].kind, typed[0].title.as_str()), (ItemKind::Keyword, "Google"));
+        assert_eq!(found("goo")[0].title, "Google Chrome", "only a key typed in full jumps ahead");
+    }
+
+    #[test]
+    fn keywords_are_never_suggested() {
+        let suggested = Searcher::default().search(&with_keywords(), &Usage::default(), "", 100);
+        assert!(suggested.iter().all(|item| item.kind != ItemKind::Keyword));
     }
 
     #[test]

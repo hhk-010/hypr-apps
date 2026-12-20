@@ -1,10 +1,10 @@
 //! The fixed parts of the window: the search bar on top, messages under it,
 //! and the footer with the two views and the keys for the selected row.
 
-use eframe::egui::{Align, Color32, Frame, Id, Layout, RichText, Sense, TextEdit, Ui, Vec2};
+use eframe::egui::{Align, Color32, Frame, Id, Layout, RichText, Sense, TextEdit, Ui, Vec2, vec2};
 
 use super::symbols::{self, Symbol};
-use super::theme::{KEY_GAP, SIDE_PADDING, Theme};
+use super::theme::{KEY_CORNER_RADIUS, KEY_GAP, SIDE_PADDING, Theme};
 use super::widgets;
 use crate::events::Mode;
 use crate::item::ItemKind;
@@ -15,6 +15,9 @@ const SEARCH_SYMBOL_SIZE: f32 = 20.0;
 const SEARCH_SYMBOL_GAP: f32 = 6.0;
 const MESSAGE_PADDING: i8 = 8;
 const TAB_GAP: f32 = 16.0;
+/// Room around the words of the keyword in use.
+const CHIP_PADDING: Vec2 = vec2(8.0, 4.0);
+const CHIP_GAP: f32 = 8.0;
 /// Between a hint's words and its keys.
 const HINT_LABEL_GAP: f32 = 8.0;
 /// Between one hint and the next.
@@ -32,6 +35,7 @@ const RUN: Hint = Hint { label: "Run", keys: &["Enter"] };
 const SHOW_IN_FOLDER: Hint = Hint { label: "Show in folder", keys: &["Ctrl", "Enter"] };
 const SEARCH_WEB: Hint = Hint { label: "Search the web", keys: &["Alt", "Enter"] };
 const OPEN_IN_BROWSER: Hint = Hint { label: "Open in browser", keys: &["Enter"] };
+const USE_KEYWORD: Hint = Hint { label: "Search with it", keys: &["Enter"] };
 const COPY_RESULT: Hint = Hint { label: "Copy result", keys: &["Enter"] };
 const PASTE: Hint = Hint { label: "Paste", keys: &["Enter"] };
 const COPY: Hint = Hint { label: "Copy", keys: &["Ctrl", "Enter"] };
@@ -49,6 +53,7 @@ pub fn item_hints(kind: ItemKind) -> &'static [Hint] {
         ItemKind::Command(_) | ItemKind::External => &[SEARCH_WEB, RUN],
         ItemKind::Web => &[OPEN_IN_BROWSER],
         ItemKind::Calculation => &[SEARCH_WEB, COPY_RESULT],
+        ItemKind::Keyword => &[SEARCH_WEB, USE_KEYWORD],
     }
 }
 
@@ -68,30 +73,50 @@ fn tab_name(mode: Mode) -> &'static str {
     }
 }
 
-fn placeholder(mode: Mode) -> &'static str {
+pub fn placeholder(mode: Mode) -> &'static str {
     match mode {
         Mode::Launcher => "Search apps, files and the web",
         Mode::Clipboard => "Search what you copied",
     }
 }
 
+/// What the search bar shows besides the query.
+pub struct SearchBar<'a> {
+    /// The title of the keyword in use, before the query.
+    pub chip: Option<&'a str>,
+    /// The words in the empty query box.
+    pub placeholder: &'a str,
+}
+
 /// Draws the query box, which always has the keyboard. True when the text
 /// was edited this frame.
-pub fn search_bar(ui: &mut Ui, theme: &Theme, mode: Mode, query: &mut String) -> bool {
+pub fn search_bar(ui: &mut Ui, theme: &Theme, bar: &SearchBar, query: &mut String) -> bool {
     let mut changed = false;
     ui.horizontal_centered(|ui| {
         ui.add_space(BAR_INSET);
         let (magnifier, _) = ui.allocate_exact_size(Vec2::splat(SEARCH_SYMBOL_SIZE), Sense::hover());
         symbols::paint(ui.painter(), Symbol::Search, magnifier, theme.muted);
         ui.add_space(SEARCH_SYMBOL_GAP);
-        changed = query_box(ui, theme, mode, query);
+        if let Some(title) = bar.chip {
+            chip(ui, theme, title);
+            ui.add_space(CHIP_GAP);
+        }
+        changed = query_box(ui, theme, bar.placeholder, query);
     });
     changed
 }
 
-fn query_box(ui: &mut Ui, theme: &Theme, mode: Mode, query: &mut String) -> bool {
+/// The keyword in use, set apart from the query like a key cap.
+fn chip(ui: &mut Ui, theme: &Theme, title: &str) {
+    let text = ui.painter().layout_no_wrap(title.to_owned(), Theme::strong_detail_font(), theme.accent);
+    let (rect, _) = ui.allocate_exact_size(text.size() + 2.0 * CHIP_PADDING, Sense::hover());
+    ui.painter().rect_filled(rect, KEY_CORNER_RADIUS, theme.surface);
+    ui.painter().galley(rect.min + CHIP_PADDING, text, theme.accent);
+}
+
+fn query_box(ui: &mut Ui, theme: &Theme, placeholder: &str, query: &mut String) -> bool {
     // The hint is set in the query's own font, or it would sit above the line.
-    let hint = RichText::new(placeholder(mode)).font(Theme::query_font()).color(theme.muted);
+    let hint = RichText::new(placeholder).font(Theme::query_font()).color(theme.muted);
     let edit = TextEdit::singleline(query)
         .id(Id::unique("query"))
         .hint_text(hint)
@@ -170,7 +195,7 @@ mod tests {
     use super::*;
     use crate::item::Command;
 
-    const EVERY_KIND: [ItemKind; 7] = [
+    const EVERY_KIND: [ItemKind; 8] = [
         ItemKind::App,
         ItemKind::Folder,
         ItemKind::File,
@@ -178,6 +203,7 @@ mod tests {
         ItemKind::External,
         ItemKind::Web,
         ItemKind::Calculation,
+        ItemKind::Keyword,
     ];
 
     #[test]

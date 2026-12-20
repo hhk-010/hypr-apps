@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Result;
 use eframe::egui::{self, CentralPanel, Frame, Key, Modifiers, Panel, Stroke, Vec2, ViewportCommand, vec2};
 
-use super::bars::{self, Hint};
+use super::bars::{self, Hint, SearchBar};
 use super::history::HistoryView;
 use super::icon_cache::IconCache;
 use super::launcher::{LauncherView, SearchScope};
@@ -27,7 +27,7 @@ use crate::search::Catalog;
 use crate::system_theme::{self, SystemTheme};
 use crate::usage::Usage;
 use crate::window::{self, Shape};
-use crate::{icons, indexer, paths, shell, startup, system, web};
+use crate::{icons, indexer, keywords, paths, shell, startup, system, web};
 
 /// Opening the window twice within this time does not scan the folders twice.
 const RESCAN_PAUSE: Duration = Duration::from_secs(10);
@@ -147,7 +147,7 @@ impl RLauncherApp {
             events,
             history: HistoryView::new(Arc::clone(&services.store)),
             services,
-            catalog: Catalog::default(),
+            catalog: Catalog { keywords: keywords::items(&loaded.config.keywords), ..Catalog::default() },
             command_files: CommandFiles::default(),
             usage: Usage::load(paths::usage_file()),
             launcher: LauncherView::default(),
@@ -354,6 +354,10 @@ impl RLauncherApp {
         if config.general != previous.general {
             sync_start_at_login(config);
         }
+        if config.keywords != previous.keywords {
+            self.catalog.keywords = keywords::items(&config.keywords);
+            self.launcher.catalog_changed();
+        }
         self.apply_theme(ctx);
     }
 
@@ -389,6 +393,11 @@ impl RLauncherApp {
         if pressed(ctx, Modifiers::NONE, Key::Escape) {
             self.clear_query_or_hide(ctx);
         }
+        let in_keyword = self.mode == Mode::Launcher && self.launcher.keyword().is_some();
+        if in_keyword && self.launcher.query.is_empty() && pressed(ctx, Modifiers::NONE, Key::Backspace) {
+            self.launcher.leave_keyword();
+            self.clear_notice();
+        }
         if self.mode == Mode::Launcher && pressed(ctx, Modifiers::ALT, Key::Enter) {
             self.search_web(ctx);
         } else if pressed(ctx, Modifiers::CTRL, Key::Enter) {
@@ -409,10 +418,11 @@ impl RLauncherApp {
         }
     }
 
-    /// Escape empties the query first and closes the window second.
+    /// Escape empties the query and leaves a keyword first, and closes the
+    /// window second.
     fn clear_query_or_hide(&mut self, ctx: &egui::Context) {
         let query_is_empty = match self.mode {
-            Mode::Launcher => self.launcher.query.is_empty(),
+            Mode::Launcher => self.launcher.is_blank(),
             Mode::Clipboard => self.history.query.is_empty(),
         };
         if query_is_empty {
@@ -435,6 +445,11 @@ impl RLauncherApp {
             ItemKind::Command(command) => self.run(ctx, command),
             ItemKind::Calculation => {
                 self.close_if_done(ctx, clipboard::system::write_text(&item.target));
+            }
+            ItemKind::Keyword => {
+                if let Some(keyword) = self.config.keywords.iter().find(|keyword| keyword.key == item.target) {
+                    self.launcher.start_keyword(keyword);
+                }
             }
             _ => self.open(ctx, &item, action),
         }
@@ -528,9 +543,14 @@ impl RLauncherApp {
     /// Draws the search bar and any messages under it. Returns how tall the
     /// two are together.
     fn show_top_bars(&mut self, ui: &mut egui::Ui) -> f32 {
-        let (theme, mode) = (self.theme.clone(), self.mode);
+        let theme = self.theme.clone();
+        let keyword = self.launcher.keyword().filter(|_| self.mode == Mode::Launcher);
+        let placeholder =
+            keyword.map_or_else(|| bars::placeholder(self.mode).to_owned(), |keyword| keyword.placeholder());
+        let chip = keyword.map(|keyword| keyword.title.clone());
+        let bar = SearchBar { chip: chip.as_deref(), placeholder: &placeholder };
         let search = plain_bar(Panel::top("search")).exact_size(SEARCH_BAR_HEIGHT);
-        if search.show(ui, |ui| bars::search_bar(ui, &theme, mode, self.query_mut())).inner {
+        if search.show(ui, |ui| bars::search_bar(ui, &theme, &bar, self.query_mut())).inner {
             self.query_changed();
         }
         let messages = self.messages();
@@ -620,7 +640,10 @@ impl RLauncherApp {
     fn query_changed(&mut self) {
         self.clear_notice();
         match self.mode {
-            Mode::Launcher => self.launcher.query_changed(),
+            Mode::Launcher => {
+                self.launcher.query_changed();
+                self.launcher.start_typed_keyword(&self.config.keywords);
+            }
             Mode::Clipboard => self.history.query_changed(),
         }
     }

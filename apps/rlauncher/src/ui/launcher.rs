@@ -10,6 +10,7 @@ use super::symbols::Symbol;
 use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::item::{Command, Item, ItemKind};
+use crate::keywords::{self, Keyword};
 use crate::search::{Catalog, Searcher};
 use crate::usage::Usage;
 use crate::web::{self, SearchUrl};
@@ -35,15 +36,55 @@ pub struct LauncherView {
     results: Vec<Item>,
     selection: Selection,
     searcher: Searcher,
+    /// The keyword in use: only what it searches is listed.
+    keyword: Option<Keyword>,
     /// The results no longer match the query or the catalog.
     stale: bool,
 }
 
 impl LauncherView {
-    /// Back to an empty query, as each time the window opens.
+    /// Back to an empty query and no keyword, as each time the window opens.
     pub fn reset(&mut self) {
         self.query.clear();
+        self.keyword = None;
         self.query_changed();
+    }
+
+    pub fn keyword(&self) -> Option<&Keyword> {
+        self.keyword.as_ref()
+    }
+
+    /// Nothing typed and no keyword in use.
+    pub fn is_blank(&self) -> bool {
+        self.query.is_empty() && self.keyword.is_none()
+    }
+
+    /// Starts the keyword the query begins with, once a space follows it,
+    /// and keeps the rest of the query. True when one was started.
+    pub fn start_typed_keyword(&mut self, keywords: &[Keyword]) -> bool {
+        if self.keyword.is_some() {
+            return false;
+        }
+        let Some((keyword, rest)) = keywords::typed(&self.query, keywords) else { return false };
+        (self.keyword, self.query) = (Some(keyword.clone()), rest.to_owned());
+        self.query_changed();
+        true
+    }
+
+    /// Starts `keyword` with an empty query, as Enter on its row does.
+    pub fn start_keyword(&mut self, keyword: &Keyword) {
+        self.keyword = Some(keyword.clone());
+        self.query.clear();
+        self.query_changed();
+    }
+
+    /// Back to searching everything. True when a keyword was in use.
+    pub fn leave_keyword(&mut self) -> bool {
+        let left = self.keyword.take().is_some();
+        if left {
+            self.query_changed();
+        }
+        left
     }
 
     pub fn query_changed(&mut self) {
@@ -77,6 +118,9 @@ impl LauncherView {
     /// A calculation's result first, then what was found, and last the row
     /// that takes the query to the browser.
     fn results_for(&mut self, scope: &SearchScope) -> Vec<Item> {
+        if let Some(keyword) = &self.keyword {
+            return keyword.results(&self.query);
+        }
         if !self.has_query() && !scope.suggestions {
             return Vec::new();
         }
@@ -104,7 +148,8 @@ impl LauncherView {
     /// selected one.
     pub fn show(&mut self, ui: &mut Ui, theme: &Theme, icons: &mut IconCache) -> bool {
         if self.results.is_empty() {
-            widgets::empty_note(ui, theme, "Looking for your apps…");
+            let note = if self.keyword.is_some() { "Type what to search for" } else { "Looking for your apps…" };
+            widgets::empty_note(ui, theme, note);
             return false;
         }
         let mut clicked = None;
@@ -164,6 +209,7 @@ fn symbol(kind: ItemKind) -> Symbol {
         ItemKind::Command(_) | ItemKind::External => Symbol::Command,
         ItemKind::Web => Symbol::Web,
         ItemKind::Calculation => Symbol::Calculator,
+        ItemKind::Keyword => Symbol::Search,
     }
 }
 
@@ -179,6 +225,7 @@ mod tests {
             files: vec![Item::path(Path::new(r"D:\Docs\alphabet.txt"), false)],
             commands: Vec::new(),
             external: Vec::new(),
+            keywords: keywords::items(&keywords::defaults()),
         }
     }
 
@@ -279,6 +326,56 @@ mod tests {
     fn the_list_is_as_tall_as_its_rows_and_the_gaps_around_them() {
         assert_eq!(view_with("zzzz").content_height(), ROW_HEIGHT + 2.0 * LIST_GAP);
         assert_eq!(view_with("6 * 7").content_height(), ANSWER_ROW_HEIGHT + ROW_HEIGHT + 2.0 * LIST_GAP);
+    }
+
+    fn typed(query: &str) -> LauncherView {
+        let mut view = LauncherView { query: query.to_owned(), ..LauncherView::default() };
+        view.query_changed();
+        view.start_typed_keyword(&keywords::defaults());
+        refresh(&mut view, &catalog());
+        view
+    }
+
+    #[test]
+    fn a_keyword_and_a_space_search_only_its_site() {
+        let view = typed("gg alp");
+        assert_eq!(view.keyword().unwrap().key, "gg");
+        assert_eq!(view.query, "alp");
+        assert_eq!(kinds(&view), [ItemKind::Web]);
+        assert_eq!(view.selected().unwrap().title, "Search Google for \"alp\"");
+    }
+
+    #[test]
+    fn a_keyword_alone_lists_nothing_until_words_follow() {
+        let view = typed("yt ");
+        assert_eq!(view.keyword().unwrap().key, "yt");
+        assert!(view.is_empty() && !view.is_blank());
+    }
+
+    #[test]
+    fn a_keyword_in_use_is_not_started_again_by_its_key() {
+        let view = typed("gg gg rust");
+        assert_eq!(view.query, "gg rust");
+        assert_eq!(view.selected().unwrap().title, "Search Google for \"gg rust\"");
+    }
+
+    #[test]
+    fn leaving_a_keyword_searches_everything_again() {
+        let mut view = typed("gg alp");
+        assert!(view.leave_keyword());
+        assert!(!view.leave_keyword());
+        refresh(&mut view, &catalog());
+        assert_eq!(view.selected().unwrap().title, "Alpha");
+    }
+
+    #[test]
+    fn its_row_starts_a_keyword_and_opening_the_window_again_ends_it() {
+        let mut view = view_with("youtube");
+        assert_eq!(view.selected().unwrap().kind, ItemKind::Keyword);
+        view.start_keyword(&keywords::defaults()[1]);
+        assert_eq!((view.keyword().unwrap().key.as_str(), view.query.as_str()), ("yt", ""));
+        view.reset();
+        assert!(view.is_blank());
     }
 
     #[test]

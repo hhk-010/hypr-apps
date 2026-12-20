@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Deserializer};
 
+use crate::keywords::{self, Keyword};
 use crate::paths;
 use crate::web::SearchUrl;
 
@@ -20,7 +21,7 @@ pub const DEFAULT_CONFIG: &str = include_str!("../config.default.linux.toml");
 const MIN_WINDOW_WIDTH: f32 = 420.0;
 const MIN_WINDOW_HEIGHT: f32 = 240.0;
 
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub hotkeys: HotkeyConfig,
@@ -31,6 +32,25 @@ pub struct Config {
     pub web: WebConfig,
     pub theme: ThemeConfig,
     pub general: GeneralConfig,
+    /// Written as `[[keywords]]`, one table per keyword. A file that lists
+    /// any replaces the default ones.
+    pub keywords: Vec<Keyword>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            hotkeys: HotkeyConfig::default(),
+            files: FilesConfig::default(),
+            commands: CommandsConfig::default(),
+            clipboard: ClipboardConfig::default(),
+            window: WindowConfig::default(),
+            web: WebConfig::default(),
+            theme: ThemeConfig::default(),
+            general: GeneralConfig::default(),
+            keywords: keywords::defaults(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -245,6 +265,7 @@ impl<'de> Deserialize<'de> for Rgb {
 impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
         let config: Self = toml::from_str(text).map_err(|error| describe(text, &error))?;
+        keywords::check(&config.keywords)?;
         Ok(config.sanitized())
     }
 
@@ -392,6 +413,16 @@ search_url = 'calc.exe'",
         )
         .unwrap_err();
         assert!(problem.starts_with("line 2: ") && problem.contains("search address"), "{problem}");
+    }
+
+    #[test]
+    fn keywords_replace_the_default_ones_and_a_repeated_key_is_reported() {
+        let one = "[[keywords]]\nkey = 'gh'\ntitle = 'GitHub'\nurl = 'https://github.com/search?q={query}'\n";
+        let config = Config::parse(one).unwrap();
+        assert_eq!(config.keywords.iter().map(|keyword| keyword.key.as_str()).collect::<Vec<_>>(), ["gh"]);
+        assert!(Config::parse(&format!("{one}{one}")).unwrap_err().contains("twice"));
+        let problem = Config::parse("[general]\n\n[[keywords]]\nkey = 'gh'\ntitle = 'GitHub'").unwrap_err();
+        assert!(problem.starts_with("line 3: ") && problem.contains("needs a url"), "{problem}");
     }
 
     #[test]

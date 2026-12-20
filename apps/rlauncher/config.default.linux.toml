@@ -86,3 +86,19 @@ accent = "#7aa2f7"
 # runs those only under uwsm or a tool such as dex; otherwise leave this off
 # and start `rLauncher --background` from Hyprland's config (see the README).
 start_at_login = false
+
+# Keywords: type one and a space to search one place only, such as `gg rust`
+# for Google. Each is also listed when you type its key or its title, and
+# Enter on it starts it. Backspace in the empty search bar leaves it again.
+#
+# Each [[keywords]] has a key (one word), a title for the search bar, and:
+#   url    a web address with {query} where the words go, for your browser
+[[keywords]]
+key = "gg"
+title = "Google"
+url = "https://www.google.com/search?q={query}"
+
+[[keywords]]
+key = "yt"
+title = "YouTube"
+url = "https://www.youtube.com/results?search_query={query}"

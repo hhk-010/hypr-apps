@@ -2,7 +2,7 @@
 
 A small keyboard launcher for Windows, and for Linux under Hyprland: open apps,
 find files and folders in the folders you choose, do a quick sum, search the
-web, and browse what you copied.
+web or one site, and browse what you copied.
 It opens as a single search bar where Raycast opens, a little above the middle
 of the screen, and grows a list downwards as you type. There is no settings window; everything is one
 commented config file.
@@ -83,6 +83,7 @@ Build Tools. The MSVC toolchain works too.
 | `Ctrl + Enter`                 | Show a file in its folder, or copy an entry |
 | `Alt + Enter`                  | Search the web for what you typed           |
 | `Ctrl + D` or `Ctrl + Delete`  | Delete the selected clipboard entry         |
+| `Backspace` in an empty query  | Leave the keyword in use                    |
 | `Esc`                          | Clear the query, then close                 |
 
 Both hotkeys are set in the config. The footer of the window shows what the keys
@@ -226,6 +227,33 @@ search engine is one line in the config:
 search_url = "https://duckduckgo.com/?q={query}"
 ```
 
+## Keywords
+
+A keyword and a space search one place only: `gg rust` searches Google, `yt
+lofi` YouTube. The keyword then sits in the search bar as a chip, and
+`Backspace` in the empty query takes it away again. Each keyword is also a row
+of its own, found by its key or its title, so typing `youtube` lists it with
+the keys to type next time, and `Enter` on it starts it.
+
+Raycast works this way too. Noctalia's launcher starts its modes with a slash
+instead, but in rLauncher a slash already searches whole paths.
+
+Keywords are `[[keywords]]` tables at the end of the config. A config that
+lists any replaces the default ones, so keep those you want:
+
+```toml
+[[keywords]]
+key = "gh"
+title = "GitHub"
+url = "https://github.com/search?q={query}&type=repositories"
+```
+
+| Field   | What it is                                                    |
+| ------- | ------------------------------------------------------------- |
+| `key`   | What you type before the space; one word, used by one keyword |
+| `title` | What the chip in the search bar says                          |
+| `url`   | A web address with `{query}` where the words go               |
+
 ## Clipboard history
 
 rLauncher records text, pictures, and files copied in Explorer or a Linux file
@@ -315,6 +343,7 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/search.rs`        | Fuzzy ranking of apps, files and commands             |
 | `src/calculator.rs`    | The sums typed into the launcher                      |
 | `src/web.rs`           | The row that takes a query to the browser             |
+| `src/keywords.rs`      | Keywords: reading them, typing them, what they list   |
 | `src/shell.rs`         | Opening apps, files, folders and addresses            |
 | `src/system.rs`        | Restart, shut down, sign out, empty the bin           |
 | `src/startup.rs`       | Starting at sign-in                                   |

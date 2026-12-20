@@ -18,6 +18,7 @@ mod hyprland;
 mod icons;
 mod indexer;
 mod item;
+mod keywords;
 mod log;
 mod paths;
 mod search;

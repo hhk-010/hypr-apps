@@ -27,7 +27,7 @@ Raycast's way, not Noctalia's `/power`: a keyword and a space search one place o
 path search in rLauncher and starts every Linux path. Each keyword is also a row of its own, so typing `yout`
 finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.toml`.
 
-- [ ] Keywords in the config, and web keywords (`url` with `{query}`): `gg` searches Google, `yt` YouTube.
+- [x] Keywords in the config, and web keywords (`url` with `{query}`): `gg` searches Google, `yt` YouTube.
       Typing a keyword and a space shows it as a chip in the search bar; Backspace on an empty query leaves it.
 - [ ] Scope keywords (`scope = "files"`, `"apps"` or `"commands"`), searching only that part of the catalog:
       `file` searches files only.

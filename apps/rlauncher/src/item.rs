@@ -32,6 +32,9 @@ pub enum ItemKind {
     Web,
     /// The result of arithmetic typed into the launcher.
     Calculation,
+    /// A keyword, whose target is its key; choosing it makes the launcher
+    /// search only what the keyword searches (see `keywords`).
+    Keyword,
 }
 
 #[cfg(windows)]
@@ -184,6 +187,16 @@ impl Item {
         }
     }
 
+    pub fn keyword(key: &str, title: &str) -> Self {
+        Self {
+            kind: ItemKind::Keyword,
+            title: title.to_owned(),
+            subtitle: String::new(),
+            target: key.to_owned(),
+            keys: vec![key.to_owned(), "Space".to_owned()],
+        }
+    }
+
     pub fn kind_label(&self) -> &'static str {
         match self.kind {
             ItemKind::App => "Application",
@@ -192,13 +205,14 @@ impl Item {
             ItemKind::Command(_) | ItemKind::External => "Command",
             ItemKind::Web => "Web",
             ItemKind::Calculation => "Calculator",
+            ItemKind::Keyword => "Keyword",
         }
     }
 
     /// Whether opening it should count towards listing it first. Searches and
     /// calculations are different every time, so they are not counted.
     pub fn is_counted(&self) -> bool {
-        !matches!(self.kind, ItemKind::Web | ItemKind::Calculation)
+        !matches!(self.kind, ItemKind::Web | ItemKind::Calculation | ItemKind::Keyword)
     }
 
     /// Whether it has a folder it can be shown in.
