@@ -1,0 +1,31 @@
+[package]
+name = "rview"
+version = "0.1.0"
+edition = "2024"
+description = "A small viewer for pictures and videos on Windows and Linux, driven by Vim keys."
+
+# The program keeps the capitals of its name; the package follows Cargo's lowercase rule.
+[[bin]]
+name = "rView"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["glow"] }
+# Only the decoders written in Rust, so building needs no C libraries.
+image = { version = "0.25.10", default-features = false, features = [
+    "bmp",
+    "gif",
+    "ico",
+    "jpeg",
+    "png",
+    "pnm",
+    "qoi",
+    "tga",
+    "tiff",
+    "webp",
+] }
+# The keys, the bars, the dialogs and the window, shared with rPDF.
+viewer = { path = "../../crates/viewer" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

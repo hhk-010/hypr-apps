@@ -12,7 +12,7 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
 - [x] Move the code both viewers share into a crate under `crates/`: the Vim key state machine (`keys.rs`), the
       footer's key hints (`footer.rs`), the file dialog per system (`dialog/`) and the eframe/Wayland window setup.
       Point rPDF at it and keep its tests passing.
-- [ ] Images first, with the `image` crate: fit, zoom, pan, rotate, next and previous file in the folder.
+- [x] Images first, with the `image` crate: fit, zoom, pan, rotate, next and previous file in the folder.
 - [ ] Decode on one worker thread, as `document.rs` does in rPDF: requests in, replies out, generation numbers to
       drop stale replies, so a large image never freezes the window.
 - [ ] Video through libmpv's render API: play and pause, seek, volume, audio and subtitles.
