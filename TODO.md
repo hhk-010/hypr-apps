@@ -15,7 +15,7 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
 - [x] Images first, with the `image` crate: fit, zoom, pan, rotate, next and previous file in the folder.
 - [x] Decode on one worker thread, as `document.rs` does in rPDF: requests in, replies out, generation numbers to
       drop stale replies, so a large image never freezes the window.
-- [ ] Video through libmpv's render API: play and pause, seek, volume, audio and subtitles.
+- [x] Video through libmpv's render API: play and pause, seek, volume, audio and subtitles.
 - [ ] `get-mpv.ps1` and `get-mpv.sh` that fetch a pinned libmpv, like `get-pdfium`.
 - [ ] `install.ps1` and `install.sh`, registering "Open with" for image and video types.
 - [ ] README, a row in the root README's table, and an rView section in CLAUDE.md.

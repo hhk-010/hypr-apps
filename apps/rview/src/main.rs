@@ -9,6 +9,7 @@ mod footer;
 mod keys;
 mod loader;
 mod picture;
+mod video;
 mod view;
 
 use std::env;

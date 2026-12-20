@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use eframe::egui::epaint::{Mesh, Vertex};
@@ -12,6 +13,8 @@ use eframe::egui::{
     self, Align2, Color32, Context, FontId, Rect, Sense, Shape, TextureFilter, TextureHandle, TextureOptions, Ui, Vec2,
     ViewportCommand, vec2,
 };
+use eframe::egui_glow;
+use eframe::glow;
 use viewer::bars::{self, Areas, BACKGROUND, MUTED, PROBLEM, Status, TEXT};
 use viewer::dialog::{self, Filter};
 use viewer::file_name;
@@ -21,6 +24,7 @@ use crate::folder::{Folder, Kind, PICTURES, VIDEOS};
 use crate::footer;
 use crate::keys::{self, Action, Keys, TypedLine};
 use crate::loader::{self, Reply, Request};
+use crate::video::{self, Player};
 use crate::view::{Rotation, View, Zoom};
 
 /// How far `h`, `j`, `k` and `l` move a picture, in screen points.
@@ -42,6 +46,12 @@ const ALL_KINDS: [&str; PICTURES.len() + VIDEOS.len()] = {
     }
     all
 };
+
+/// How far `h` and `l` seek a video, and `H` and `L`, in seconds.
+const SEEK_STEP: i32 = 5;
+const LONG_SEEK_STEP: i32 = 60;
+/// How far `j` and `k` change the volume, in percent.
+const VOLUME_STEP: i32 = 5;
 
 /// Mipmaps keep a large photo smooth when it is shrunk to fit the window.
 const SMOOTH: TextureOptions = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
@@ -75,6 +85,14 @@ pub struct Viewer {
     line: Option<TypedLine>,
     message: Option<Message>,
     picked: Option<Receiver<Option<PathBuf>>>,
+    /// mpv, started at the first video and kept for the next.
+    player: Option<Arc<Mutex<Player>>>,
+    /// The window's Wayland connection as an address, for mpv; 0 elsewhere.
+    wayland_display: usize,
+    /// The video mpv has open.
+    playing: Option<PathBuf>,
+    /// For mpv to wake the window with.
+    window: Context,
 }
 
 impl Viewer {
@@ -98,6 +116,10 @@ impl Viewer {
             line: None,
             message: None,
             picked: None,
+            player: None,
+            wayland_display: video::wayland_display(cc) as usize,
+            playing: None,
+            window: ctx.clone(),
         };
         if let Some(path) = file {
             viewer.open(&path, &ctx);
@@ -126,6 +148,96 @@ impl Viewer {
         self.view = View::default();
         self.message = None;
         ctx.send_viewport_cmd(ViewportCommand::Title(format!("{} — rView", file_name(&path))));
+        if Kind::of_chosen(&path) == Kind::Video {
+            self.play(path, ctx);
+        } else if let Some(player) = &self.player
+            && self.playing.take().is_some()
+        {
+            lock(player).stop();
+        }
+    }
+
+    /// Plays `path`, starting mpv first if this is the first video.
+    fn play(&mut self, path: PathBuf, ctx: &Context) {
+        self.problems.remove(&path);
+        let player = match self.player() {
+            Ok(player) => player,
+            Err(problem) => {
+                self.problems.insert(path, problem);
+                return;
+            }
+        };
+        let loaded = lock(&player).load(&path);
+        match loaded {
+            Ok(()) => self.playing = Some(path),
+            Err(problem) => {
+                self.problems.insert(path, problem);
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    /// mpv, started and connected to the window's OpenGL. This runs on the
+    /// window's thread, whose OpenGL is current throughout, as eframe keeps it
+    /// for a single window.
+    fn player(&mut self) -> Result<Arc<Mutex<Player>>, String> {
+        if let Some(player) = &self.player {
+            return Ok(player.clone());
+        }
+        let mut player = Player::new(Some(self.window.clone()))?;
+        player.start_drawing(self.wayland_display as *mut std::ffi::c_void)?;
+        let player = Arc::new(Mutex::new(player));
+        self.player = Some(player.clone());
+        Ok(player)
+    }
+
+    /// What mpv has said since the last frame: a video that would not play.
+    fn take_video_events(&mut self) {
+        let Some(player) = &self.player else { return };
+        for event in lock(player).events() {
+            if let (video::Event::Failed(problem), Some(path)) = (event, &self.playing) {
+                self.problems.insert(path.clone(), problem);
+            }
+        }
+    }
+
+    fn act_on_video(&mut self, action: Action) {
+        let Some(player) = self.player.clone() else { return };
+        let player = lock(&player);
+        let seek = |seconds: i32| player.command(&["seek", &seconds.to_string(), "relative"]);
+        let done = match action {
+            Action::Pause => player.command(&["cycle", "pause"]),
+            Action::Move { right, down } => {
+                if right != 0 {
+                    seek(right * SEEK_STEP)
+                } else {
+                    player.command(&["add", "volume", &(-down * VOLUME_STEP).to_string()])
+                }
+            }
+            Action::LongSeek(minutes) => seek(minutes * LONG_SEEK_STEP),
+            Action::Frames(count) => {
+                let step = if count > 0 { "frame-step" } else { "frame-back-step" };
+                (0..count.unsigned_abs()).try_for_each(|_| player.command(&[step]))
+            }
+            Action::Mute => player.command(&["cycle", "mute"]),
+            Action::Subtitles => {
+                let cycled = player.command(&["cycle", "sub"]);
+                let note = match player.text(c"sid").as_deref() {
+                    None | Some("no") => "Subtitles off".to_owned(),
+                    Some(track) => format!("Subtitles: track {track}"),
+                };
+                self.message = Some(Message::Note(note));
+                cycled
+            }
+            Action::Rotate => {
+                self.view.rotation = self.view.rotation.turned_clockwise();
+                player.set("video-rotate", &self.view.rotation.degrees().to_string())
+            }
+            _ => Ok(()),
+        };
+        if let Err(problem) = done {
+            self.message = Some(Message::Problem(problem));
+        }
     }
 
     fn take_replies(&mut self, ctx: &Context) {
@@ -261,6 +373,7 @@ impl Viewer {
             Action::Clear => self.message = None,
             // Opened as the key is read; see `press`.
             Action::OpenLine => {}
+            action if self.current_kind() == Some(Kind::Video) => self.act_on_video(action),
             action => {
                 if let Some(pixels) = self.shown().map(|shown| shown.size) {
                     self.act_on_picture(action, pixels, window, per_point);
@@ -327,6 +440,10 @@ impl Viewer {
             self.fullscreen = !self.fullscreen;
             ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(self.fullscreen));
         }
+        // A click pauses a video; the two clicks of a double click cancel out.
+        if response.clicked() && self.current_kind() == Some(Kind::Video) {
+            self.act_on_video(Action::Pause);
+        }
         let Some(pixels) = self.shown().map(|shown| shown.size) else { return };
         if response.dragged() {
             self.view.offset -= response.drag_delta();
@@ -357,8 +474,12 @@ impl Viewer {
             return;
         }
         if Kind::of_chosen(path) == Kind::Video {
-            let text = "Videos are not shown yet";
-            painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), MUTED);
+            if let Some(player) = self.player.clone() {
+                let paint = egui_glow::CallbackFn::new(move |info, painter| {
+                    lock(&player).paint(painter.gl(), info.viewport_in_pixels(), painter.intermediate_fbo());
+                });
+                painter.add(egui::PaintCallback { rect: area, callback: Arc::new(paint) });
+            }
             return;
         }
         let Some(shown) = self.shown() else {
@@ -385,6 +506,12 @@ impl Viewer {
         let mut right = vec![self.keys.pending()];
         if let Some(folder) = &self.folder {
             right.push(format!("{} / {}", folder.index() + 1, folder.len()));
+        }
+        if let (Some(player), Some(Kind::Video)) = (&self.player, self.current_kind()) {
+            right.extend(video_status(&lock(player).state()));
+            if self.view.rotation != Rotation::Upright {
+                right.push(format!("{}°", self.view.rotation.degrees()));
+            }
         }
         if let Some(shown) = self.shown() {
             right.push(format!("{} × {}", shown.size.x, shown.size.y));
@@ -417,6 +544,7 @@ impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.take_replies(&ctx);
+        self.take_video_events();
         self.take_new_file(&ctx);
         let areas = Areas::of(ctx.content_rect());
         let window = areas.view.size();
@@ -437,6 +565,39 @@ impl eframe::App for Viewer {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         BACKGROUND.to_normalized_gamma_f32()
     }
+
+    fn on_exit(&mut self, gl: Option<&glow::Context>) {
+        // mpv's picture lives in the window's OpenGL, which is still current here.
+        if let (Some(player), Some(gl)) = (self.player.take(), gl) {
+            lock(&player).release(gl);
+        }
+    }
+}
+
+/// The player, even if a panic once left its lock poisoned: its state is mpv's, not the lock's.
+fn lock(player: &Mutex<Player>) -> std::sync::MutexGuard<'_, Player> {
+    player.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The video's part of the status line: where it is, and how it sounds.
+fn video_status(state: &video::State) -> Vec<String> {
+    let mut parts = Vec::new();
+    if state.paused {
+        parts.push("paused".to_owned());
+    }
+    if let Some(position) = state.position {
+        let length = state.duration.map(|duration| format!(" / {}", video::clock(duration))).unwrap_or_default();
+        parts.push(format!("{}{length}", video::clock(position)));
+    }
+    if state.muted {
+        parts.push("muted".to_owned());
+    } else if let Some(volume) = state.volume {
+        parts.push(format!("vol {volume:.0}"));
+    }
+    if let Some([width, height]) = state.size {
+        parts.push(format!("{width} × {height}"));
+    }
+    parts
 }
 
 /// Draws `texture` over `rect`, turned by `rotation`.
@@ -454,6 +615,21 @@ fn paint_turned(painter: &egui::Painter, texture: &TextureHandle, rect: Rect, ro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_shows_where_it_is_and_how_loud() {
+        let state = video::State {
+            position: Some(65.0),
+            duration: Some(600.0),
+            paused: true,
+            muted: false,
+            volume: Some(80.0),
+            size: Some([1920, 1080]),
+        };
+        assert_eq!(video_status(&state), ["paused", "1:05 / 10:00", "vol 80", "1920 × 1080"]);
+        let muted = video::State { muted: true, paused: false, size: None, ..state };
+        assert_eq!(video_status(&muted), ["1:05 / 10:00", "muted"]);
+    }
 
     #[test]
     fn the_file_dialog_offers_every_picture_and_video() {
