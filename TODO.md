@@ -21,6 +21,22 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
 - [x] `install.ps1` and `install.sh`, registering "Open with" for image and video types.
 - [x] README, a row in the root README's table, and an rView section in CLAUDE.md.
 
+## rLauncher: keywords
+
+Raycast's way, not Noctalia's `/power`: a keyword and a space search one place only, since `/` already means a
+path search in rLauncher and starts every Linux path. Each keyword is also a row of its own, so typing `yout`
+finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.toml`.
+
+- [ ] Keywords in the config, and web keywords (`url` with `{query}`): `gg` searches Google, `yt` YouTube.
+      Typing a keyword and a space shows it as a chip in the search bar; Backspace on an empty query leaves it.
+- [ ] Scope keywords (`scope = "files"`, `"apps"` or `"commands"`), searching only that part of the catalog:
+      `file` searches files only.
+- [ ] List keywords: a `list` command prints one item per line, run on a thread, and `run` opens the chosen one
+      with `{item}`: `nvim` lists the git repositories under `~/Projects`, `tmux` the tmux sessions.
+- [ ] Power: Lock and Suspend commands beside Restart and Shut down, and `scope = "power"` with the battery's
+      state on top: `power`.
+- [ ] `?` lists every keyword; README and CLAUDE.md.
+
 ## Ideas
 
 - Try GPUI (Zed's UI framework) on a later new app, as an experiment, before moving anything else to it. Check
