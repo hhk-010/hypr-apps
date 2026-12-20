@@ -20,6 +20,11 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
       system's libmpv instead, which matches the system's FFmpeg and drivers.)
 - [x] `install.ps1` and `install.sh`, registering "Open with" for image and video types.
 - [x] README, a row in the root README's table, and an rView section in CLAUDE.md.
+- [ ] SVG and AVIF, which open in Zen until then. SVG through `resvg`, which rLauncher already draws its icons
+      with; an SVG has no pixel size, so draw it again at each zoom instead of scaling one picture. AVIF through
+      the `image` crate's `avif-native` feature, which needs the dav1d library: check that it builds with the GNU
+      toolchain on Windows and that Linux has it from the system. Then add both types to `install.sh` and
+      `install.ps1`, and point the dotfiles' `xdg-mime` lines for them at rView.
 
 ## rLauncher: keywords
 
