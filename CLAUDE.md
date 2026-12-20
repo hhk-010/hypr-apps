@@ -91,7 +91,9 @@ The parts that span several files:
   (`window::bring_forward`), because eframe runs `logic` for a hidden Wayland window only every 250 ms. Hotkeys
   are `hl.bind` calls that run `rLauncher --launcher`, which reaches the running copy through a Unix socket in
   `$XDG_RUNTIME_DIR`; Hyprland drops them on a config reload, so `configreloaded` on the event socket binds
-  them again. Linux's defaults are `config.default.linux.toml`.
+  them again. Hyprland keeps duplicate binds, so each bind's description names its copy (`hotkey::linux::owner`):
+  a copy replaces its own earlier binds, leaves keys bound by anything else alone, and one with its own
+  `RLAUNCHER_HOME` unbinds on Quit. Linux's defaults are `config.default.linux.toml`.
 - **Keywords** (`keywords.rs`) are `[[keywords]]` in the config: a key and a space start one, which
   `LauncherView` keeps beside the query and shows as a chip; Backspace on an empty query leaves it. A keyword
   has a `url` (one site), a `scope` (`Searcher::search_in` over part of the `Catalog`, or `power`, which puts
