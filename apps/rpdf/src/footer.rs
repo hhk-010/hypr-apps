@@ -1,6 +1,8 @@
-//! The thin row of key hints under the status line. It shows the keys that
-//! matter for what is on screen now, most useful first, and the window drops
-//! hints from the end when it is too narrow for them all.
+//! Which key hints the row under the status line shows: the keys that matter
+//! for what is on screen now, most useful first. The row itself, and how it
+//! drops hints that do not fit, is `viewer::bars`.
+
+use viewer::bars::Hint;
 
 use crate::keys::Line;
 
@@ -20,9 +22,6 @@ pub enum Context {
     /// Typing after `/`, `?` or `:`.
     Typing(Line),
 }
-
-/// A key and what it does.
-pub type Hint = (&'static str, &'static str);
 
 /// The hints for `context`, most useful first.
 pub fn hints(context: Context) -> Vec<Hint> {
@@ -63,19 +62,6 @@ pub fn hints(context: Context) -> Vec<Hint> {
     }
 }
 
-/// How many hints, from the first, fit in `room` points when they are
-/// `widths` wide with `gap` between them.
-pub fn fitting(widths: &[f32], gap: f32, room: f32) -> usize {
-    let mut used = 0.0;
-    for (count, width) in widths.iter().enumerate() {
-        used += width + if count > 0 { gap } else { 0.0 };
-        if used > room {
-            return count;
-        }
-    }
-    widths.len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,13 +96,5 @@ mod tests {
         assert_eq!(keys(Context::Typing(Line::Search)), ["Enter", "Esc", "Ctrl+u"]);
         assert_eq!(keys(Context::Typing(Line::Command))[0], "Enter");
         assert_eq!(keys(Context::Empty), ["o", "q"]);
-    }
-
-    #[test]
-    fn hints_that_do_not_fit_are_dropped_from_the_end() {
-        assert_eq!(fitting(&[10.0, 10.0, 10.0], 5.0, 40.0), 3);
-        assert_eq!(fitting(&[10.0, 10.0, 10.0], 5.0, 39.0), 2);
-        assert_eq!(fitting(&[10.0, 10.0], 5.0, 9.0), 0);
-        assert_eq!(fitting(&[], 5.0, 100.0), 0);
     }
 }

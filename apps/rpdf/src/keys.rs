@@ -2,26 +2,11 @@
 //! `g`, `[` and `]` wait for a second key, and `/`, `?` and `:` open a line at
 //! the bottom of the window to type into.
 
-/// A key as rPDF sees it: a typed character, a Ctrl+letter, or a named key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Char(char),
-    Ctrl(char),
-    Up,
-    Down,
-    Left,
-    Right,
-    PageUp,
-    PageDown,
-    Home,
-    End,
-    Space,
-    ShiftSpace,
-    Enter,
-    Backspace,
-    Escape,
-    F11,
-}
+use viewer::keys::Pending;
+pub use viewer::keys::{Key, LineOutcome};
+
+/// The line rPDF types into, and which key opened it.
+pub type TypedLine = viewer::keys::TypedLine<Line>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
@@ -83,48 +68,33 @@ pub enum Action {
     Contents,
 }
 
-/// More digits than this is a typing slip, not a page anyone has.
-const LONGEST_COUNT: usize = 999_999;
-
 /// What has been typed toward the next action.
-#[derive(Debug, Default)]
-pub struct Keys {
-    count: Option<usize>,
-    after_g: bool,
-    /// The `[` or `]` that starts a jump between headings.
-    bracket: Option<char>,
+#[derive(Debug)]
+pub struct Keys(Pending);
+
+impl Default for Keys {
+    fn default() -> Self {
+        // `g` for `gg`; `[` and `]` start a jump between headings.
+        Self(Pending::new(&['g', '[', ']']))
+    }
 }
 
 impl Keys {
     pub fn press(&mut self, key: Key) -> Option<Action> {
-        let count = self.count.take();
-        if std::mem::take(&mut self.after_g) {
-            return (key == Key::Char('g')).then(|| count.map_or(Action::FirstPage, Action::GoToPage));
-        }
-        let times = count.unwrap_or(1).min(i32::MAX as usize) as i32;
-        if let Some(first) = self.bracket.take() {
-            // As in Vim, a doubled bracket moves between sections; the mixed
-            // pairs here move between headings of any level.
-            let Key::Char(second @ ('[' | ']')) = key else { return None };
-            let count = if first == ']' { times } else { -times };
-            return Some(Action::Headings { count, top_level: first == second });
+        let press = self.0.press(key)?;
+        let (count, key, times) = (press.count, press.key, press.times());
+        match press.prefix {
+            Some('g') => return (key == Key::Char('g')).then(|| count.map_or(Action::FirstPage, Action::GoToPage)),
+            Some(first) => {
+                // As in Vim, a doubled bracket moves between sections; the mixed
+                // pairs here move between headings of any level.
+                let Key::Char(second @ ('[' | ']')) = key else { return None };
+                let count = if first == ']' { times } else { -times };
+                return Some(Action::Headings { count, top_level: first == second });
+            }
+            None => {}
         }
         let action = match key {
-            Key::Char(digit @ '0'..='9') if digit != '0' || count.is_some() => {
-                let digit = digit.to_digit(10).unwrap_or(0) as usize;
-                self.count = Some((count.unwrap_or(0) * 10 + digit).min(LONGEST_COUNT));
-                return None;
-            }
-            Key::Char('g') => {
-                self.count = count;
-                self.after_g = true;
-                return None;
-            }
-            Key::Char(bracket @ ('[' | ']')) => {
-                self.count = count;
-                self.bracket = Some(bracket);
-                return None;
-            }
             Key::Char('G') => count.map_or(Action::LastPage, Action::GoToPage),
             Key::Char('j') | Key::Down => Action::Scroll { right: 0, down: times },
             Key::Char('k') | Key::Up => Action::Scroll { right: 0, down: -times },
@@ -162,49 +132,7 @@ impl Keys {
 
     /// What has been typed so far, for the status line, as Vim shows it.
     pub fn pending(&self) -> String {
-        let mut pending = self.count.map(|count| count.to_string()).unwrap_or_default();
-        pending.extend(self.after_g.then_some('g'));
-        pending.extend(self.bracket);
-        pending
-    }
-}
-
-/// The line typed after `/`, `?` or `:`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TypedLine {
-    pub kind: Line,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LineOutcome {
-    Typing,
-    Cancelled,
-    Entered,
-}
-
-impl TypedLine {
-    pub fn new(kind: Line) -> Self {
-        Self { kind, text: String::new() }
-    }
-
-    pub fn type_text(&mut self, text: &str) {
-        self.text.extend(text.chars().filter(|character| !character.is_control()));
-    }
-
-    /// The keys that edit or end the line; what is typed, spaces included,
-    /// arrives through `type_text`. As in Vim, Backspace on an empty line closes it.
-    pub fn press(&mut self, key: Key) -> LineOutcome {
-        match key {
-            Key::Enter => LineOutcome::Entered,
-            Key::Escape => LineOutcome::Cancelled,
-            Key::Backspace if self.text.pop().is_none() => LineOutcome::Cancelled,
-            Key::Ctrl('u') => {
-                self.text.clear();
-                LineOutcome::Typing
-            }
-            _ => LineOutcome::Typing,
-        }
+        self.0.shown()
     }
 }
 
@@ -278,7 +206,7 @@ mod tests {
 
     #[test]
     fn a_huge_count_is_capped() {
-        assert_eq!(chars("99999999999999999999G"), [Action::GoToPage(LONGEST_COUNT)]);
+        assert_eq!(chars("99999999999999999999G"), [Action::GoToPage(viewer::keys::LONGEST_COUNT)]);
     }
 
     #[test]
@@ -368,28 +296,6 @@ mod tests {
         assert_eq!(keys.pending(), "12g");
         keys.press(Key::Char('g'));
         assert_eq!(keys.pending(), "");
-    }
-
-    #[test]
-    fn a_typed_line_takes_text_and_ends_on_enter_or_escape() {
-        let mut line = TypedLine::new(Line::Search);
-        line.type_text("needle\u{7}");
-        assert_eq!(line.press(Key::Space), LineOutcome::Typing, "the space itself comes as text");
-        line.type_text(" x");
-        assert_eq!(line.text, "needle x");
-        assert_eq!(line.press(Key::Backspace), LineOutcome::Typing);
-        assert_eq!(line.text, "needle ");
-        assert_eq!(line.press(Key::Enter), LineOutcome::Entered);
-        assert_eq!(line.press(Key::Escape), LineOutcome::Cancelled);
-    }
-
-    #[test]
-    fn backspace_on_an_empty_line_closes_it_and_ctrl_u_clears_it() {
-        let mut line = TypedLine::new(Line::Command);
-        line.type_text("12");
-        assert_eq!(line.press(Key::Ctrl('u')), LineOutcome::Typing);
-        assert_eq!(line.text, "");
-        assert_eq!(line.press(Key::Backspace), LineOutcome::Cancelled);
     }
 
     #[test]

@@ -9,7 +9,7 @@ A new app beside rPDF, not a mode of it: almost all of rPDF (PDFium, outline, se
 PDFs, and video would make rPDF ship a second large native library. Name it by its job, e.g. `rView` in
 `apps/rview`.
 
-- [ ] Move the code both viewers share into a crate under `crates/`: the Vim key state machine (`keys.rs`), the
+- [x] Move the code both viewers share into a crate under `crates/`: the Vim key state machine (`keys.rs`), the
       footer's key hints (`footer.rs`), the file dialog per system (`dialog/`) and the eframe/Wayland window setup.
       Point rPDF at it and keep its tests passing.
 - [ ] Images first, with the `image` crate: fit, zoom, pan, rotate, next and previous file in the folder.

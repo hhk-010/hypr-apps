@@ -115,13 +115,22 @@ The parts that span several files:
   Typed characters arrive as `Event::Text`; only named keys and Ctrl+letters come from `Event::Key`.
 - **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
   `layout::area_on` place them on a turned, zoomed page.
-- **Windows and Linux.** Only `dialog.rs` differs per system: `dialog/win32.rs` calls Win32, `dialog/linux.rs`
-  asks the desktop portal through `rfd` and notifies through `notify-send`. On Linux rPDF is built for Wayland
-  only, for Hyprland with the Noctalia shell. Everything else, `LIBRARY` in `document.rs` aside, is shared, so keep system calls in
-  `dialog/` and check Windows from Linux with `cargo clippy -p rpdf --all-targets --target x86_64-pc-windows-gnu`.
+- **Windows and Linux.** Only the dialogs differ per system, and they live in `crates/viewer`: `dialog/win32.rs`
+  calls Win32, `dialog/linux.rs` asks the desktop portal through `rfd` and notifies through `notify-send`. On
+  Linux rPDF is built for Wayland only, for Hyprland with the Noctalia shell. Everything else, `LIBRARY` in
+  `document.rs` aside, is shared, so keep system calls in the crate's `dialog/` and check Windows from Linux with
+  `cargo clippy -p rpdf -p viewer --all-targets --target x86_64-pc-windows-gnu`.
 - **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
   one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
   that does not follow a key-down, and a real key's own translated character would be typed twice.
+
+## crates/viewer
+
+What rPDF and rView share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
+a waiting prefix such as `g`, the key) and holds the typed line, but each app's own `keys.rs` decides what a
+press does; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
+palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. A change here
+changes both apps, so run both apps' tests.
 
 ## Conventions
 

@@ -5,17 +5,22 @@
 //! thread; until a page's picture arrives it shows as blank paper.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    self, Align2, Color32, Context, Event, FontId, Modifiers, Pos2, Rect, Sense, Shape, Stroke, TextureHandle,
-    TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
+    self, Align2, Color32, Context, FontId, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2,
+    ViewportCommand, pos2, vec2,
 };
+use viewer::bars::{
+    self, ACCENT as CURRENT_HEADING, Areas, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, Status, TEXT,
+};
+use viewer::dialog::{self, Filter};
+use viewer::file_name;
+use viewer::keys::keys_in;
 
-use crate::dialog;
 use crate::document::{self, Area, PageSize, Picture, Reply, Request};
 use crate::footer;
 use crate::found::Found;
@@ -23,11 +28,6 @@ use crate::keys::{self, Action, Key, Keys, Line, LineOutcome, TypedLine};
 use crate::layout::{self, Anchor, Layout, Rotation, Zoom};
 use crate::outline::{Contents, ContentsAction, Outline};
 
-const STATUS_HEIGHT: f32 = 26.0;
-const STATUS_PADDING: f32 = 10.0;
-/// The row of key hints under the status line.
-const FOOTER_HEIGHT: f32 = 20.0;
-const FOOTER_GAP: f32 = 18.0;
 /// How far `j`, `k`, `h` and `l` move, in screen points.
 const SCROLL_STEP: f32 = 48.0;
 const ZOOM_STEP: f32 = 1.2;
@@ -50,16 +50,9 @@ const INDENT: f32 = 16.0;
 const FOLD_WIDTH: f32 = 14.0;
 const NO_CONTENTS: &str = "This PDF has no table of contents";
 
-const BACKGROUND: Color32 = Color32::from_rgb(0x1a, 0x1b, 0x26);
-const BAR: Color32 = Color32::from_rgb(0x16, 0x16, 0x1e);
-const TEXT: Color32 = Color32::from_rgb(0xc0, 0xca, 0xf5);
-const MUTED: Color32 = Color32::from_rgb(0x73, 0x7a, 0xa2);
-const PROBLEM: Color32 = Color32::from_rgb(0xf7, 0x76, 0x8e);
 const MATCH: Color32 = Color32::from_rgba_unmultiplied_const(0xe0, 0xaf, 0x68, 90);
 const CURRENT_MATCH: Color32 = Color32::from_rgba_unmultiplied_const(0xff, 0x9e, 0x64, 150);
-const SELECTED: Color32 = Color32::from_rgb(0x29, 0x2e, 0x42);
-const EDGE: Color32 = Color32::from_rgb(0x29, 0x2e, 0x42);
-const CURRENT_HEADING: Color32 = Color32::from_rgb(0x7a, 0xa2, 0xf7);
+const PDF: Filter = Filter { title: "Open a PDF", name: "PDF documents", extensions: &["pdf"] };
 
 enum Message {
     Note(String),
@@ -246,7 +239,7 @@ impl Viewer {
         let (sender, receiver) = channel();
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let _ = sender.send(dialog::pick_pdf());
+            let _ = sender.send(dialog::pick_file(&PDF));
             ctx.request_repaint();
         });
         self.picked = Some(receiver);
@@ -263,17 +256,7 @@ impl Viewer {
         let mut actions = Vec::new();
         for event in events {
             if let Some(line) = &mut self.line {
-                let outcome = match event {
-                    Event::Text(text) | Event::Paste(text) => {
-                        line.type_text(&text);
-                        LineOutcome::Typing
-                    }
-                    Event::Key { key, pressed: true, modifiers, .. } => {
-                        key_from(key, modifiers).map_or(LineOutcome::Typing, |key| line.press(key))
-                    }
-                    _ => LineOutcome::Typing,
-                };
-                match outcome {
+                match line.take(&event) {
                     LineOutcome::Typing => {}
                     LineOutcome::Cancelled => self.line = None,
                     LineOutcome::Entered => {
@@ -283,30 +266,12 @@ impl Viewer {
                 }
                 continue;
             }
-            if self.contents.is_some() {
-                let keys: Vec<Key> = match event {
-                    Event::Text(text) => text.chars().filter(|character| *character != ' ').map(Key::Char).collect(),
-                    Event::Key { key, pressed: true, modifiers, .. } => key_from(key, modifiers).into_iter().collect(),
-                    _ => Vec::new(),
-                };
-                for key in keys {
+            for key in keys_in(&event) {
+                if self.contents.is_some() {
                     self.press_in_contents(key, ctx);
+                } else {
+                    self.press(key, &mut actions);
                 }
-                continue;
-            }
-            match event {
-                Event::Text(text) => {
-                    // Space arrives as a key too, where Shift+Space can be told apart.
-                    for character in text.chars().filter(|character| *character != ' ') {
-                        self.press(Key::Char(character), &mut actions);
-                    }
-                }
-                Event::Key { key, pressed: true, modifiers, .. } => {
-                    if let Some(key) = key_from(key, modifiers) {
-                        self.press(key, &mut actions);
-                    }
-                }
-                _ => {}
             }
         }
         actions
@@ -677,37 +642,29 @@ impl Viewer {
     }
 
     fn paint_status(&self, ui: &Ui, layout: &Layout, bar: Rect, window: Vec2, current: Option<usize>) {
-        let painter = ui.painter().with_clip_rect(bar);
-        painter.rect_filled(bar, 0.0, BAR);
-        let font = FontId::proportional(13.5);
-        let left = bar.left_center() + vec2(STATUS_PADDING, 0.0);
-        let (text, colour) = self.status_text(current);
-        let written = painter.text(left, Align2::LEFT_CENTER, text, font.clone(), colour);
-        if self.line.is_some() {
-            let x = written.right() + 1.0;
-            painter.line_segment([pos2(x, written.top()), pos2(x, written.bottom())], Stroke::new(1.0, TEXT));
-        }
-        if self.pages.is_empty() {
-            return;
-        }
-        let page = layout.page_at(self.offset.y + window.y / 2.0) + 1;
-        let zoom = match self.zoom {
-            Zoom::FitWidth => "width ",
-            Zoom::FitPage => "page ",
-            Zoom::Scale(_) => "",
+        let (left, colour) = self.status_text(current);
+        let right = if self.pages.is_empty() {
+            String::new()
+        } else {
+            let page = layout.page_at(self.offset.y + window.y / 2.0) + 1;
+            let zoom = match self.zoom {
+                Zoom::FitWidth => "width ",
+                Zoom::FitPage => "page ",
+                Zoom::Scale(_) => "",
+            };
+            let percent = (layout.scale * PERCENT_PER_SCALE).round();
+            let turned = match self.rotation {
+                Rotation::Upright => String::new(),
+                rotation => format!("   {}°", rotation.degrees()),
+            };
+            let dark = if self.dark { "   dark" } else { "" };
+            let pending = match &self.contents {
+                Some(contents) => contents.pending().to_owned(),
+                None => self.keys.pending(),
+            };
+            format!("{pending}   {page} / {}   {zoom}{percent}%{turned}{dark}", layout.page_count())
         };
-        let percent = (layout.scale * PERCENT_PER_SCALE).round();
-        let turned = match self.rotation {
-            Rotation::Upright => String::new(),
-            rotation => format!("   {}°", rotation.degrees()),
-        };
-        let dark = if self.dark { "   dark" } else { "" };
-        let pending = match &self.contents {
-            Some(contents) => contents.pending().to_owned(),
-            None => self.keys.pending(),
-        };
-        let right = format!("{pending}   {page} / {}   {zoom}{percent}%{turned}{dark}", layout.page_count());
-        painter.text(bar.right_center() - vec2(STATUS_PADDING, 0.0), Align2::RIGHT_CENTER, right, font, MUTED);
+        bars::paint_status(ui, bar, Status { left, colour, typing: self.line.is_some(), right });
     }
 
     /// What the reader is doing, for the key hints.
@@ -720,30 +677,6 @@ impl Viewer {
             footer::Context::Empty
         } else {
             footer::Context::Reading { outline: !self.outline.is_empty(), found: self.found.is_some() }
-        }
-    }
-
-    /// The key hints, each key bright and what it does dimmer, as many as fit.
-    fn paint_footer(&self, ui: &Ui, bar: Rect) {
-        let painter = ui.painter().with_clip_rect(bar);
-        painter.rect_filled(bar, 0.0, BACKGROUND);
-        let font = FontId::proportional(12.0);
-        let galleys: Vec<_> = footer::hints(self.footer_context())
-            .into_iter()
-            .map(|(key, does)| {
-                let mut job = LayoutJob::default();
-                job.append(key, 0.0, TextFormat::simple(font.clone(), TEXT));
-                job.append(does, 6.0, TextFormat::simple(font.clone(), MUTED));
-                painter.layout_job(job)
-            })
-            .collect();
-        let widths: Vec<f32> = galleys.iter().map(|galley| galley.size().x).collect();
-        let shown = footer::fitting(&widths, FOOTER_GAP, bar.width() - 2.0 * STATUS_PADDING);
-        let mut x = bar.left() + STATUS_PADDING;
-        for galley in galleys.into_iter().take(shown) {
-            let width = galley.size().x;
-            painter.galley(pos2(x, bar.center().y - galley.size().y / 2.0), galley, MUTED);
-            x += width + FOOTER_GAP;
         }
     }
 
@@ -778,10 +711,8 @@ impl eframe::App for Viewer {
         let ctx = ui.ctx().clone();
         self.take_replies(&ctx);
         self.take_new_file(&ctx);
-        let whole = ctx.content_rect();
-        let footer_top = (whole.bottom() - FOOTER_HEIGHT).max(whole.top());
-        let bottom = (footer_top - STATUS_HEIGHT).max(whole.top());
-        let view = Rect::from_min_max(whole.min, pos2(whole.right(), bottom));
+        let areas = Areas::of(ctx.content_rect());
+        let view = areas.view;
         let window = view.size();
         let mut layout = self.layout(window);
         if let Some((size, anchor)) = self.last_frame
@@ -810,9 +741,8 @@ impl eframe::App for Viewer {
             self.contents_panel(ui, panel, current);
         }
         self.ask_for_pictures(&layout, view, &ctx);
-        let bar = Rect::from_min_max(pos2(whole.left(), bottom), pos2(whole.right(), footer_top));
-        self.paint_status(ui, &layout, bar, window, current);
-        self.paint_footer(ui, Rect::from_min_max(pos2(whole.left(), footer_top), whole.max));
+        self.paint_status(ui, &layout, areas.status, window, current);
+        bars::paint_hints(ui, areas.footer, &footer::hints(self.footer_context()));
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -836,69 +766,4 @@ fn fold_triangle(painter: &egui::Painter, centre: Pos2, open: bool) {
         vec![centre + vec2(-size / 2.0, -size), centre + vec2(size, 0.0), centre + vec2(-size / 2.0, size)]
     };
     painter.add(Shape::convex_polygon(points, MUTED, Stroke::NONE));
-}
-
-/// The keys rPDF knows besides typed characters, which arrive as text.
-fn key_from(key: egui::Key, modifiers: Modifiers) -> Option<Key> {
-    use egui::Key as K;
-    if modifiers.ctrl && !modifiers.alt {
-        let letter = match key {
-            K::B => 'b',
-            K::D => 'd',
-            K::F => 'f',
-            K::U => 'u',
-            _ => return None,
-        };
-        return Some(Key::Ctrl(letter));
-    }
-    let key = match key {
-        K::ArrowUp => Key::Up,
-        K::ArrowDown => Key::Down,
-        K::ArrowLeft => Key::Left,
-        K::ArrowRight => Key::Right,
-        K::PageUp => Key::PageUp,
-        K::PageDown => Key::PageDown,
-        K::Home => Key::Home,
-        K::End => Key::End,
-        K::Space if modifiers.shift => Key::ShiftSpace,
-        K::Space => Key::Space,
-        K::Enter => Key::Enter,
-        K::Backspace => Key::Backspace,
-        K::Escape => Key::Escape,
-        K::F11 => Key::F11,
-        _ => return None,
-    };
-    Some(key)
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn named_keys_and_ctrl_letters_are_known() {
-        assert_eq!(key_from(egui::Key::D, Modifiers::CTRL), Some(Key::Ctrl('d')));
-        assert_eq!(key_from(egui::Key::X, Modifiers::CTRL), None);
-        assert_eq!(key_from(egui::Key::Space, Modifiers::SHIFT), Some(Key::ShiftSpace));
-        assert_eq!(key_from(egui::Key::Space, Modifiers::NONE), Some(Key::Space));
-        assert_eq!(key_from(egui::Key::J, Modifiers::NONE), None, "letters arrive as text");
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn file_names_are_shown_without_their_folder() {
-        assert_eq!(file_name(Path::new(r"D:\Books\Rust.pdf")), "Rust.pdf");
-        assert_eq!(file_name(Path::new(r"C:\")), r"C:\");
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
-    fn file_names_are_shown_without_their_folder() {
-        assert_eq!(file_name(Path::new("/home/me/Books/Rust.pdf")), "Rust.pdf");
-        assert_eq!(file_name(Path::new("/")), "/");
-    }
 }

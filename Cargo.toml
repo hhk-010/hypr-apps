@@ -1,7 +1,8 @@
-# Each folder in apps/ is one program. Release settings live here because Cargo
-# reads profiles only from the workspace root.
+# Each folder in apps/ is one program, and each folder in crates/ is code that
+# two of them share. Release settings live here because Cargo reads profiles
+# only from the workspace root.
 [workspace]
-members = ["apps/*"]
+members = ["apps/*", "crates/*"]
 resolver = "3"
 
 [profile.release]

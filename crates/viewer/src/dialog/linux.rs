@@ -10,26 +10,29 @@
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// Asks for a PDF. Blocks until the dialog closes, so call it off the window's thread.
+use super::Filter;
+
+/// Asks for a file. Blocks until the dialog closes, so call it off the window's thread.
 /// Gives `None` when the dialog was cancelled or neither a portal nor zenity is there.
-pub fn pick_pdf() -> Option<PathBuf> {
+pub fn pick_file(filter: &Filter) -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .set_title("Open a PDF")
-        .add_filter("PDF documents", &["pdf", "PDF"])
+        .set_title(filter.title)
+        .add_filter(filter.name, &filter.both_cases())
         .add_filter("All files", &["*"])
         .pick_file()
 }
 
 /// Writes `text` to the terminal, if there is one, and shows it as a
-/// notification for when rPDF was started from the launcher.
-pub fn show_error(text: &str) {
+/// notification for when the viewer was started from the launcher.
+pub fn show_error(app: &str, text: &str) {
     eprintln!("{text}");
     let notified = Command::new("notify-send")
-        .args(["--app-name=rPDF", "--urgency=critical", "rPDF", text])
+        .args([&format!("--app-name={app}"), "--urgency=critical", app, text])
         .stdin(Stdio::null())
         .status()
         .is_ok_and(|status| status.success());
     if !notified {
-        let _ = Command::new("zenity").args(["--error", "--no-markup", "--title=rPDF", "--text", text]).status();
+        let _ =
+            Command::new("zenity").args(["--error", "--no-markup", &format!("--title={app}"), "--text", text]).status();
     }
 }

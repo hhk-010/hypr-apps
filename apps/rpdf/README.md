@@ -207,14 +207,17 @@ powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
 | `src/app.rs`      | The window: state, drawing, keys and mouse, status line     |
 | `src/document.rs` | The thread that holds the PDF: open, draw pages, search     |
 | `src/layout.rs`   | Where each page sits at a zoom and turn                     |
-| `src/keys.rs`     | Vim keys, counts, and the line typed after `/`, `?` and `:` |
+| `src/keys.rs`     | What each Vim key does, and the line typed after `/`, `?` and `:` |
 | `src/found.rs`    | Search results and which one is current                     |
 | `src/outline.rs`  | The table of contents: moving between headings, the panel   |
 | `src/footer.rs`   | Which key hints the row under the status line shows         |
-| `src/dialog.rs`   | The file dialog, and the message shown if rPDF crashes      |
-| `src/dialog/`     | Those two on each system: `win32.rs`, `linux.rs`            |
 | `get-pdfium.ps1`, `get-pdfium.sh` | Downloading the pinned PDFium               |
 | `install.ps1`, `install.sh`       | Building, installing, updating and uninstalling |
+
+How keys are gathered into counts and presses, the status line and the row of
+hints, the file dialog, the message shown if rPDF crashes, and opening the
+window come from [crates/viewer](../../crates/viewer/), which rView shares, so
+the two viewers look and answer keys alike.
 
 PDFium does all its work on one thread, the document thread, so a heavy page
 never holds up the window. The window asks it for pictures of the pages on
