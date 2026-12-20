@@ -1,10 +1,12 @@
 //! Finds icons in the user's icon theme, as the freedesktop specification
 //! describes: an app's icon is named in its desktop entry, and a file's is
-//! named after its MIME type, which its extension gives.
+//! named after its MIME type, which its extension gives, or for an extension
+//! no type claims, its first bytes.
 
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -27,6 +29,10 @@ pub const FOLDER_NAME: &str = "inode/directory";
 /// resort the specification names.
 const FALLBACK_THEMES: [&str; 3] = ["Adwaita", "breeze", "Papirus"];
 const EXTENSIONS: [&str; 2] = ["svg", "png"];
+/// The type of a file that is not text and that nothing else claims.
+const DATA: &str = "application/octet-stream";
+/// How much of a file is read to tell text from anything else.
+const SNIFF_BYTES: usize = 512;
 
 /// An app is asked for by its desktop entry, which names its icon.
 pub fn app_icon_name(entry: &str) -> String {
@@ -45,26 +51,11 @@ pub fn load(name: &str) -> Option<IconPixels> {
     } else if name == FOLDER_NAME || path.is_dir() {
         find(&["folder", "inode-directory"])
     } else {
-        let names = file_icon_names(&mime_data().type_of(name));
+        let data = mime_data();
+        let names = data.icon_names(&data.type_of(name));
         find(&names.iter().map(String::as_str).collect::<Vec<_>>())
     };
     render(&file?)
-}
-
-/// The theme's names for a file type's icon, from the most exact: the type's
-/// own icon, the generic one the MIME database names, then the generic one
-/// for its kind (`image-x-generic`).
-fn file_icon_names(mime: &str) -> Vec<String> {
-    let data = mime_data();
-    let media = mime.split_once('/').map_or(mime, |(media, _)| media);
-    let mut names = Vec::new();
-    names.extend(data.icons.get(mime).cloned());
-    names.push(mime.replace('/', "-"));
-    names.extend(data.generic_icons.get(mime).cloned());
-    names.push(format!("{media}-x-generic"));
-    names.push("text-x-generic".to_owned());
-    names.push("unknown".to_owned());
-    names
 }
 
 /// The first of `names` the theme has. A name may also be a full path.
@@ -145,12 +136,12 @@ fn base_folders() -> &'static [PathBuf] {
     })
 }
 
-/// The user's theme, the themes it inherits from, a few common ones, and
+/// The user's themes, the themes they inherit from, a few common ones, and
 /// `hicolor`, which every app installs into. Read once per run.
 fn themes() -> &'static [Theme] {
     static THEMES: OnceLock<Vec<Theme>> = OnceLock::new();
     THEMES.get_or_init(|| {
-        let mut wanted: Vec<String> = user_theme().into_iter().collect();
+        let mut wanted = user_themes();
         wanted.extend(FALLBACK_THEMES.map(str::to_owned));
         wanted.push("hicolor".to_owned());
         let mut themes: Vec<Theme> = Vec::new();
@@ -169,27 +160,38 @@ fn themes() -> &'static [Theme] {
     })
 }
 
-/// The theme the user chose, asked of the places desktops keep it: GNOME's
-/// settings, GTK's own files, then KDE's and qt6ct's.
-fn user_theme() -> Option<String> {
+/// The themes the user chose, asked of the places desktops keep them.
+fn user_themes() -> Vec<String> {
     let from_gsettings = || {
         let output =
             Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "icon-theme"]).output().ok()?;
         let name = String::from_utf8(output.stdout).ok()?.trim().trim_matches('\'').to_owned();
         Some(name).filter(|name| output.status.success() && !name.is_empty())
     };
-    let config = paths::xdg_folder("XDG_CONFIG_HOME", ".config");
-    let from_files = || {
-        let files = [
-            ("gtk-4.0/settings.ini", "gtk-icon-theme-name"),
-            ("gtk-3.0/settings.ini", "gtk-icon-theme-name"),
-            ("kdeglobals", "Theme"),
-            ("qt6ct/qt6ct.conf", "icon_theme"),
-            ("qt5ct/qt5ct.conf", "icon_theme"),
-        ];
-        files.iter().find_map(|(file, key)| ini_value(&fs::read_to_string(config.join(file)).ok()?, key))
-    };
-    from_gsettings().or_else(from_files)
+    named_themes(from_gsettings(), &paths::xdg_folder("XDG_CONFIG_HOME", ".config"))
+}
+
+/// Every theme named by GNOME's settings, then GTK's own files, then KDE's
+/// and qt6ct's, in that order and each once. All are kept rather than the
+/// first: off GNOME its setting often names a theme that is not installed,
+/// and then the next one named is what the user picked.
+fn named_themes(gsettings: Option<String>, config: &Path) -> Vec<String> {
+    let files = [
+        ("gtk-4.0/settings.ini", "gtk-icon-theme-name"),
+        ("gtk-3.0/settings.ini", "gtk-icon-theme-name"),
+        ("kdeglobals", "Theme"),
+        ("qt6ct/qt6ct.conf", "icon_theme"),
+        ("qt5ct/qt5ct.conf", "icon_theme"),
+    ];
+    let from_files =
+        files.iter().filter_map(|(file, key)| ini_value(&fs::read_to_string(config.join(file)).ok()?, key));
+    let mut names: Vec<String> = Vec::new();
+    for name in gsettings.into_iter().chain(from_files) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// The first `key=value` in an INI-style file, quotes taken off.
@@ -292,22 +294,71 @@ fn parse_index(text: &str) -> (Vec<String>, Vec<(String, Sizes)>) {
 }
 
 /// The parts of the shared MIME database rLauncher reads: which extension
-/// is which type, and the icons some types name.
+/// is which type, the icons some types name, and which types are kinds of
+/// others.
 #[derive(Default)]
 struct MimeData {
     /// By lowercase extension, the type with the highest weight.
     extensions: HashMap<String, (u32, String)>,
     icons: HashMap<String, String>,
     generic_icons: HashMap<String, String>,
+    /// By type, the types it is a kind of: Markdown is a kind of plain text.
+    parents: HashMap<String, Vec<String>>,
 }
 
 impl MimeData {
+    /// The type the file's extension gives. A file whose extension no type
+    /// claims, or that has none, is read: it is text or it is data.
     fn type_of(&self, file: &str) -> String {
         let name = Path::new(file).file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
         // `.tar.gz` is matched before `.gz`.
         let suffixes = name.match_indices('.').map(|(index, _)| &name[index + 1..]);
         let found = suffixes.into_iter().find_map(|suffix| self.extensions.get(suffix));
-        found.map_or_else(|| "application/octet-stream".to_owned(), |(_, mime)| mime.clone())
+        found.map_or_else(|| sniff(Path::new(file)).to_owned(), |(_, mime)| mime.clone())
+    }
+
+    /// The theme's names for a type's icon, from the most exact: the type's
+    /// own icon and the generic one it names, then the same for each type it
+    /// is a kind of, so that a type the theme has no icon for borrows its
+    /// parent's (Quarto shows Markdown's), and last the generic icon for its
+    /// kind (`image-x-generic`).
+    fn icon_names(&self, mime: &str) -> Vec<String> {
+        let media = mime.split_once('/').map_or(mime, |(media, _)| media);
+        let mut names = Vec::new();
+        for kind in self.lineage(mime) {
+            names.extend(self.icons.get(&kind).cloned());
+            names.push(kind.replace('/', "-"));
+            names.extend(self.generic_icons.get(&kind).cloned());
+        }
+        names.push(format!("{media}-x-generic"));
+        names.push("text-x-generic".to_owned());
+        names.push("unknown".to_owned());
+        names
+    }
+
+    /// `mime`, then the types it is a kind of, the nearest first, each once.
+    fn lineage(&self, mime: &str) -> Vec<String> {
+        let mut kinds = vec![mime.to_owned()];
+        let mut next = 0;
+        while next < kinds.len() {
+            for parent in self.parents.get(&kinds[next]).cloned().unwrap_or_default() {
+                if !kinds.contains(&parent) {
+                    kinds.push(parent);
+                }
+            }
+            next += 1;
+        }
+        kinds
+    }
+
+    /// Reads `subclasses`, a type and one of its parents on each line.
+    fn read_subclasses(&mut self, text: &str) {
+        for (child, parent) in text.lines().filter_map(|line| line.split_once(' ')) {
+            let parents = self.parents.entry(child.to_owned()).or_default();
+            if !parents.iter().any(|known| known == parent) {
+                parents.push(parent.to_owned());
+            }
+        }
     }
 
     fn read_globs(&mut self, text: &str) {
@@ -327,6 +378,30 @@ impl MimeData {
             }
         }
     }
+}
+
+/// Whether a file is text, from its first bytes. The specification falls
+/// back on this when neither a name nor a magic rule gives the type; magic
+/// rules are left out, since their types are almost all ones whose extension
+/// already says what they are. A file that cannot be read counts as data.
+fn sniff(file: &Path) -> &'static str {
+    let mut head = [0; SNIFF_BYTES];
+    let read = fs::File::open(file).and_then(|mut opened| opened.read(&mut head));
+    match read {
+        Ok(read) if looks_like_text(&head[..read]) => "text/plain",
+        _ => DATA,
+    }
+}
+
+/// UTF-8 with no control characters but line breaks, tabs and form feeds.
+fn looks_like_text(head: &[u8]) -> bool {
+    let text = match std::str::from_utf8(head) {
+        Ok(text) => text,
+        // The read can stop part way through a character.
+        Err(error) if error.error_len().is_none() => std::str::from_utf8(&head[..error.valid_up_to()]).unwrap_or(""),
+        Err(_) => return false,
+    };
+    !text.chars().any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t' | '\x0c'))
 }
 
 fn read_pairs(text: &str) -> impl Iterator<Item = (String, String)> + '_ {
@@ -351,6 +426,7 @@ fn mime_data() -> &'static MimeData {
             data.icons.extend(read_pairs(&fs::read_to_string(folder.join("icons")).unwrap_or_default()));
             data.generic_icons
                 .extend(read_pairs(&fs::read_to_string(folder.join("generic-icons")).unwrap_or_default()));
+            data.read_subclasses(&fs::read_to_string(folder.join("subclasses")).unwrap_or_default());
         }
         data
     })
@@ -405,10 +481,52 @@ Type=Threshold
 
     #[test]
     fn a_file_type_falls_back_to_generic_icons() {
-        let names = file_icon_names("image/x-rlauncher-test");
+        let names = MimeData::default().icon_names("image/x-rlauncher-test");
         assert_eq!(names[0], "image-x-rlauncher-test");
         assert!(names.contains(&"image-x-generic".to_owned()));
         assert_eq!(names.last().map(String::as_str), Some("unknown"));
+    }
+
+    #[test]
+    fn a_type_borrows_the_icons_of_the_types_it_is_a_kind_of() {
+        let mut data = MimeData::default();
+        data.read_subclasses("text/x-quarto text/markdown\ntext/markdown text/plain\ntext/x-quarto text/plain\n");
+        data.generic_icons.insert("text/markdown".to_owned(), "text-x-generic".to_owned());
+        let names = data.icon_names("text/x-quarto");
+        assert_eq!(names[..4], ["text-x-quarto", "text-markdown", "text-x-generic", "text-plain"]);
+        assert_eq!(names.iter().filter(|name| *name == "text-plain").count(), 1, "text/plain is reached twice");
+    }
+
+    #[test]
+    fn text_is_told_from_data_by_its_first_bytes() {
+        assert!(looks_like_text(b"---\ntitle: \"Method\"\n---\n\tTable 1\r\n"));
+        assert!(looks_like_text("Méthode".as_bytes()));
+        assert!(looks_like_text(&"é".as_bytes()[..1]), "the read stopped inside a character");
+        assert!(looks_like_text(b""));
+        assert!(!looks_like_text(b"\x7fELF\x02\x01\x01\0\0"));
+        assert!(!looks_like_text(&[0xff, 0xfe, b'a', 0]));
+    }
+
+    #[test]
+    fn a_file_whose_extension_no_type_claims_is_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let (text, data) = (folder.path().join("report.qmd"), folder.path().join("blob.qmd"));
+        fs::write(&text, "## Method\n").unwrap();
+        fs::write(&data, [0, 159, 146, 150]).unwrap();
+        let mime = MimeData::default();
+        assert_eq!(mime.type_of(&text.to_string_lossy()), "text/plain");
+        assert_eq!(mime.type_of(&data.to_string_lossy()), DATA);
+    }
+
+    #[test]
+    fn every_theme_the_desktops_name_is_kept_in_order() {
+        let config = tempfile::tempdir().unwrap();
+        fs::create_dir_all(config.path().join("qt6ct")).unwrap();
+        fs::write(config.path().join("qt6ct/qt6ct.conf"), "[Appearance]\nicon_theme=breeze-dark\n").unwrap();
+        fs::create_dir_all(config.path().join("gtk-3.0")).unwrap();
+        fs::write(config.path().join("gtk-3.0/settings.ini"), "[Settings]\ngtk-icon-theme-name=breeze-dark\n").unwrap();
+        assert_eq!(named_themes(Some("Papirus-Dark".to_owned()), config.path()), ["Papirus-Dark", "breeze-dark"]);
+        assert_eq!(named_themes(None, config.path()), ["breeze-dark"]);
     }
 
     #[test]

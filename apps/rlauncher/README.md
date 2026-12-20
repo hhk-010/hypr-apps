@@ -400,9 +400,15 @@ needs adding to Hyprland's config for it to work:
   manager over D-Bus.
 - **Pasting** sends Ctrl+V to the window you came from, or Ctrl+Shift+V when
   it is a terminal.
-- **Icons** come from your icon theme: the one GNOME's settings, GTK, KDE or
-  qt6ct name, then Adwaita, breeze and hicolor. The font is the one fontconfig
-  gives for `sans-serif`.
+- **Icons** come from your icon theme: each one GNOME's settings, GTK, KDE and
+  qt6ct name, in that order, passing over any that is not installed (off GNOME
+  its setting often names one), then Adwaita, breeze and hicolor. A file shows
+  the icon of its MIME type, which its extension gives; a type the theme has no
+  icon for shows the icon of the type it is a kind of (Quarto's shows
+  Markdown's), and a file whose extension no type claims is read, to show a
+  text icon or a data one. To give an extension a type, describe it in a file
+  in `~/.local/share/mime/packages` and run `update-mime-database
+  ~/.local/share/mime`. The font is the one fontconfig gives for `sans-serif`.
 - **Colours** come from Noctalia's palette, wallpaper colours included. Noctalia
   keeps no file of its palette for other programs; it fills in templates
   instead, each time the palette or the light or dark mode changes. The install
