@@ -230,7 +230,7 @@ search_url = "https://duckduckgo.com/?q={query}"
 ## Keywords
 
 A keyword and a space search one place only: `gg rust` searches Google, `yt
-lofi` YouTube. The keyword then sits in the search bar as a chip, and
+lofi` YouTube, `file report` only your files. The keyword then sits in the search bar as a chip, and
 `Backspace` in the empty query takes it away again. Each keyword is also a row
 of its own, found by its key or its title, so typing `youtube` lists it with
 the keys to type next time, and `Enter` on it starts it.
@@ -253,6 +253,11 @@ url = "https://github.com/search?q={query}&type=repositories"
 | `key`   | What you type before the space; one word, used by one keyword |
 | `title` | What the chip in the search bar says                          |
 | `url`   | A web address with `{query}` where the words go               |
+| `scope` | One part of what rLauncher finds: `apps`, `files`, `commands` |
+
+A keyword has either a `url` or a `scope`. With nothing typed after it, a
+`scope` lists what it holds: the apps, the commands, or the files you have
+opened before, most opened first.
 
 ## Clipboard history
 

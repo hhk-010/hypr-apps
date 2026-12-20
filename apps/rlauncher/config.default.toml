@@ -89,6 +89,7 @@ start_at_login = false
 #
 # Each [[keywords]] has a key (one word), a title for the search bar, and:
 #   url    a web address with {query} where the words go, for your browser
+#   scope  one part of what rLauncher finds: "apps", "files" or "commands"
 [[keywords]]
 key = "gg"
 title = "Google"
@@ -98,3 +99,8 @@ url = "https://www.google.com/search?q={query}"
 key = "yt"
 title = "YouTube"
 url = "https://www.youtube.com/results?search_query={query}"
+
+[[keywords]]
+key = "file"
+title = "Files"
+scope = "files"

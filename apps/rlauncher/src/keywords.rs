@@ -5,7 +5,7 @@
 use serde::{Deserialize, Deserializer};
 
 use crate::item::Item;
-use crate::web::{self, SearchUrl};
+use crate::web::SearchUrl;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyword {
@@ -21,6 +21,18 @@ pub struct Keyword {
 pub enum Action {
     /// A site, through the browser.
     Web(SearchUrl),
+    /// One part of what the launcher knows.
+    Scope(Scope),
+}
+
+/// The parts of the catalog a keyword can search on their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Apps,
+    Files,
+    /// rLauncher's own commands and those other programs list.
+    Commands,
 }
 
 /// The keyword as written in the config, checked into a `Keyword` so that a
@@ -31,6 +43,7 @@ struct Written {
     key: String,
     title: String,
     url: Option<SearchUrl>,
+    scope: Option<Scope>,
 }
 
 impl<'de> Deserialize<'de> for Keyword {
@@ -48,9 +61,11 @@ impl TryFrom<Written> for Keyword {
         if key.is_empty() || key.contains(char::is_whitespace) {
             return Err(format!("the keyword \"{}\" must be one word", written.key));
         }
-        let action = match written.url {
-            Some(url) => Action::Web(url),
-            None => return Err(format!("the keyword {key} needs a url")),
+        let action = match (written.url, written.scope) {
+            (Some(url), None) => Action::Web(url),
+            (None, Some(scope)) => Action::Scope(scope),
+            (None, None) => return Err(format!("the keyword {key} needs a url or a scope")),
+            _ => return Err(format!("the keyword {key} takes only one of url and scope")),
         };
         Ok(Self { key, title: written.title.trim().to_owned(), action })
     }
@@ -62,18 +77,13 @@ impl Keyword {
         Self { key: key.to_owned(), title: title.to_owned(), action: Action::Web(url) }
     }
 
-    /// Words for the empty search bar while the keyword is in use.
-    pub fn placeholder(&self) -> String {
-        match &self.action {
-            Action::Web(_) => format!("Search {}", self.title),
-        }
+    pub fn scope(key: &str, title: &str, scope: Scope) -> Self {
+        Self { key: key.to_owned(), title: title.to_owned(), action: Action::Scope(scope) }
     }
 
-    /// What is listed for `query` while the keyword is in use.
-    pub fn results(&self, query: &str) -> Vec<Item> {
-        match &self.action {
-            Action::Web(url) => web::site_search(query, &self.title, url).into_iter().collect(),
-        }
+    /// Words for the empty search bar while the keyword is in use.
+    pub fn placeholder(&self) -> String {
+        format!("Search {}", self.title)
     }
 }
 
@@ -82,6 +92,7 @@ pub fn defaults() -> Vec<Keyword> {
     vec![
         Keyword::web("gg", "Google", "https://www.google.com/search?q={query}"),
         Keyword::web("yt", "YouTube", "https://www.youtube.com/results?search_query={query}"),
+        Keyword::scope("file", "Files", Scope::Files),
     ]
 }
 
@@ -134,7 +145,10 @@ mod tests {
         let url = "url = 'https://a.com/?q={query}'";
         assert!(parse(&format!("[[keywords]]\nkey = 'g g'\ntitle = 'G'\n{url}")).unwrap_err().contains("one word"));
         assert!(parse(&format!("[[keywords]]\nkey = ''\ntitle = 'G'\n{url}")).is_err());
-        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'").unwrap_err().contains("needs a url"));
+        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'").unwrap_err().contains("needs a url or a scope"));
+        let both = format!("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'files'\n{url}");
+        assert!(parse(&both).unwrap_err().contains("only one"));
+        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'music'").is_err());
         assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nurl = 'calc.exe'").is_err());
         assert!(parse(&format!("[[keywords]]\nkey = 'g'\ntitle = 'G'\nlink = 'x'\n{url}")).is_err());
     }
@@ -159,15 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn a_web_keyword_lists_one_search_of_its_site_once_words_are_typed() {
-        let google = &defaults()[0];
-        assert!(google.results(" ").is_empty());
-        let results = google.results("rust egui");
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].kind, ItemKind::Web);
-        assert_eq!(results[0].title, "Search Google for \"rust egui\"");
-        assert_eq!(results[0].target, "https://www.google.com/search?q=rust%20egui");
-        assert_eq!(google.placeholder(), "Search Google");
+    fn a_scope_keyword_is_read_from_the_config() {
+        let keywords = parse("[[keywords]]\nkey = 'app'\ntitle = 'Apps'\nscope = 'apps'").unwrap();
+        assert_eq!(keywords, [Keyword::scope("app", "Apps", Scope::Apps)]);
+        assert_eq!(keywords[0].placeholder(), "Search Apps");
     }
 
     #[test]

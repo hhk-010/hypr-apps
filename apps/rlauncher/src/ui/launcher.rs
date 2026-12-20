@@ -10,7 +10,7 @@ use super::symbols::Symbol;
 use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::item::{Command, Item, ItemKind};
-use crate::keywords::{self, Keyword};
+use crate::keywords::{self, Action, Keyword};
 use crate::search::{Catalog, Searcher};
 use crate::usage::Usage;
 use crate::web::{self, SearchUrl};
@@ -119,7 +119,12 @@ impl LauncherView {
     /// that takes the query to the browser.
     fn results_for(&mut self, scope: &SearchScope) -> Vec<Item> {
         if let Some(keyword) = &self.keyword {
-            return keyword.results(&self.query);
+            return match &keyword.action {
+                Action::Web(url) => web::site_search(&self.query, &keyword.title, url).into_iter().collect(),
+                Action::Scope(part) => {
+                    self.searcher.search_in(Some(*part), scope.catalog, scope.usage, &self.query, scope.limit)
+                }
+            };
         }
         if !self.has_query() && !scope.suggestions {
             return Vec::new();
@@ -343,6 +348,13 @@ mod tests {
         assert_eq!(view.query, "alp");
         assert_eq!(kinds(&view), [ItemKind::Web]);
         assert_eq!(view.selected().unwrap().title, "Search Google for \"alp\"");
+    }
+
+    #[test]
+    fn a_scope_keyword_searches_only_its_part() {
+        let view = typed("file alp");
+        assert_eq!(view.keyword().unwrap().title, "Files");
+        assert_eq!(kinds(&view), [ItemKind::File], "no app, and no row for the browser");
     }
 
     #[test]

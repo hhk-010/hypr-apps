@@ -7,6 +7,7 @@ use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config as MatcherConfig, Matcher, Utf32Str};
 
 use crate::item::{Command, Item, ItemKind};
+use crate::keywords::Scope;
 use crate::usage::Usage;
 
 /// Apps beat files on an equal match, since launching is the common case.
@@ -43,6 +44,18 @@ impl Default for Catalog {
     }
 }
 
+impl Catalog {
+    /// The lists searched in `scope`, or all of them.
+    fn parts(&self, scope: Option<Scope>) -> Vec<&[Item]> {
+        match scope {
+            None => vec![&self.apps, &self.commands, &self.external, &self.files, &self.keywords],
+            Some(Scope::Apps) => vec![&self.apps],
+            Some(Scope::Files) => vec![&self.files],
+            Some(Scope::Commands) => vec![&self.commands, &self.external],
+        }
+    }
+}
+
 struct Ranked<'a> {
     score: u32,
     item: &'a Item,
@@ -68,24 +81,44 @@ impl Default for Searcher {
 impl Searcher {
     /// The best `limit` items for `query`, best first.
     pub fn search(&mut self, catalog: &Catalog, usage: &Usage, query: &str, limit: usize) -> Vec<Item> {
+        self.search_in(None, catalog, usage, query, limit)
+    }
+
+    /// The same within `scope` alone, as a keyword searches; everything when
+    /// there is none. Only files are searched by their paths.
+    pub fn search_in(
+        &mut self,
+        scope: Option<Scope>,
+        catalog: &Catalog,
+        usage: &Usage,
+        query: &str,
+        limit: usize,
+    ) -> Vec<Item> {
         let query = query.trim();
         if query.is_empty() {
-            return suggestions(catalog, usage, limit);
+            return suggestions(scope, catalog, usage, limit);
         }
-        let mut ranked = if is_path_query(query) {
+        let mut ranked = if is_path_query(query) && matches!(scope, None | Some(Scope::Files)) {
             self.rank_paths(catalog, usage, query)
         } else {
-            self.rank_names(catalog, usage, query)
+            self.rank_names(scope, catalog, usage, query)
         };
         ranked.sort_by(best_first);
         ranked.into_iter().take(limit).map(|ranked| ranked.item.clone()).collect()
     }
 
-    fn rank_names<'a>(&mut self, catalog: &'a Catalog, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
+    fn rank_names<'a>(
+        &mut self,
+        scope: Option<Scope>,
+        catalog: &'a Catalog,
+        usage: &Usage,
+        query: &str,
+    ) -> Vec<Ranked<'a>> {
         let pattern = fuzzy_pattern(query);
-        let everything = catalog.apps.iter().chain(&catalog.commands).chain(&catalog.external).chain(&catalog.files);
-        everything
-            .chain(&catalog.keywords)
+        catalog
+            .parts(scope)
+            .into_iter()
+            .flatten()
             .filter_map(|item| {
                 let matched = pattern.score(Utf32Str::new(&searched_text(item), &mut self.buffer), &mut self.names)?;
                 let typed_key = item.kind == ItemKind::Keyword && item.target.eq_ignore_ascii_case(query);
@@ -154,15 +187,30 @@ fn best_first(left: &Ranked, right: &Ranked) -> Ordering {
         .then_with(|| left.item.title.cmp(&right.item.title))
 }
 
-/// With nothing typed: apps, most opened first, then rLauncher's own commands.
-fn suggestions(catalog: &Catalog, usage: &Usage, limit: usize) -> Vec<Item> {
-    let mut apps: Vec<&Item> = catalog.apps.iter().collect();
-    apps.sort_by(|left, right| {
+/// With nothing typed: apps, most opened first, then rLauncher's own
+/// commands. Within a scope, what it holds; for files only those opened
+/// before, since the rest are too many to be worth a list.
+fn suggestions(scope: Option<Scope>, catalog: &Catalog, usage: &Usage, limit: usize) -> Vec<Item> {
+    let suggested: Vec<&Item> = match scope {
+        None => most_opened_first(&catalog.apps, usage).into_iter().chain(&catalog.commands).collect(),
+        Some(Scope::Apps) => most_opened_first(&catalog.apps, usage),
+        Some(Scope::Commands) => catalog.commands.iter().chain(&catalog.external).collect(),
+        Some(Scope::Files) => {
+            let opened = catalog.files.iter().filter(|item| usage.count(&item.usage_key()) > 0);
+            most_opened_first(opened, usage)
+        }
+    };
+    suggested.into_iter().take(limit).cloned().collect()
+}
+
+/// Ties go by name, ignoring case.
+fn most_opened_first<'a>(items: impl IntoIterator<Item = &'a Item>, usage: &Usage) -> Vec<&'a Item> {
+    let mut items: Vec<&Item> = items.into_iter().collect();
+    items.sort_by(|left, right| {
         let opens = |item: &Item| usage.count(&item.usage_key());
         opens(right).cmp(&opens(left)).then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
     });
-    let commands = catalog.commands.iter();
-    apps.into_iter().chain(commands).take(limit).cloned().collect()
+    items
 }
 
 #[cfg(test)]
@@ -317,6 +365,30 @@ mod tests {
     fn keywords_are_never_suggested() {
         let suggested = Searcher::default().search(&with_keywords(), &Usage::default(), "", 100);
         assert!(suggested.iter().all(|item| item.kind != ItemKind::Keyword));
+    }
+
+    #[test]
+    fn a_scope_searches_only_its_part_of_the_catalog() {
+        let found =
+            |scope, query| Searcher::default().search_in(Some(scope), &with_keywords(), &Usage::default(), query, 10);
+        assert_eq!(titles(&found(Scope::Files, "calc")), ["Calculus notes.pdf"]);
+        assert_eq!(titles(&found(Scope::Apps, "calc")), ["Calculator"]);
+        assert_eq!(titles(&found(Scope::Files, "docs/rep")), ["Report.pdf"]);
+        assert!(found(Scope::Apps, "docs/rep").is_empty(), "apps have no paths to match");
+        let commands = found(Scope::Commands, "quit");
+        assert!(commands.iter().all(|item| matches!(item.kind, ItemKind::Command(_) | ItemKind::External)));
+        assert!(found(Scope::Files, "gg").is_empty(), "keywords belong to no scope");
+    }
+
+    #[test]
+    fn an_empty_query_in_a_scope_lists_what_it_holds_and_only_files_opened_before() {
+        let mut usage = Usage::default();
+        let report = Item::path(&path(r"D:\Docs\Report.pdf"), false);
+        usage.record(&report.usage_key());
+        let suggested = |scope| Searcher::default().search_in(Some(scope), &catalog(), &usage, "", 10);
+        assert_eq!(titles(&suggested(Scope::Files)), ["Report.pdf"]);
+        assert_eq!(titles(&suggested(Scope::Apps)), ["Calculator", "Google Chrome", "Notepad", "Visual Studio Code"]);
+        assert_eq!(suggested(Scope::Commands).len(), Command::ALL.len());
     }
 
     #[test]
