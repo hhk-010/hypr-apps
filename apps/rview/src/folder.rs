@@ -236,6 +236,14 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_install_offers_rview_for_every_kind_it_shows() {
+        let script = include_str!("../install.ps1");
+        for extension in PICTURES.iter().chain(VIDEOS) {
+            assert!(script.contains(&format!("'{extension}'")), "install.ps1 does not list {extension}");
+        }
+    }
+
+    #[test]
     fn opening_a_file_lists_its_folder() {
         let folder = tempfile::tempdir().unwrap();
         for name in ["b.png", "a.png", "c.txt"] {
