@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use eframe::egui::epaint::{Mesh, Vertex};
@@ -20,7 +20,7 @@ use viewer::keys::{Key, LineOutcome, keys_in};
 use crate::folder::{Folder, Kind, PICTURES, VIDEOS};
 use crate::footer;
 use crate::keys::{self, Action, Keys, TypedLine};
-use crate::picture;
+use crate::loader::{self, Reply, Request};
 use crate::view::{Rotation, View, Zoom};
 
 /// How far `h`, `j`, `k` and `l` move a picture, in screen points.
@@ -28,6 +28,9 @@ const MOVE_STEP: f32 = 48.0;
 const ZOOM_STEP: f32 = 1.25;
 /// How far the mouse wheel goes for one `ZOOM_STEP`, in points.
 const WHEEL_PER_STEP: f32 = 50.0;
+/// Pictures decoded ahead on either side of the one on screen, so `n` and `p`
+/// find them ready. Each is kept whole on the graphics card, so not many.
+const PICTURES_AHEAD: usize = 1;
 
 const FILES: Filter = Filter { title: "Open a picture or video", name: "Pictures and videos", extensions: &ALL_KINDS };
 const ALL_KINDS: [&str; PICTURES.len() + VIDEOS.len()] = {
@@ -56,6 +59,12 @@ struct Shown {
 }
 
 pub struct Viewer {
+    requests: Sender<Request>,
+    replies: Receiver<Reply>,
+    /// Counts reloads, so a picture decoded before one is dropped.
+    generation: u64,
+    /// The pictures last asked of the loader, to ask again only when they change.
+    asked: Vec<PathBuf>,
     folder: Option<Folder>,
     pictures: HashMap<PathBuf, Shown>,
     /// Pictures that would not decode, and why.
@@ -73,7 +82,13 @@ impl Viewer {
         let ctx = cc.egui_ctx.clone();
         // Ctrl with + and - would scale the whole interface.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        let wake = ctx.clone();
+        let (requests, replies) = loader::spawn(move || wake.request_repaint());
         let mut viewer = Self {
+            requests,
+            replies,
+            generation: 0,
+            asked: Vec::new(),
             folder: None,
             pictures: HashMap::new(),
             problems: HashMap::new(),
@@ -111,26 +126,44 @@ impl Viewer {
         self.view = View::default();
         self.message = None;
         ctx.send_viewport_cmd(ViewportCommand::Title(format!("{} — rView", file_name(&path))));
-        if Kind::of_chosen(&path) == Kind::Picture {
-            self.load(&path, ctx);
+    }
+
+    fn take_replies(&mut self, ctx: &Context) {
+        while let Ok(Reply { generation, path, picture }) = self.replies.try_recv() {
+            if generation != self.generation {
+                continue;
+            }
+            match picture {
+                Ok(picture) => {
+                    let size = vec2(picture.size[0] as f32, picture.size[1] as f32);
+                    let texture = ctx.load_texture(file_name(&path), picture.image, SMOOTH);
+                    self.pictures.insert(path, Shown { size, texture });
+                }
+                Err(problem) => {
+                    self.problems.insert(path, problem);
+                }
+            }
         }
     }
 
-    fn load(&mut self, path: &Path, ctx: &Context) {
-        if self.pictures.contains_key(path) || self.problems.contains_key(path) {
-            return;
-        }
-        let largest = ctx.input(|input| input.max_texture_side);
-        match picture::decode(path, largest) {
-            Ok(picture) => {
-                let size = vec2(picture.size[0] as f32, picture.size[1] as f32);
-                let texture = ctx.load_texture(file_name(path), picture.image, SMOOTH);
-                self.pictures.clear();
-                self.pictures.insert(path.to_owned(), Shown { size, texture });
-            }
-            Err(problem) => {
-                self.problems.insert(path.to_owned(), problem);
-            }
+    /// Asks for the picture on screen, then its neighbours, and lets go of
+    /// pictures that are no longer near, to free the graphics card.
+    fn ask_for_pictures(&mut self, ctx: &Context) {
+        let Some(folder) = &self.folder else { return };
+        let near: Vec<PathBuf> = std::iter::once(folder.current())
+            .chain(folder.around(PICTURES_AHEAD))
+            .filter(|path| Kind::of_chosen(path) == Kind::Picture)
+            .map(Path::to_owned)
+            .collect();
+        self.pictures.retain(|path, _| near.contains(path));
+        let wanted: Vec<PathBuf> = near
+            .into_iter()
+            .filter(|path| !self.pictures.contains_key(path) && !self.problems.contains_key(path))
+            .collect();
+        if wanted != self.asked {
+            let largest = ctx.input(|input| input.max_texture_side);
+            let _ = self.requests.send(Request { generation: self.generation, paths: wanted.clone(), largest });
+            self.asked = wanted;
         }
     }
 
@@ -276,6 +309,8 @@ impl Viewer {
     fn reload(&mut self, ctx: &Context) {
         let Some(path) = self.current().map(Path::to_owned) else { return };
         let view = self.view;
+        self.generation += 1;
+        self.asked.clear();
         self.pictures.remove(&path);
         self.problems.remove(&path);
         self.open(&path, ctx);
@@ -326,7 +361,11 @@ impl Viewer {
             painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), MUTED);
             return;
         }
-        let Some(shown) = self.shown() else { return };
+        let Some(shown) = self.shown() else {
+            let text = format!("Opening {}", file_name(path));
+            painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), MUTED);
+            return;
+        };
         let rect = self.view.rect(shown.size, area.size(), per_point).translate(area.min.to_vec2());
         // On whole screen pixels, so a picture at its own size is not smudged.
         let rect = rect.translate((rect.min.to_vec2() * per_point).round() / per_point - rect.min.to_vec2());
@@ -377,6 +416,7 @@ impl Viewer {
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.take_replies(&ctx);
         self.take_new_file(&ctx);
         let areas = Areas::of(ctx.content_rect());
         let window = areas.view.size();
@@ -388,6 +428,7 @@ impl eframe::App for Viewer {
         if let Some(pixels) = self.shown().map(|shown| shown.size) {
             self.view.clamp(pixels, window, per_point);
         }
+        self.ask_for_pictures(&ctx);
         self.paint_view(ui, areas.view, per_point);
         self.paint_status(ui, areas.status, window, per_point);
         bars::paint_hints(ui, areas.footer, &footer::hints(self.footer_context()));

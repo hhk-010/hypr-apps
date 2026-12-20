@@ -13,7 +13,7 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
       footer's key hints (`footer.rs`), the file dialog per system (`dialog/`) and the eframe/Wayland window setup.
       Point rPDF at it and keep its tests passing.
 - [x] Images first, with the `image` crate: fit, zoom, pan, rotate, next and previous file in the folder.
-- [ ] Decode on one worker thread, as `document.rs` does in rPDF: requests in, replies out, generation numbers to
+- [x] Decode on one worker thread, as `document.rs` does in rPDF: requests in, replies out, generation numbers to
       drop stale replies, so a large image never freezes the window.
 - [ ] Video through libmpv's render API: play and pause, seek, volume, audio and subtitles.
 - [ ] `get-mpv.ps1` and `get-mpv.sh` that fetch a pinned libmpv, like `get-pdfium`.

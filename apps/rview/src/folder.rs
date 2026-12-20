@@ -103,6 +103,21 @@ impl Folder {
         self.current = target;
         moved
     }
+
+    /// The files near the current one, nearest first and the next before the
+    /// previous, to be made ready before they are asked for.
+    pub fn around(&self, reach: usize) -> Vec<&Path> {
+        let mut near = Vec::new();
+        for distance in 1..=reach {
+            if let Some(next) = self.files.get(self.current + distance) {
+                near.push(next.as_path());
+            }
+            if let Some(previous) = self.current.checked_sub(distance).and_then(|index| self.files.get(index)) {
+                near.push(previous.as_path());
+            }
+        }
+        near
+    }
 }
 
 fn sort_key(path: &Path) -> String {
@@ -210,6 +225,14 @@ mod tests {
         assert_eq!(folder.index(), 0);
         assert!(folder.go_to(99));
         assert_eq!(folder.index(), 2);
+    }
+
+    #[test]
+    fn around_gives_the_nearest_files_next_first() {
+        let chosen = Path::new("pics").join("3.png");
+        let folder = Folder::from_files(paths(&["1.png", "2.png", "3.png", "4.png"]), Some(&chosen)).unwrap();
+        let around: Vec<String> = folder.around(2).into_iter().map(sort_key).collect();
+        assert_eq!(around, ["4.png", "2.png", "1.png"]);
     }
 
     #[test]

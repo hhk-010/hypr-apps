@@ -7,6 +7,7 @@ mod app;
 mod folder;
 mod footer;
 mod keys;
+mod loader;
 mod picture;
 mod view;
 
