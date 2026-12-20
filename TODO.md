@@ -21,3 +21,6 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
 - [ ] README, a row in the root README's table, and an rView section in CLAUDE.md.
 
 ## Ideas
+
+- Try GPUI (Zed's UI framework) on a later new app, as an experiment, before moving anything else to it. Check
+  first that it builds with the GNU toolchain on Windows. rLauncher, rPDF and rView stay on egui.
