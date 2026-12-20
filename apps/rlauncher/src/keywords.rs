@@ -130,8 +130,8 @@ pub fn defaults() -> Vec<Keyword> {
     ];
     if cfg!(target_os = "linux") {
         keywords.extend([
-            Keyword::list("nvim", "Projects", PROJECTS, "kitty --directory {item} nvim"),
-            Keyword::list("tmux", "tmux sessions", "tmux list-sessions -F '#S'", "kitty tmux attach -t {item}"),
+            Keyword::list("nvim", "Projects", PROJECTS, "ghostty --working-directory={item} -e nvim"),
+            Keyword::list("tmux", "tmux sessions", "tmux list-sessions -F '#S'", "ghostty -e tmux attach -t {item}"),
         ]);
     }
     keywords
@@ -312,12 +312,12 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn each_line_is_a_row_whose_command_has_it_quoted() {
-        let list = List { list: String::new(), run: "kitty --directory {item} nvim".to_owned() };
+        let list = List { list: String::new(), run: "ghostty --working-directory={item} -e nvim".to_owned() };
         let rows = list.items(&["/srv/my app".to_owned(), "main".to_owned()]);
         assert_eq!((rows[0].title.as_str(), rows[0].subtitle.as_str()), ("my app", "/srv"));
-        assert_eq!(rows[0].target, "kitty --directory '/srv/my app' nvim");
+        assert_eq!(rows[0].target, "ghostty --working-directory='/srv/my app' -e nvim");
         assert_eq!((rows[1].title.as_str(), rows[1].subtitle.as_str()), ("main", ""));
-        assert_eq!(rows[1].target, "kitty --directory main nvim");
+        assert_eq!(rows[1].target, "ghostty --working-directory=main -e nvim");
         assert_eq!(rows[1].kind, ItemKind::External);
     }
 

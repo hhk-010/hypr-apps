@@ -275,21 +275,21 @@ A `list` runs through `sh` on Linux and `cmd` on Windows, on a thread of its
 own and again each time the keyword starts, so tmux's sessions are always the
 current ones. The item reaches `run` quoted, and a line that is a full path is
 shown as a name and its folder. If the command prints nothing and fails, the
-window shows what it said. The two Linux defaults open a new `kitty`; change
-that in `run` if your terminal is another:
+window shows what it said. The two Linux defaults open a new Ghostty window;
+change that in `run` if your terminal is another:
 
 ```toml
 [[keywords]]
 key = "nvim"
 title = "Projects"
 list = "find ~/Projects -maxdepth 3 -name .git -prune -printf '%h\\n'"
-run = "kitty --directory {item} nvim"
+run = "ghostty --working-directory={item} -e nvim"
 
 [[keywords]]
 key = "tmux"
 title = "tmux sessions"
 list = "tmux list-sessions -F '#S'"
-run = "kitty tmux attach -t {item}"
+run = "ghostty -e tmux attach -t {item}"
 ```
 
 ## Clipboard history

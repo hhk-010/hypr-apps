@@ -120,15 +120,15 @@ title = "Power"
 scope = "power"
 
 # The git repositories under ~/Projects, opened in Neovim in a new terminal.
-# Change kitty to your terminal if you use another.
+# Change ghostty to your terminal if you use another.
 [[keywords]]
 key = "nvim"
 title = "Projects"
 list = "find ~/Projects -maxdepth 3 -name .git -prune -printf '%h\\n'"
-run = "kitty --directory {item} nvim"
+run = "ghostty --working-directory={item} -e nvim"
 
 [[keywords]]
 key = "tmux"
 title = "tmux sessions"
 list = "tmux list-sessions -F '#S'"
-run = "kitty tmux attach -t {item}"
+run = "ghostty -e tmux attach -t {item}"
