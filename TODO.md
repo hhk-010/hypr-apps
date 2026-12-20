@@ -33,7 +33,7 @@ finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.tom
       `file` searches files only.
 - [x] List keywords: a `list` command prints one item per line, run on a thread, and `run` opens the chosen one
       with `{item}`: `nvim` lists the git repositories under `~/Projects`, `tmux` the tmux sessions.
-- [ ] Power: Lock and Suspend commands beside Restart and Shut down, and `scope = "power"` with the battery's
+- [x] Power: Lock and Suspend commands beside Restart and Shut down, and `scope = "power"` with the battery's
       state on top: `power`.
 - [ ] `?` lists every keyword; README and CLAUDE.md.
 

@@ -5,6 +5,7 @@
 #![windows_subsystem = "windows"]
 
 mod apps;
+mod battery;
 mod calculator;
 mod clipboard;
 mod command_files;

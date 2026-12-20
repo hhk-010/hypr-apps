@@ -100,17 +100,22 @@ The launcher also lists its own commands:
 | Open rLauncher Config   | Edit hotkeys, search folders and colours      |
 | Reindex Apps and Files  | Scan the search folders again now             |
 | Quit rLauncher          | Stop rLauncher until it is started again      |
+| Lock                    | Lock the screen and keep every app open       |
+| Sleep                   | Save power until a key is pressed             |
 | Restart                 | Close every app and start Windows again       |
 | Shut Down               | Close every app and turn the PC off           |
 | Sign Out                | Close every app and end your Windows session  |
 | Empty Recycle Bin       | Delete everything in it for good, every drive |
 
-On Linux, Restart and Shut Down go through `systemctl`, Sign Out ends
-Hyprland, and the last command is **Empty Trash**, which uses `gio trash
---empty` and otherwise empties the Trash in your home folder.
+On Linux, Sleep is called **Suspend**; it, Restart and Shut Down go through
+`systemctl`, Sign Out ends Hyprland, and the last command is **Empty Trash**,
+which uses `gio trash --empty` and otherwise empties the Trash in your home
+folder. Lock runs `loginctl lock-session`, which asks whatever locks the screen
+for the session to do so: hypridle's `lock_cmd`, or the shell's lock screen if
+it listens for that.
 
-The ones that cannot be undone, from Clear Clipboard History down, ask first and
-run on a second `Enter`; anything else you do in between takes the question
+The ones that cannot be undone (Clear Clipboard History, Restart, Shut Down,
+Sign Out and emptying the bin) ask first and run on a second `Enter`; anything else you do in between takes the question
 back. Restart, Shut Down and Sign Out let an app with unsaved work ask about it,
 as the Start menu does.
 
@@ -230,7 +235,8 @@ search_url = "https://duckduckgo.com/?q={query}"
 ## Keywords
 
 A keyword and a space search one place only: `gg rust` searches Google, `yt
-lofi` YouTube, `file report` only your files. On Linux, `nvim` lists the git
+lofi` YouTube, `file report` only your files, and `power` lists the battery's
+charge and time left above Lock, Sleep, Restart, Shut Down and Sign Out. On Linux, `nvim` lists the git
 repositories under `~/Projects` and opens the chosen one in Neovim, and `tmux`
 lists tmux's sessions and attaches to one. The keyword then sits in the search bar as a chip, and
 `Backspace` in the empty query takes it away again. Each keyword is also a row
@@ -255,7 +261,7 @@ url = "https://github.com/search?q={query}&type=repositories"
 | `key`   | What you type before the space; one word, used by one keyword |
 | `title` | What the chip in the search bar says                          |
 | `url`   | A web address with `{query}` where the words go               |
-| `scope` | One part of what rLauncher finds: `apps`, `files`, `commands` |
+| `scope` | `apps`, `files`, `commands` or `power`, searched on their own |
 | `list`  | A command line that prints one item a line                    |
 | `run`   | With `list`: the command line that opens an item, at `{item}` |
 
@@ -376,7 +382,8 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/web.rs`           | The row that takes a query to the browser             |
 | `src/keywords.rs`      | Keywords: reading them, typing them, what they list   |
 | `src/shell.rs`         | Opening apps, files, folders and addresses            |
-| `src/system.rs`        | Restart, shut down, sign out, empty the bin           |
+| `src/system.rs`        | Lock, sleep, restart, shut down, sign out, empty bin  |
+| `src/battery.rs`       | The battery's charge and time left, for `power`       |
 | `src/startup.rs`       | Starting at sign-in                                   |
 | `src/system_theme.rs`  | The system's colours, light or dark, and its accent   |
 | `noctalia/`            | The template Noctalia fills in with its palette       |

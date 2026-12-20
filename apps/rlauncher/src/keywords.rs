@@ -52,6 +52,9 @@ pub enum Scope {
     Files,
     /// rLauncher's own commands and those other programs list.
     Commands,
+    /// The battery's state, then locking, suspending, restarting, shutting
+    /// down and signing out.
+    Power,
 }
 
 /// The keyword as written in the config, checked into a `Keyword` so that a
@@ -123,6 +126,7 @@ pub fn defaults() -> Vec<Keyword> {
         Keyword::web("gg", "Google", "https://www.google.com/search?q={query}"),
         Keyword::web("yt", "YouTube", "https://www.youtube.com/results?search_query={query}"),
         Keyword::scope("file", "Files", Scope::Files),
+        Keyword::scope("power", "Power", Scope::Power),
     ];
     if cfg!(target_os = "linux") {
         keywords.extend([

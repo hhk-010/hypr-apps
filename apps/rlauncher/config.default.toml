@@ -89,7 +89,8 @@ start_at_login = false
 #
 # Each [[keywords]] has a key (one word), a title for the search bar, and:
 #   url    a web address with {query} where the words go, for your browser
-#   scope  one part of what rLauncher finds: "apps", "files" or "commands"
+#   scope  one part of what rLauncher finds: "apps", "files", "commands", or
+#          "power": the battery's state, then lock, suspend, restart and the rest
 #   list   a command line for cmd that prints one item a line, together with
 #   run    the command line that opens the chosen one, with {item} where it
 #          goes; rLauncher quotes it. A line that is a full path is shown as
@@ -108,3 +109,8 @@ url = "https://www.youtube.com/results?search_query={query}"
 key = "file"
 title = "Files"
 scope = "files"
+
+[[keywords]]
+key = "power"
+title = "Power"
+scope = "power"

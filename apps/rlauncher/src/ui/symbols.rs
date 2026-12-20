@@ -24,6 +24,7 @@ pub enum Symbol {
     Calculator,
     Power,
     Bin,
+    Battery,
 }
 
 /// Draws `symbol` to fill `rect`. Shapes are described in a unit square, so
@@ -42,6 +43,7 @@ pub fn paint(painter: &Painter, symbol: Symbol, rect: Rect, colour: Color32) {
         Symbol::Calculator => pen.calculator(),
         Symbol::Power => pen.power(),
         Symbol::Bin => pen.bin(),
+        Symbol::Battery => pen.battery(),
     }
 }
 
@@ -130,6 +132,13 @@ impl Pen<'_> {
     fn power(&self) {
         self.arc(0.54, (0.32, 0.32), (-0.14, 0.64));
         self.path(&[(0.5, 0.14), (0.5, 0.5)]);
+    }
+
+    fn battery(&self) {
+        self.frame(0.12, 0.3, 0.8, 0.7);
+        self.path(&[(0.88, 0.42), (0.88, 0.58)]);
+        self.path(&[(0.26, 0.42), (0.26, 0.58)]);
+        self.path(&[(0.38, 0.42), (0.38, 0.58)]);
     }
 
     fn bin(&self) {

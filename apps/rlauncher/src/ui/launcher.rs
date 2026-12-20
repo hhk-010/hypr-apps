@@ -10,7 +10,7 @@ use super::symbols::Symbol;
 use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::item::{Command, Item, ItemKind};
-use crate::keywords::{self, Action, Keyword, List};
+use crate::keywords::{self, Action, Keyword, List, Scope};
 use crate::search::{Catalog, Searcher};
 use crate::usage::Usage;
 use crate::web::{self, SearchUrl};
@@ -43,6 +43,8 @@ pub struct LauncherView {
     /// Counts the lists asked for, so a late answer to an older one is
     /// dropped.
     listing: u64,
+    /// The battery's rows, read as the power keyword starts.
+    power_state: Vec<Item>,
     /// The results no longer match the query or the catalog.
     stale: bool,
 }
@@ -90,6 +92,17 @@ impl LauncherView {
         self.listing += 1;
         self.listed.clear();
         Some((self.listing, list.clone()))
+    }
+
+    /// Whether the keyword in use wants the battery's state.
+    pub fn wants_power_state(&self) -> bool {
+        self.keyword.as_ref().is_some_and(|keyword| keyword.action == Action::Scope(Scope::Power))
+    }
+
+    /// Rows to list above the power commands.
+    pub fn set_power_state(&mut self, rows: Vec<Item>) {
+        self.power_state = rows;
+        self.catalog_changed();
     }
 
     /// Takes in the lines listing number `listing` printed, while it is still
@@ -143,6 +156,11 @@ impl LauncherView {
         }
         self.results = self.results_for(scope);
         self.selection.clamp(self.results.len());
+        // A status row is only read, so Enter starts on the first row below it.
+        if self.selection.index == 0 {
+            self.selection.index = self.results.iter().take_while(|item| item.kind == ItemKind::Status).count();
+            self.selection.clamp(self.results.len());
+        }
         self.stale = false;
     }
 
@@ -152,6 +170,16 @@ impl LauncherView {
         if let Some(keyword) = &self.keyword {
             return match &keyword.action {
                 Action::Web(url) => web::site_search(&self.query, &keyword.title, url).into_iter().collect(),
+                Action::Scope(Scope::Power) => {
+                    let commands = self.searcher.search_in(
+                        Some(Scope::Power),
+                        scope.catalog,
+                        scope.usage,
+                        &self.query,
+                        scope.limit,
+                    );
+                    self.power_state.iter().cloned().chain(commands).collect()
+                }
                 Action::Scope(part) => {
                     self.searcher.search_in(Some(*part), scope.catalog, scope.usage, &self.query, scope.limit)
                 }
@@ -241,11 +269,12 @@ fn symbol(kind: ItemKind) -> Symbol {
         ItemKind::App => Symbol::App,
         ItemKind::Folder => Symbol::Folder,
         ItemKind::File => Symbol::File,
-        ItemKind::Command(Command::Restart | Command::ShutDown | Command::SignOut) => Symbol::Power,
+        ItemKind::Command(command) if command.is_power() => Symbol::Power,
         ItemKind::Command(Command::EmptyRecycleBin) => Symbol::Bin,
         ItemKind::Command(_) | ItemKind::External => Symbol::Command,
         ItemKind::Web => Symbol::Web,
         ItemKind::Calculation => Symbol::Calculator,
+        ItemKind::Status => Symbol::Battery,
         ItemKind::Keyword => Symbol::Search,
     }
 }
@@ -418,6 +447,24 @@ mod tests {
         view.reset();
         assert_eq!(view.listed(listing, Err("no server".to_owned())), None);
         assert!(view.begin_listing().is_none(), "only a list keyword lists");
+    }
+
+    #[test]
+    fn the_power_keyword_lists_the_battery_above_the_power_commands() {
+        let mut view = LauncherView::default();
+        view.start_keyword(&Keyword::scope("power", "Power", Scope::Power));
+        assert!(view.wants_power_state());
+        view.set_power_state(vec![Item::status("Battery 82%", "On battery, 3 h left")]);
+        let catalog = Catalog::default();
+        refresh(&mut view, &catalog);
+        assert_eq!(view.results[0].kind, ItemKind::Status);
+        assert_eq!(view.results[1].kind, ItemKind::Command(Command::Lock));
+        assert_eq!(view.selected().unwrap().kind, ItemKind::Command(Command::Lock), "Enter does nothing with a status");
+        assert!(
+            view.results[1..].iter().all(|item| matches!(item.kind, ItemKind::Command(command) if command.is_power()))
+        );
+        view.start_keyword(&keywords::defaults()[0]);
+        assert!(!view.wants_power_state());
     }
 
     #[test]

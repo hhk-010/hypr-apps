@@ -27,7 +27,12 @@ pub fn source_for_item(item: &Item) -> Option<IconSource> {
         }
         ItemKind::Folder => Some(IconSource { key: "folder".to_owned(), shell_name: FOLDER_NAME.to_owned() }),
         ItemKind::File => Some(source_for_file(Path::new(&item.target))),
-        ItemKind::Command(_) | ItemKind::External | ItemKind::Web | ItemKind::Calculation | ItemKind::Keyword => None,
+        ItemKind::Command(_)
+        | ItemKind::External
+        | ItemKind::Web
+        | ItemKind::Calculation
+        | ItemKind::Status
+        | ItemKind::Keyword => None,
     }
 }
 

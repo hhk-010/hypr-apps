@@ -1,5 +1,5 @@
-//! Restarting and shutting down through systemd, signing out by ending
-//! Hyprland, and emptying the Trash.
+//! Locking, suspending, restarting and shutting down through systemd,
+//! signing out by ending Hyprland, and emptying the Trash.
 
 use std::path::Path;
 use std::process::Command;
@@ -9,6 +9,25 @@ use anyhow::{Context, Result, ensure};
 
 use crate::hyprland::Hyprland;
 use crate::{log, paths};
+
+/// logind tells the session to lock, and whatever locks the screen for it
+/// does so: hypridle's `lock_cmd`, or the shell's own lock screen.
+pub fn lock() -> Result<()> {
+    let status = Command::new("loginctl").arg("lock-session").status().context("loginctl could not be started")?;
+    ensure!(status.success(), "logind refused: loginctl lock-session ended with {status}");
+    Ok(())
+}
+
+/// systemd may hold on to the call until the PC wakes, so it is made on a
+/// thread of its own, after which the window is closed; a failure goes to
+/// the log.
+pub fn suspend_in_background() {
+    thread::spawn(|| {
+        if let Err(problem) = systemctl("suspend") {
+            log::warn(format!("Could not suspend: {problem:#}"));
+        }
+    });
+}
 
 /// Apps that hold an inhibitor lock still get to object, as they do when the
 /// shell's power menu is used.

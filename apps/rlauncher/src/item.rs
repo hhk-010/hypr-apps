@@ -32,6 +32,8 @@ pub enum ItemKind {
     Web,
     /// The result of arithmetic typed into the launcher.
     Calculation,
+    /// Something to read rather than open, such as the battery's state.
+    Status,
     /// A keyword, whose target is its key; choosing it makes the launcher
     /// search only what the keyword searches (see `keywords`).
     Keyword,
@@ -42,6 +44,8 @@ const TRASH_TITLE: &str = "Empty Recycle Bin";
 #[cfg(windows)]
 const TRASH_QUESTION: &str = "Press Enter again to empty the Recycle Bin for good";
 #[cfg(windows)]
+const SUSPEND_TITLE: &str = "Sleep";
+#[cfg(windows)]
 const RESTART_SUBTITLE: &str = "Close every app and start Windows again";
 #[cfg(windows)]
 const SIGN_OUT_SUBTITLE: &str = "Close every app and end your Windows session";
@@ -49,6 +53,8 @@ const SIGN_OUT_SUBTITLE: &str = "Close every app and end your Windows session";
 const TRASH_TITLE: &str = "Empty Trash";
 #[cfg(target_os = "linux")]
 const TRASH_QUESTION: &str = "Press Enter again to empty the Trash for good";
+#[cfg(target_os = "linux")]
+const SUSPEND_TITLE: &str = "Suspend";
 #[cfg(target_os = "linux")]
 const RESTART_SUBTITLE: &str = "Close every app and start the PC again";
 #[cfg(target_os = "linux")]
@@ -62,6 +68,8 @@ pub enum Command {
     OpenConfig,
     Reindex,
     Quit,
+    Lock,
+    Suspend,
     Restart,
     ShutDown,
     SignOut,
@@ -69,12 +77,14 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::ClipboardHistory,
         Self::ClearClipboard,
         Self::OpenConfig,
         Self::Reindex,
         Self::Quit,
+        Self::Lock,
+        Self::Suspend,
         Self::Restart,
         Self::ShutDown,
         Self::SignOut,
@@ -88,6 +98,8 @@ impl Command {
             Self::OpenConfig => "Open rLauncher Config",
             Self::Reindex => "Reindex Apps and Files",
             Self::Quit => "Quit rLauncher",
+            Self::Lock => "Lock",
+            Self::Suspend => SUSPEND_TITLE,
             Self::Restart => "Restart",
             Self::ShutDown => "Shut Down",
             Self::SignOut => "Sign Out",
@@ -102,6 +114,8 @@ impl Command {
             Self::OpenConfig => "Edit hotkeys, search folders and colours",
             Self::Reindex => "Scan the search folders again now",
             Self::Quit => "Stop rLauncher until it is started again",
+            Self::Lock => "Lock the screen and keep every app open",
+            Self::Suspend => "Save power until a key is pressed",
             Self::Restart => RESTART_SUBTITLE,
             Self::ShutDown => "Close every app and turn the PC off",
             Self::SignOut => SIGN_OUT_SUBTITLE,
@@ -118,8 +132,13 @@ impl Command {
             Self::ShutDown => Some("Press Enter again to shut the PC down"),
             Self::SignOut => Some("Press Enter again to sign out"),
             Self::EmptyRecycleBin => Some(TRASH_QUESTION),
-            Self::ClipboardHistory | Self::OpenConfig | Self::Reindex | Self::Quit => None,
+            Self::ClipboardHistory | Self::OpenConfig | Self::Reindex | Self::Quit | Self::Lock | Self::Suspend => None,
         }
+    }
+
+    /// The commands the power keyword lists.
+    pub fn is_power(self) -> bool {
+        matches!(self, Self::Lock | Self::Suspend | Self::Restart | Self::ShutDown | Self::SignOut)
     }
 }
 
@@ -187,6 +206,16 @@ impl Item {
         }
     }
 
+    pub fn status(title: &str, subtitle: &str) -> Self {
+        Self {
+            kind: ItemKind::Status,
+            title: title.to_owned(),
+            subtitle: subtitle.to_owned(),
+            target: String::new(),
+            keys: Vec::new(),
+        }
+    }
+
     pub fn keyword(key: &str, title: &str) -> Self {
         Self {
             kind: ItemKind::Keyword,
@@ -205,6 +234,7 @@ impl Item {
             ItemKind::Command(_) | ItemKind::External => "Command",
             ItemKind::Web => "Web",
             ItemKind::Calculation => "Calculator",
+            ItemKind::Status => "Status",
             ItemKind::Keyword => "Keyword",
         }
     }
@@ -212,7 +242,7 @@ impl Item {
     /// Whether opening it should count towards listing it first. Searches and
     /// calculations are different every time, so they are not counted.
     pub fn is_counted(&self) -> bool {
-        !matches!(self.kind, ItemKind::Web | ItemKind::Calculation | ItemKind::Keyword)
+        !matches!(self.kind, ItemKind::Web | ItemKind::Calculation | ItemKind::Status | ItemKind::Keyword)
     }
 
     /// Whether it has a folder it can be shown in.

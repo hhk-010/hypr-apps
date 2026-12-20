@@ -54,6 +54,8 @@ pub fn item_hints(kind: ItemKind) -> &'static [Hint] {
         ItemKind::Web => &[OPEN_IN_BROWSER],
         ItemKind::Calculation => &[SEARCH_WEB, COPY_RESULT],
         ItemKind::Keyword => &[SEARCH_WEB, USE_KEYWORD],
+        // There is nothing to do with it but read it.
+        ItemKind::Status => &[],
     }
 }
 
@@ -195,6 +197,7 @@ mod tests {
     use super::*;
     use crate::item::Command;
 
+    /// Every kind of row that Enter does something with: all but a status.
     const EVERY_KIND: [ItemKind; 8] = [
         ItemKind::App,
         ItemKind::Folder,
@@ -235,6 +238,11 @@ mod tests {
             let on_disk = matches!(kind, ItemKind::File | ItemKind::Folder);
             assert_eq!(item_hints(kind).contains(&SHOW_IN_FOLDER), on_disk, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_status_row_offers_no_keys() {
+        assert!(item_hints(ItemKind::Status).is_empty());
     }
 
     #[test]

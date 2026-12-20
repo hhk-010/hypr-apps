@@ -27,7 +27,7 @@ use crate::search::Catalog;
 use crate::system_theme::{self, SystemTheme};
 use crate::usage::Usage;
 use crate::window::{self, Shape};
-use crate::{icons, indexer, keywords, paths, shell, startup, system, web};
+use crate::{battery, icons, indexer, keywords, paths, shell, startup, system, web};
 
 /// Opening the window twice within this time does not scan the folders twice.
 const RESCAN_PAUSE: Duration = Duration::from_secs(10);
@@ -454,7 +454,7 @@ impl RLauncherApp {
             ItemKind::Keyword => {
                 if let Some(keyword) = self.config.keywords.iter().find(|keyword| keyword.key == item.target) {
                     self.launcher.start_keyword(keyword);
-                    self.list_for_keyword();
+                    self.keyword_started();
                 }
             }
             _ => self.open(ctx, &item, action),
@@ -519,6 +519,8 @@ impl RLauncherApp {
     fn carry_out(&mut self, command: Command) -> Result<()> {
         match command {
             Command::OpenConfig => return shell::open_path(&paths::config_file()),
+            Command::Lock => return system::lock(),
+            Command::Suspend => system::suspend_in_background(),
             Command::Restart => return system::restart(),
             Command::ShutDown => return system::shut_down(),
             Command::SignOut => return system::sign_out(),
@@ -649,11 +651,20 @@ impl RLauncherApp {
             Mode::Launcher => {
                 self.launcher.query_changed();
                 if self.launcher.start_typed_keyword(&self.config.keywords) {
-                    self.list_for_keyword();
+                    self.keyword_started();
                 }
             }
             Mode::Clipboard => self.history.query_changed(),
         }
+    }
+
+    /// Fetches what the keyword just started lists besides the catalog. The
+    /// battery is read at once, since that is a few small files.
+    fn keyword_started(&mut self) {
+        if self.launcher.wants_power_state() {
+            self.launcher.set_power_state(battery::items(&battery::read()));
+        }
+        self.list_for_keyword();
     }
 
     /// A list keyword's command runs on a thread of its own, since a `find`

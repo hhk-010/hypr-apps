@@ -1,5 +1,5 @@
-//! Restarting, shutting down and signing out, and emptying the bin of
-//! deleted files.
+//! Locking, suspending, restarting, shutting down and signing out, and
+//! emptying the bin of deleted files.
 
 #[cfg(target_os = "linux")]
 mod linux;

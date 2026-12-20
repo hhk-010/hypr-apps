@@ -45,13 +45,16 @@ impl Default for Catalog {
 }
 
 impl Catalog {
-    /// The lists searched in `scope`, or all of them.
-    fn parts(&self, scope: Option<Scope>) -> Vec<&[Item]> {
+    /// What is searched in `scope`, or everything.
+    fn parts(&self, scope: Option<Scope>) -> Box<dyn Iterator<Item = &Item> + '_> {
         match scope {
-            None => vec![&self.apps, &self.commands, &self.external, &self.files, &self.keywords],
-            Some(Scope::Apps) => vec![&self.apps],
-            Some(Scope::Files) => vec![&self.files],
-            Some(Scope::Commands) => vec![&self.commands, &self.external],
+            None => Box::new(
+                self.apps.iter().chain(&self.commands).chain(&self.external).chain(&self.files).chain(&self.keywords),
+            ),
+            Some(Scope::Apps) => Box::new(self.apps.iter()),
+            Some(Scope::Files) => Box::new(self.files.iter()),
+            Some(Scope::Commands) => Box::new(self.commands.iter().chain(&self.external)),
+            Some(Scope::Power) => Box::new(self.commands.iter().filter(|item| is_power(item))),
         }
     }
 }
@@ -128,7 +131,7 @@ impl Searcher {
         usage: &Usage,
         query: &str,
     ) -> Vec<Ranked<'a>> {
-        self.rank(catalog.parts(scope).into_iter().flatten(), usage, query)
+        self.rank(catalog.parts(scope), usage, query)
     }
 
     fn rank<'a>(&mut self, items: impl Iterator<Item = &'a Item>, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
@@ -158,6 +161,10 @@ impl Searcher {
     }
 }
 
+fn is_power(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::Command(command) if command.is_power())
+}
+
 fn is_path_query(query: &str) -> bool {
     query.contains(['\\', '/'])
 }
@@ -184,7 +191,7 @@ fn bonus(item: &Item, usage: &Usage) -> u32 {
         ItemKind::App => APP_BONUS,
         ItemKind::Command(_) | ItemKind::External | ItemKind::Keyword => COMMAND_BONUS,
         ItemKind::Folder => FOLDER_BONUS,
-        ItemKind::File | ItemKind::Web | ItemKind::Calculation => 0,
+        ItemKind::File | ItemKind::Web | ItemKind::Calculation | ItemKind::Status => 0,
     };
     kind_bonus + usage_bonus(item, usage)
 }
@@ -210,6 +217,7 @@ fn suggestions(scope: Option<Scope>, catalog: &Catalog, usage: &Usage, limit: us
         None => most_opened_first(&catalog.apps, usage).into_iter().chain(&catalog.commands).collect(),
         Some(Scope::Apps) => most_opened_first(&catalog.apps, usage),
         Some(Scope::Commands) => catalog.commands.iter().chain(&catalog.external).collect(),
+        Some(Scope::Power) => catalog.parts(scope).collect(),
         Some(Scope::Files) => {
             let opened = catalog.files.iter().filter(|item| usage.count(&item.usage_key()) > 0);
             most_opened_first(opened, usage)
@@ -393,6 +401,7 @@ mod tests {
         let commands = found(Scope::Commands, "quit");
         assert!(commands.iter().all(|item| matches!(item.kind, ItemKind::Command(_) | ItemKind::External)));
         assert!(found(Scope::Files, "gg").is_empty(), "keywords belong to no scope");
+        assert_eq!(titles(&found(Scope::Power, "re")), ["Restart"], "not Reindex or Clear Clipboard History");
     }
 
     #[test]
@@ -400,10 +409,13 @@ mod tests {
         let mut usage = Usage::default();
         let report = Item::path(&path(r"D:\Docs\Report.pdf"), false);
         usage.record(&report.usage_key());
-        let suggested = |scope| Searcher::default().search_in(Some(scope), &catalog(), &usage, "", 10);
+        let suggested = |scope| Searcher::default().search_in(Some(scope), &catalog(), &usage, "", 20);
         assert_eq!(titles(&suggested(Scope::Files)), ["Report.pdf"]);
         assert_eq!(titles(&suggested(Scope::Apps)), ["Calculator", "Google Chrome", "Notepad", "Visual Studio Code"]);
         assert_eq!(suggested(Scope::Commands).len(), Command::ALL.len());
+        let power = suggested(Scope::Power);
+        assert_eq!(titles(&power)[..2], ["Lock", if cfg!(windows) { "Sleep" } else { "Suspend" }]);
+        assert_eq!(titles(&power)[2..], ["Restart", "Shut Down", "Sign Out"]);
     }
 
     #[test]

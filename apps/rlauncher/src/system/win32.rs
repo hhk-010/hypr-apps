@@ -1,16 +1,33 @@
-//! Restarting, shutting down and signing out of Windows, and emptying the
-//! Recycle Bin.
+//! Locking, sleeping, restarting, shutting down and signing out of Windows,
+//! and emptying the Recycle Bin.
 
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::thread;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Shell::{SHERB_NOCONFIRMATION, SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW};
 use windows::core::PCWSTR;
 
 use crate::log;
+
+pub fn lock() -> Result<()> {
+    unsafe { LockWorkStation() }.context("Windows would not lock")
+}
+
+/// Sleep, not hibernation, and apps may still object. The call returns only
+/// once the PC wakes up, so it is made on a thread of its own, after which
+/// the window is closed; a failure goes to the log.
+pub fn suspend_in_background() {
+    thread::spawn(|| {
+        if !unsafe { SetSuspendState(false, false, false) } {
+            log::warn("Windows would not go to sleep");
+        }
+    });
+}
 
 pub fn restart() -> Result<()> {
     shutdown_exe(&["/r", "/t", "0"])
