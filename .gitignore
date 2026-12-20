@@ -1,3 +1,5 @@
 /target
 # PDFium is downloaded by apps/rpdf/get-pdfium.ps1, not kept in git.
 /apps/rpdf/pdfium/
+# libmpv for Windows is downloaded by apps/rview/get-mpv.ps1, not kept in git.
+/apps/rview/mpv/
