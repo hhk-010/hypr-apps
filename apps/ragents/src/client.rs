@@ -3,16 +3,12 @@
 //! forget (the popup's `x`) or `--stop`. Each is one JSON message on the Unix
 //! socket, and nothing comes back, so a hook is done in a millisecond.
 //!
-//! When no copy answers, the first command to find that starts one, so the
-//! first hook after a login or an update brings it up.
+//! When no copy answers, the first command to find that starts one
+//! (`crates/resident`), so the first hook after a login or an update brings it
+//! up.
 
-use std::io::{self, Read, Write};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
+use std::io::{self, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,9 +18,6 @@ use crate::sessions::{HookEvent, Place};
 
 /// The longest message the running copy reads.
 pub const LONGEST: u64 = 1 << 20;
-/// How long a command waits for a copy it started to answer.
-const START_TRIES: u32 = 40;
-const START_PAUSE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -36,41 +29,12 @@ pub enum Message {
 }
 
 pub fn send(socket: &Path, message: &Message) -> io::Result<()> {
-    let mut stream = UnixStream::connect(socket)?;
-    let text = serde_json::to_vec(message).map_err(io::Error::other)?;
-    stream.write_all(&text)?;
-    stream.shutdown(std::net::Shutdown::Write)
+    resident::send(socket, &serde_json::to_vec(message).map_err(io::Error::other)?)
 }
 
 /// Sends `message`, starting the running copy first if none answers.
 pub fn deliver(socket: &Path, message: &Message) -> io::Result<()> {
-    if send(socket, message).is_ok() {
-        return Ok(());
-    }
-    start_running_copy()?;
-    let mut last = Err(io::Error::other("the running copy did not answer"));
-    for _ in 0..START_TRIES {
-        thread::sleep(START_PAUSE);
-        last = send(socket, message);
-        if last.is_ok() {
-            break;
-        }
-    }
-    last
-}
-
-/// In a process group of its own, so it outlives the hook that started it
-/// even when Claude Code stops that hook's group.
-fn start_running_copy() -> io::Result<()> {
-    Command::new(std::env::current_exe()?)
-        .arg("--serve")
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map(drop)
+    resident::deliver(socket, &serde_json::to_vec(message).map_err(io::Error::other)?, "--serve")
 }
 
 /// The message for a hook's JSON on stdin, with where the hook ran taken from

@@ -1,0 +1,511 @@
+//! The running copy (`rDictate --serve`). Its main thread takes the presses
+//! from the socket and owns the recording; a second thread owns Whisper and
+//! the typing, so the next recording can start while the last one is still
+//! being transcribed, and texts are typed in the order they were spoken.
+//!
+//! The model loads on that thread as soon as the copy starts, so a first
+//! press that starts the copy records at once and only its typing waits.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use resident::Resident;
+
+use crate::audio::{self, Verdict};
+use crate::config::{self, Config};
+use crate::cue::{self, Cue};
+use crate::keyboard;
+use crate::layout;
+use crate::microphone::{self, Recording};
+use crate::paths;
+use crate::transcribe::Whisper;
+
+/// The longest message read: a word.
+const LONGEST: u64 = 64;
+/// How often a forgotten recording is looked for.
+const TICK: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Message {
+    Start,
+    Stop,
+    Toggle,
+    /// Stops recording and types nothing.
+    Cancel,
+    Quit,
+}
+
+impl Message {
+    pub fn word(self) -> &'static str {
+        match self {
+            Message::Start => "start",
+            Message::Stop => "stop",
+            Message::Toggle => "toggle",
+            Message::Cancel => "cancel",
+            Message::Quit => "quit",
+        }
+    }
+
+    pub fn of(word: &[u8]) -> Option<Message> {
+        [Message::Start, Message::Stop, Message::Toggle, Message::Cancel, Message::Quit]
+            .into_iter()
+            .find(|message| message.word().as_bytes() == word.trim_ascii())
+    }
+}
+
+/// What the running copy does outside itself, apart for the tests.
+pub trait System {
+    fn muted(&mut self) -> bool;
+    fn listen(&mut self) -> Result<(), String>;
+    /// Ends the recording: what it heard at 16 kHz in one channel.
+    fn heard(&mut self) -> Vec<f32>;
+    fn cue(&mut self, cue: Cue);
+}
+
+/// A recording to transcribe, with the settings of when it was made.
+pub struct Job {
+    pub samples: Vec<f32>,
+    pub model: config::Model,
+    pub show: bool,
+}
+
+pub enum Next {
+    Wait,
+    Transcribe(Job),
+    Quit,
+}
+
+/// The presses: what each message does to the recording.
+pub struct Dictation<S: System> {
+    system: S,
+    config: Config,
+    config_file: PathBuf,
+    config_changed: Option<SystemTime>,
+    /// The config's problem, said once at the next recording.
+    problem: Option<String>,
+    since: Option<Instant>,
+}
+
+impl<S: System> Dictation<S> {
+    pub fn new(system: S, config_file: &Path) -> Self {
+        let (config, problem) = config::load(config_file);
+        let config_changed = modified(config_file);
+        Dictation { system, config, config_file: config_file.to_owned(), config_changed, problem, since: None }
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn take(&mut self, message: Message, now: Instant) -> Next {
+        match message {
+            Message::Start if self.since.is_none() => self.start(now),
+            Message::Toggle if self.since.is_none() => self.start(now),
+            Message::Stop | Message::Toggle => return self.stop(true),
+            Message::Cancel => return self.stop(false),
+            Message::Quit => {
+                self.stop(false);
+                return Next::Quit;
+            }
+            Message::Start => {}
+        }
+        Next::Wait
+    }
+
+    /// Stops a recording that ran past the longest.
+    pub fn tick(&mut self, now: Instant) -> Next {
+        let longest = Duration::from_secs(self.config.recording.longest_seconds);
+        match self.since {
+            Some(since) if now.duration_since(since) >= longest => self.stop(true),
+            _ => Next::Wait,
+        }
+    }
+
+    fn start(&mut self, now: Instant) {
+        let changed = modified(&self.config_file);
+        if changed != self.config_changed {
+            self.config_changed = changed;
+            (self.config, self.problem) = config::load(&self.config_file);
+        }
+        if self.system.muted() {
+            self.say(Cue::Muted);
+            return;
+        }
+        match self.system.listen() {
+            Ok(()) => {
+                self.since = Some(now);
+                let cue = self.problem.take().map_or(Cue::Listening, Cue::Problem);
+                self.say(cue);
+            }
+            Err(problem) => self.say(Cue::Problem(problem)),
+        }
+    }
+
+    fn stop(&mut self, keep: bool) -> Next {
+        if self.since.take().is_none() {
+            return Next::Wait;
+        }
+        let samples = self.system.heard();
+        if !keep {
+            self.say(Cue::Cancelled);
+            return Next::Wait;
+        }
+        let recording = self.config.recording;
+        match audio::judge(&samples, recording.shortest_seconds, recording.quiet_peak) {
+            Verdict::TooShort => self.say(Cue::Cancelled),
+            Verdict::Quiet => self.say(Cue::HeardNothing),
+            Verdict::Speech => {
+                return Next::Transcribe(Job { samples, model: self.config.model.clone(), show: self.config.cue.show });
+            }
+        }
+        Next::Wait
+    }
+
+    fn say(&mut self, cue: Cue) {
+        if self.config.cue.show || matches!(cue, Cue::Problem(_)) {
+            self.system.cue(cue);
+        }
+    }
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
+}
+
+/// The transcribing side, apart for the tests.
+pub trait Scribe {
+    /// The model in `path`, loading it if it is not the one held.
+    fn ready(&mut self, path: &Path) -> Result<(), String>;
+    fn transcribe(&mut self, samples: &[f32], model: &config::Model) -> Result<String, String>;
+    fn type_text(&mut self, text: &str) -> Result<(), String>;
+    fn cue(&mut self, cue: Cue);
+}
+
+/// One recording through to typed text.
+pub fn work(job: &Job, scribe: &mut impl Scribe) {
+    if let Err(problem) = scribe.ready(&job.model.path()) {
+        return say(scribe, job.show, Cue::Problem(problem));
+    }
+    say(scribe, job.show, Cue::Transcribing);
+    let cue = match scribe.transcribe(&job.samples, &job.model) {
+        Err(problem) => Cue::Problem(problem),
+        Ok(text) if text.is_empty() => Cue::HeardNothing,
+        // A space after, so the next dictation does not run into this one.
+        Ok(text) => match scribe.type_text(&format!("{text} ")) {
+            Ok(()) => Cue::Typed,
+            Err(problem) => Cue::Problem(problem),
+        },
+    };
+    say(scribe, job.show, cue);
+}
+
+/// A problem shows even with the cues off.
+fn say(scribe: &mut impl Scribe, show: bool, cue: Cue) {
+    if show || matches!(cue, Cue::Problem(_)) {
+        scribe.cue(cue);
+    }
+}
+
+/// The real system: cpal, wpctl and Noctalia's OSD.
+#[derive(Default)]
+struct Machine {
+    recording: Option<Recording>,
+}
+
+impl System for Machine {
+    fn muted(&mut self) -> bool {
+        microphone::muted()
+    }
+
+    fn listen(&mut self) -> Result<(), String> {
+        self.recording = Some(Recording::start()?);
+        Ok(())
+    }
+
+    fn heard(&mut self) -> Vec<f32> {
+        self.recording.take().map(Recording::finish).unwrap_or_default()
+    }
+
+    fn cue(&mut self, cue: Cue) {
+        cue::show(&cue);
+    }
+}
+
+/// The real scribe: whisper.cpp and the virtual keyboard.
+#[derive(Default)]
+pub struct Desk {
+    whisper: Option<Whisper>,
+}
+
+impl Scribe for Desk {
+    fn ready(&mut self, path: &Path) -> Result<(), String> {
+        if self.whisper.as_ref().is_none_or(|whisper| whisper.path() != path) {
+            self.whisper = None;
+            self.whisper = Some(Whisper::load(path)?);
+        }
+        Ok(())
+    }
+
+    fn transcribe(&mut self, samples: &[f32], model: &config::Model) -> Result<String, String> {
+        self.whisper.as_ref().ok_or("no model")?.transcribe(samples, model)
+    }
+
+    fn type_text(&mut self, text: &str) -> Result<(), String> {
+        keyboard::type_text(text, layout::current().as_deref(), &paths::scratch_folder())
+    }
+
+    fn cue(&mut self, cue: Cue) {
+        cue::show(&cue);
+    }
+}
+
+pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
+    let Some(mut resident) = Resident::claim(socket).map_err(|error| format!("{}: {error}", socket.display()))? else {
+        return Ok(());
+    };
+    let messages = resident.messages(LONGEST);
+    let mut dictation = Dictation::new(Machine::default(), config_file);
+
+    let (jobs, queue) = mpsc::channel::<Job>();
+    let first_model = dictation.config().model.path();
+    let scribe = thread::spawn(move || transcribe_all(&first_model, &queue));
+
+    loop {
+        let next = match messages.recv_timeout(TICK) {
+            Ok(word) => match Message::of(&word) {
+                Some(message) => dictation.take(message, Instant::now()),
+                None => Next::Wait,
+            },
+            Err(RecvTimeoutError::Timeout) => dictation.tick(Instant::now()),
+            Err(RecvTimeoutError::Disconnected) => Next::Quit,
+        };
+        match next {
+            Next::Wait => {}
+            Next::Transcribe(job) => {
+                let _ = jobs.send(job);
+            }
+            Next::Quit => break,
+        }
+    }
+    // The socket goes first, so a press now starts a new copy, while this one
+    // types what it was already given.
+    drop(resident);
+    drop(jobs);
+    let _ = scribe.join();
+    Ok(())
+}
+
+fn transcribe_all(first_model: &Path, queue: &Receiver<Job>) {
+    let mut desk = Desk::default();
+    // Loaded now, before the first press needs it; a failure is said then.
+    let _ = desk.ready(first_model);
+    for job in queue {
+        work(&job, &mut desk);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        muted: bool,
+        refuse: Option<String>,
+        listening: bool,
+        sound: Vec<f32>,
+        cues: Vec<Cue>,
+    }
+
+    impl System for Fake {
+        fn muted(&mut self) -> bool {
+            self.muted
+        }
+
+        fn listen(&mut self) -> Result<(), String> {
+            match self.refuse.clone() {
+                Some(problem) => Err(problem),
+                None => {
+                    self.listening = true;
+                    Ok(())
+                }
+            }
+        }
+
+        fn heard(&mut self) -> Vec<f32> {
+            assert!(self.listening, "stopped a recording that never started");
+            self.listening = false;
+            self.sound.clone()
+        }
+
+        fn cue(&mut self, cue: Cue) {
+            self.cues.push(cue);
+        }
+    }
+
+    fn speech() -> Vec<f32> {
+        (0..audio::RATE).map(|index| if index % 100 == 0 { 0.3 } else { 0.0 }).collect()
+    }
+
+    fn dictation(fake: Fake) -> (tempfile::TempDir, Dictation<Fake>) {
+        let folder = tempfile::tempdir().unwrap();
+        let dictation = Dictation::new(fake, &folder.path().join("config.toml"));
+        (folder, dictation)
+    }
+
+    #[test]
+    fn a_press_records_and_its_release_hands_over_the_sound() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        let now = Instant::now();
+        assert!(matches!(dictation.take(Message::Start, now), Next::Wait));
+        assert!(dictation.system.listening);
+        // A second press while recording changes nothing.
+        assert!(matches!(dictation.take(Message::Start, now), Next::Wait));
+        let Next::Transcribe(job) = dictation.take(Message::Stop, now) else { panic!("nothing to transcribe") };
+        assert_eq!(job.samples.len(), audio::RATE as usize);
+        assert!(job.model.prompt.contains("aetiology"));
+        assert_eq!(dictation.system.cues, vec![Cue::Listening]);
+        // A release with nothing recording does nothing.
+        assert!(matches!(dictation.take(Message::Stop, now), Next::Wait));
+    }
+
+    #[test]
+    fn toggle_starts_then_stops() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        let now = Instant::now();
+        assert!(matches!(dictation.take(Message::Toggle, now), Next::Wait));
+        assert!(matches!(dictation.take(Message::Toggle, now), Next::Transcribe(_)));
+        assert!(matches!(dictation.take(Message::Toggle, now), Next::Wait));
+        assert!(dictation.system.listening);
+    }
+
+    #[test]
+    fn a_tap_silence_and_cancel_type_nothing() {
+        let (_folder, mut dictation) = dictation(Fake { sound: vec![0.3; 1_000], ..Fake::default() });
+        let now = Instant::now();
+        dictation.take(Message::Start, now);
+        assert!(matches!(dictation.take(Message::Stop, now), Next::Wait));
+        dictation.system.sound = vec![0.0; 32_000];
+        dictation.take(Message::Start, now);
+        assert!(matches!(dictation.take(Message::Stop, now), Next::Wait));
+        dictation.system.sound = speech();
+        dictation.take(Message::Start, now);
+        assert!(matches!(dictation.take(Message::Cancel, now), Next::Wait));
+        let expected =
+            [Cue::Listening, Cue::Cancelled, Cue::Listening, Cue::HeardNothing, Cue::Listening, Cue::Cancelled];
+        assert_eq!(dictation.system.cues, expected);
+    }
+
+    #[test]
+    fn a_muted_or_missing_microphone_says_so() {
+        let (_folder, mut dictation) = dictation(Fake { muted: true, ..Fake::default() });
+        dictation.take(Message::Start, Instant::now());
+        assert!(!dictation.system.listening);
+        dictation.system.muted = false;
+        dictation.system.refuse = Some("no microphone".to_owned());
+        dictation.take(Message::Start, Instant::now());
+        assert!(matches!(dictation.take(Message::Stop, Instant::now()), Next::Wait));
+        assert_eq!(dictation.system.cues, vec![Cue::Muted, Cue::Problem("no microphone".to_owned())]);
+    }
+
+    #[test]
+    fn a_forgotten_recording_is_stopped_at_the_longest() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        let start = Instant::now();
+        dictation.take(Message::Start, start);
+        assert!(matches!(dictation.tick(start + Duration::from_secs(299)), Next::Wait));
+        assert!(matches!(dictation.tick(start + Duration::from_secs(300)), Next::Transcribe(_)));
+        assert!(matches!(dictation.tick(start + Duration::from_secs(400)), Next::Wait));
+    }
+
+    #[test]
+    fn quit_ends_a_recording_without_typing() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        dictation.take(Message::Start, Instant::now());
+        assert!(matches!(dictation.take(Message::Quit, Instant::now()), Next::Quit));
+        assert!(!dictation.system.listening);
+    }
+
+    #[test]
+    fn a_changed_config_applies_at_the_next_press_and_a_broken_one_is_said_once() {
+        let (folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        let file = folder.path().join("config.toml");
+        std::fs::write(&file, "[model]\nprompt = \"Keratoconus.\"\n[cue]\nshow = false\n").unwrap();
+        // Make sure the change is seen even on a coarse clock.
+        let later = SystemTime::now() + Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        dictation.take(Message::Start, Instant::now());
+        let Next::Transcribe(job) = dictation.take(Message::Stop, Instant::now()) else { panic!() };
+        assert_eq!((job.model.prompt.as_str(), job.show), ("Keratoconus.", false));
+        assert!(dictation.system.cues.is_empty());
+
+        std::fs::write(&file, "[cue]\nshwo = true\n").unwrap();
+        let later = later + Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        dictation.take(Message::Start, Instant::now());
+        dictation.take(Message::Stop, Instant::now());
+        dictation.take(Message::Start, Instant::now());
+        assert!(matches!(&dictation.system.cues[0], Cue::Problem(problem) if problem.contains("shwo")));
+        assert_eq!(dictation.system.cues[1], Cue::Listening);
+    }
+
+    #[test]
+    fn messages_are_plain_words() {
+        assert_eq!(Message::of(b"start\n"), Some(Message::Start));
+        assert_eq!(Message::of(b"quit"), Some(Message::Quit));
+        assert_eq!(Message::of(b"begin"), None);
+    }
+
+    #[derive(Default)]
+    struct FakeScribe {
+        missing: bool,
+        heard: String,
+        typed: Vec<String>,
+        cues: Vec<Cue>,
+    }
+
+    impl Scribe for FakeScribe {
+        fn ready(&mut self, path: &Path) -> Result<(), String> {
+            if self.missing { Err(format!("No speech model at {}", path.display())) } else { Ok(()) }
+        }
+
+        fn transcribe(&mut self, _: &[f32], _: &config::Model) -> Result<String, String> {
+            Ok(self.heard.clone())
+        }
+
+        fn type_text(&mut self, text: &str) -> Result<(), String> {
+            self.typed.push(text.to_owned());
+            Ok(())
+        }
+
+        fn cue(&mut self, cue: Cue) {
+            self.cues.push(cue);
+        }
+    }
+
+    fn job(show: bool) -> Job {
+        Job { samples: speech(), model: config::Model::default(), show }
+    }
+
+    #[test]
+    fn what_was_heard_is_typed_with_a_space_after() {
+        let mut scribe = FakeScribe { heard: "The cornea thinned.".to_owned(), ..FakeScribe::default() };
+        work(&job(true), &mut scribe);
+        assert_eq!(scribe.typed, vec!["The cornea thinned. "]);
+        assert_eq!(scribe.cues, vec![Cue::Transcribing, Cue::Typed]);
+    }
+
+    #[test]
+    fn nothing_heard_or_no_model_types_nothing() {
+        let mut scribe = FakeScribe::default();
+        work(&job(true), &mut scribe);
+        scribe.missing = true;
+        work(&job(false), &mut scribe);
+        assert!(scribe.typed.is_empty());
+        assert_eq!(scribe.cues[..2], [Cue::Transcribing, Cue::HeardNothing]);
+        // A problem shows even with cues off.
+        assert!(matches!(&scribe.cues[2], Cue::Problem(problem) if problem.contains("No speech model")));
+    }
+}

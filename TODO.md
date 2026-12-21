@@ -78,16 +78,18 @@ Linux types with the `dictate` script (`pw-record`, `whisper-cli`, `wtype`), whi
 press. One resident program keeps the model in memory, so text arrives sooner after the key is released. Name it
 `rDictate` in `apps/rdictate`.
 
-- [ ] Record from the default microphone with `cpal` while the push-to-talk key is held (Right Alt), at 16 kHz mono
+- [x] Record from the default microphone with `cpal` while the push-to-talk key is held (Right Alt), at 16 kHz mono
       as Whisper wants.
-- [ ] Transcribe with `whisper-rs` (whisper.cpp), the model loaded once at start from the same
+- [x] Transcribe with `whisper-rs` (whisper.cpp), the model loaded once at start from the same
       `ggml-base.en.bin` the script uses, and a `get-model` script that fetches and checks it as `get-pdfium` does.
-- [ ] An initial prompt of expected words from the config, seeded with the medical terms of nvim's
+- [x] An initial prompt of expected words from the config, seeded with the medical terms of nvim's
       `medical.utf-8.spl`, for thesis work.
-- [ ] Type the text into the focused window through a Wayland virtual keyboard. Give the virtual keyboard's keymap a layout name and check whether that makes `noctalia-layout-resync` unnecessary.
-- [ ] Start and stop through the running copy (`rDictate --start`, `--stop`, `--toggle`), so the dotfiles bind the
+- [x] Type the text into the focused window through a Wayland virtual keyboard. Give the virtual keyboard's keymap
+      a layout name and check whether that makes `noctalia-layout-resync` unnecessary. (Named after the real
+      keyboard's layout, dictation no longer upsets the bar; the script stays for Noctalia's own paste keyboard.)
+- [x] Start and stop through the running copy (`rDictate --start`, `--stop`, `--toggle`), so the dotfiles bind the
       key; a small cue on screen while recording.
-- [ ] `install.sh`, README, root README and CLAUDE.md; then drop the `dictate` script.
+- [x] `install.sh`, README, root README and CLAUDE.md; then drop the `dictate` script.
 
 ## rAgents: Claude Code's sessions and usage
 

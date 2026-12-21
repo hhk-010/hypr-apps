@@ -13,9 +13,10 @@ rather than for sharing.
 | [rTasks](apps/rtasks/)       | Todoist's app       | Todoist's lists, search and quick add with Vim keys |
 | [rShelf](apps/rshelf/)       | Obsidian Bases      | The vault's anime, books, games and movies          |
 | [rAgents](apps/ragents/)     | Claude Code scripts | What each Claude Code session does, and the limits  |
+| [rDictate](apps/rdictate/)   | The dictate script  | Hold a key, talk, and it is typed                   |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`,
-`rAgents`. The program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
+`rAgents`, `rDictate`. The program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 ## Layout
@@ -31,7 +32,8 @@ status line, dialogs and window that rPDF and rView share.
 [crates/bitwarden](crates/bitwarden/) and [crates/todoist](crates/todoist/) are
 rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
 keywords use too; [crates/fake-server](crates/fake-server/) stands in for both
-in their tests.
+in their tests. [crates/resident](crates/resident/) is the socket to the one
+running copy that rAgents and rDictate each keep.
 
 ## Build and test
 

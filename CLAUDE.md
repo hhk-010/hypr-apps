@@ -16,7 +16,7 @@ Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Proj
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
-usage plugin). The `[[bin]]` name keeps that spelling; the folder
+usage plugin), `rDictate` (replaces the dotfiles' `dictate` script). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -50,6 +50,8 @@ RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and
 RSHELF_HOME=/tmp/rshelf cargo run -p rshelf     # a copy with its own config and covers
 ./apps/ragents/install.sh                       # Linux: install to ~/.local, stop the running copy
 RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, state file and running copy
+./apps/rdictate/install.sh                      # Linux: install to ~/.local, fetch the model, stop the running copy
+RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle   # a copy with its own config and running copy
 cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
@@ -244,7 +246,7 @@ The parts that span several files:
 - **Two halves.** `rAgents --hook` and `--status-line` are short-lived: each sends one JSON message
   (`client::Message`) on `$XDG_RUNTIME_DIR/rAgents.sock` and exits, and nothing comes back. The first to find no
   running copy starts `rAgents --serve` in its own process group; a lock beside the socket keeps a second from
-  starting. The running copy (`server.rs`) takes the messages in the order they came, and each change sets the tmux
+  starting. The socket, the lock and the starting are `crates/resident`, shared with rDictate. The running copy (`server.rs`) takes the messages in the order they came, and each change sets the tmux
   mark (`tmux.rs`) and plays a chime through the `Effects` trait, which the tests replace with a recorder.
 - **`sessions.rs` and `board.rs` are pure.** `sessions.rs` is claude-chime's rules (a late `PostToolUse` doesn't
   restart a finished turn, another agent's tool doesn't clear an open question, `PermissionRequest` only notes the
@@ -259,6 +261,28 @@ The parts that span several files:
   `hyprctl`.
 - **Linux only**: on other systems it builds as a stub, and its dependencies are `cfg(unix)`, so the workspace still
   builds for Windows.
+
+## rDictate architecture
+
+- **A running copy holds the model.** `--start`, `--stop`, `--toggle` and `--cancel` send one word on
+  `$XDG_RUNTIME_DIR/rDictate.sock` through `crates/resident` (only `--start` and `--toggle` start a copy), taking
+  turns on a `.press` lock so a quick tap's stop never passes its start. In the copy (`server.rs`) the main thread
+  owns the cpal recording (`cpal::Stream` is not `Send`) and `Dictation` decides what each press does; a second
+  thread owns Whisper (`transcribe.rs`, whisper-rs) and the typing, takes `Job`s in order and runs `work`. The model
+  loads on that thread at start. The `System` and `Scribe` traits are what the tests replace.
+- **Pure parts**: `audio.rs` (mono, resampling to 16 kHz, tap or silence or speech), `text.rs` (Whisper's sound
+  notes dropped), `keymap.rs`, `layout.rs`'s parsing, `wav.rs`.
+- **Typing** is zwp_virtual_keyboard_v1 (`keyboard.rs`), connected afresh for each text. `keymap.rs` gives each
+  character its own key, at most 200 per keymap (X11 programs stop at key 255), and names the layout after the real
+  keyboard's (`hyprctl devices -j`), so Noctalia's bar does not show "--". An empty `modifiers` is sent after each
+  keymap: without it the compositor hands the program the keymap only with the first key, which is then lost. A
+  30 ms pause before the first key covers a seat that had no keyboard (headless sway): the program sets its own up
+  only once the virtual one appears, and lost a first letter in two of ten typings without it.
+- **whisper.cpp is built from source** by whisper-rs-sys, which needs CMake and libclang. `get-model.sh` fetches
+  `ggml-base.en.bin` with its hash, the one the dotfiles' install.sh used to fetch.
+- **Testing the real thing**: the typing under a headless sway with foot running `cat > file` (`--type`); the
+  microphone through PipeWire, with WirePlumber and a `pw-loopback` virtual source fed by `pw-play`, for the
+  ignored test and a `--start`/`--stop` run.
 
 ## crates/viewer
 

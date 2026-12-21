@@ -150,8 +150,9 @@ RAGENTS_HOME=/tmp/ragents cargo run -p ragents
 | `keys.rs`, `footer.rs` | Pure: the popup's keys and the hints under its status line                  |
 | `config.rs`, `paths.rs` | The settings, and where the files are                                     |
 
-The socket is `$XDG_RUNTIME_DIR/rAgents.sock`, with a lock beside it so two
-hooks that find no copy at once start only one. A hook sends one JSON message
+The socket is `$XDG_RUNTIME_DIR/rAgents.sock`, reached through
+[crates/resident](../../crates/resident/), which rDictate uses too, with a lock
+beside it so two hooks that find no copy at once start only one. A hook sends one JSON message
 and nothing comes back, so it is done in a few milliseconds, and Claude Code
 runs the hooks in order, so their events arrive in order. On other systems
 than Linux rAgents builds as a stub that says so, only so the workspace still

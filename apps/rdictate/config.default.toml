@@ -1,0 +1,36 @@
+# rDictate's settings. rDictate wrote this file on its first run; a mistake in
+# it never stops rDictate, which then uses the defaults and says what was wrong
+# on screen. The running copy reads the file again at the next recording after
+# it changes.
+
+[model]
+# whisper.cpp's model, loaded once when the running copy starts. get-model.sh
+# fetches base.en here, the one the old dictate script used.
+file = "~/.local/share/whisper/ggml-base.en.bin"
+# Threads for a transcription; 0 uses every core.
+threads = 0
+# Words Whisper should expect, which it then spells as written here. Whisper
+# reads only the last 224 or so tokens (about 150 words), so keep it short: a
+# sentence or two of the words it gets wrong. These are from the medical
+# dictionary Neovim spells with (hunspell-en-med-glut), in its spelling.
+prompt = """Medical thesis dictation. Pathophysiology, aetiology, histopathology and comorbidity; \
+perioperative, intraoperative and postoperative care; laparoscopic cholecystectomy, appendicectomy and \
+anastomosis; colorectal adenocarcinoma and metastasis; sepsis, thrombosis, embolism, tachycardia and \
+bradycardia; oesophageal carcinoma; keratoconus, corneal topography, intraocular pressure, \
+phacoemulsification, astigmatism, glaucoma and retinopathy; otitis media, rhinosinusitis, tonsillectomy \
+and septoplasty; morbidity and mortality."""
+
+[recording]
+# A press shorter than this is taken for an accident and typed nothing.
+shortest_seconds = 0.4
+# A recording whose loudest sample stays under this (0 to 1) is silence:
+# Whisper would hear words in it ("you", "Thank you."), so it is dropped.
+quiet_peak = 0.01
+# A recording still going after this long has lost its key release (a crash
+# of the shell, a bind reloaded mid-press): it is stopped and typed.
+longest_seconds = 300
+
+[cue]
+# Noctalia's OSD says what rDictate is doing (listening, transcribing, typed),
+# or a notification on another shell.
+show = true

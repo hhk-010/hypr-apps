@@ -6,10 +6,7 @@
 //! One copy runs per home: a lock beside the socket keeps a second from
 //! starting when two hooks find none at once.
 
-use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -165,29 +162,16 @@ pub fn now() -> u64 {
 /// Runs the copy for this home until `--stop`. Returns at once, with nothing
 /// to say, when another copy already runs.
 pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(), String> {
-    if let Some(folder) = socket.parent() {
-        fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    }
-    let lock = File::create(socket.with_extension("lock")).map_err(|error| error.to_string())?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => return Ok(()),
-        Err(fs::TryLockError::Error(error)) => return Err(error.to_string()),
-    }
-    // Held, so no copy is listening: a socket left here is a crashed one's.
-    match fs::remove_file(socket) {
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.to_string()),
-        _ => {}
-    }
-    let listener = UnixListener::bind(socket).map_err(|error| format!("{}: {error}", socket.display()))?;
-    let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
-
+    let Some(mut resident) =
+        resident::Resident::claim(socket).map_err(|error| format!("{}: {error}", socket.display()))?
+    else {
+        return Ok(());
+    };
     let (sender, messages) = mpsc::channel();
+    let raw = resident.messages(LONGEST);
     thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut text = Vec::new();
-            if stream.take(LONGEST).read_to_end(&mut text).is_ok()
-                && let Ok(message) = serde_json::from_slice::<Message>(&text)
+        for text in raw {
+            if let Ok(message) = serde_json::from_slice::<Message>(&text)
                 && sender.send(message).is_err()
             {
                 break;
@@ -217,8 +201,7 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
         }
         server.settle(now());
     }
-    let _ = fs::remove_file(socket);
-    drop(lock);
+    drop(resident);
     Ok(())
 }
 
