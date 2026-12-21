@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::todoist::{Due, Resources, Task};
+use todoist::{Due, Resources, Task};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -62,7 +62,7 @@ impl Board {
         projects.sort_by(|a, b| a.order.compare(&b.order));
         let mut labels: Vec<_> = resources.labels.into_iter().filter(|label| !label.is_deleted).collect();
         labels.sort_by(|a, b| a.order.compare(&b.order));
-        let live = |mut filters: Vec<crate::todoist::Filter>| {
+        let live = |mut filters: Vec<todoist::Filter>| {
             filters.retain(|filter| !filter.is_deleted);
             filters.sort_by(|a, b| a.order.compare(&b.order));
             filters
@@ -280,7 +280,7 @@ pub fn colour_of(name: &str) -> Option<[u8; 3]> {
 pub mod tests {
     use super::*;
 
-    use crate::todoist::{Filter, Label, Order, Project, Section};
+    use todoist::{Filter, Label, Order, Project, Section};
 
     pub fn task(id: &str, project: &str) -> Task {
         Task {

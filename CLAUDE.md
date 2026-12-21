@@ -185,11 +185,11 @@ The parts that span several files:
   `Resources`, `Tasks`, a `Filter` per saved filter, then `Loaded`, so the lists show before the tasks. Loads
   waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
   it again once when Todoist answers 401 or 403.
-- **The token comes from Bitwarden through `bw serve`** (`bitwarden.rs`) on `127.0.0.1:<port>`, not from a file.
+- **The token comes from Bitwarden through `bw serve`** (`crates/bitwarden`, shared with rLauncher) on `127.0.0.1:<port>`, not from a file.
   rTasks starts `bw serve` only when nothing answers on the port (Noctalia's Bitwarden plugin runs it on Linux),
   and a locked vault opens the master-password line, sent to `/unlock`. `bw serve` answers failures with a 400
   and a JSON reason, so its agent has `http_status_as_error(false)`.
-- **Todoist's API v1** (`todoist.rs`): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
+- **Todoist's API v1** (`crates/todoist`, shared with rLauncher): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
   `GET /tasks/filter` a page of 200 at a time with `next_cursor`, `POST /tasks/{id}/close`, `POST /tasks/{id}`
   for labels and `POST /tasks/quick` for quick add. The `todoist-edge` Noctalia panel in the linux-dotfiles repo
   made the same calls first.
@@ -202,7 +202,7 @@ The parts that span several files:
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
   rPDF; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
   full load) gives a fresh start something to show.
-- **Testing:** `fake_server.rs` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
+- **Testing:** `crates/fake-server` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
   real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,
   lavapipe) where there is no GPU, since GPUI draws through Vulkan; with no `bw` it shows the cache and says `bw`
   is missing. sway's headless seat has no pointer, so clicks cannot be tested there.

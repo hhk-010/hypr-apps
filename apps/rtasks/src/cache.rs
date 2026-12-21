@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, FilterTasks};
-use crate::todoist::{Resources, Task};
+use todoist::{Resources, Task};
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Snapshot {

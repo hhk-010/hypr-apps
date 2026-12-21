@@ -25,8 +25,8 @@ use crate::board::{Board, Kind, ListKey, due_text};
 use crate::config::Config;
 use crate::footer::{self, Context as Hints};
 use crate::keys::{Action, Input, Keys, input_of};
-use crate::todoist::{Task, task_address};
 use crate::worker::{Reply, Request, Trouble};
+use todoist::{Task, task_address};
 
 /// A load older than this is redone when the window comes back into focus.
 const STALE: Duration = Duration::from_secs(60);

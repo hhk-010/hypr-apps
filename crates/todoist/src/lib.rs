@@ -1,7 +1,11 @@
-//! Todoist's API (v1), only as far as the window uses it: the projects,
-//! sections, labels and filters in one sync call, every active task a page at
-//! a time, a filter's tasks, and the three changes rTasks makes (tick off, set
-//! labels, quick add). The token comes from Bitwarden; see `bitwarden.rs`.
+//! Todoist's API (v1), only as far as rTasks and rLauncher use it: the
+//! projects, sections, labels and filters in one sync call, every active task
+//! a page at a time, a filter's tasks, and three changes (tick off, set
+//! labels, quick add). The token comes from Bitwarden; see the bitwarden
+//! crate.
+//!
+//! HTTPS goes through rustls with no provider of its own: the program installs
+//! ring's as the process default before the first call.
 
 use std::fmt;
 use std::time::Duration;
@@ -289,7 +293,7 @@ pub fn task_address(id: &str) -> String {
 mod tests {
     use super::*;
 
-    use crate::fake_server::{FakeServer, Reply, Request};
+    use fake_server::{FakeServer, Reply, Request};
 
     fn body(request: &Request) -> serde_json::Value {
         serde_json::from_str(&request.body).unwrap()

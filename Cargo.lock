@@ -636,6 +636,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitwarden"
+version = "0.1.0"
+dependencies = [
+ "fake_server",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1693,6 +1703,13 @@ dependencies = [
  "rayon-core",
  "smallvec",
  "zune-inflate",
+]
+
+[[package]]
+name = "fake_server"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -5044,7 +5061,9 @@ name = "rtasks"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "bitwarden",
  "chrono",
+ "fake_server",
  "gpui",
  "gpui_platform_linux",
  "gpui_platform_windows",
@@ -5052,8 +5071,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "todoist",
  "toml",
- "ureq",
  "viewer",
 ]
 
@@ -5880,6 +5899,16 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "todoist"
+version = "0.1.0"
+dependencies = [
+ "fake_server",
+ "serde",
+ "serde_json",
+ "ureq",
+]
 
 [[package]]
 name = "tokio"

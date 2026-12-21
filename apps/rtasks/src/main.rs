@@ -6,16 +6,12 @@
 #![windows_subsystem = "windows"]
 
 mod app;
-mod bitwarden;
 mod board;
 mod cache;
 mod config;
-#[cfg(test)]
-mod fake_server;
 mod footer;
 mod keys;
 mod paths;
-mod todoist;
 mod worker;
 
 use std::env;

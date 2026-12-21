@@ -1,0 +1,8 @@
+[package]
+name = "fake_server"
+version = "0.1.0"
+edition = "2024"
+description = "A canned HTTP server for tests, standing in for Todoist and bw serve."
+
+[dependencies]
+serde_json = "1.0.154"

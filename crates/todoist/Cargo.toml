@@ -1,0 +1,20 @@
+[package]
+name = "todoist"
+version = "0.1.0"
+edition = "2024"
+description = "Todoist's API (v1) as far as rTasks and rLauncher use it."
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# HTTPS with rustls, whose provider (ring) each program installs at start:
+# ureq's default, aws-lc-rs, would also need CMake and NASM on Windows.
+ureq = { version = "3.6.0", default-features = false, features = [
+    "gzip",
+    "json",
+    "rustls-no-provider",
+    "rustls-webpki-roots",
+] }
+
+[dev-dependencies]
+fake_server = { path = "../fake-server" }

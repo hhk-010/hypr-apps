@@ -1,12 +1,13 @@
-//! The Todoist API token, read from Bitwarden through `bw serve`, the local
-//! API of Bitwarden's command line tool. Nothing is written to disk: the token
-//! lives in the worker thread's memory while rTasks runs.
+//! The Bitwarden vault through `bw serve`, the local API of Bitwarden's
+//! command line tool: rTasks' Todoist token, and rLauncher's passwords.
+//! Nothing is written to disk: what is read lives in the caller's memory.
 //!
-//! The item is a Login with the token as its password, or a Secure Note holding
-//! just the token. On Linux Noctalia's Bitwarden plugin normally runs `bw serve`
-//! already; where nothing does, rTasks starts it, on the same port, so the
-//! vault stays unlocked for both. A locked vault is unlocked with the master
-//! password typed into rTasks, sent only to `bw serve` on this machine.
+//! A token's item is a Login with the token as its password, or a Secure Note
+//! holding just the token. On Linux Noctalia's Bitwarden plugin normally runs
+//! `bw serve` already; where nothing does, the first call starts it, on the
+//! same port, so the vault stays unlocked for all of them. A locked vault is
+//! unlocked with the master password typed into the program, sent only to
+//! `bw serve` on this machine.
 
 use std::fmt;
 use std::process::{Command, Stdio};
@@ -197,7 +198,7 @@ fn hide_console(_command: &mut Command) {}
 mod tests {
     use super::*;
 
-    use crate::fake_server::{FakeServer, Reply};
+    use fake_server::{FakeServer, Reply};
 
     fn listed(items: Value) -> Value {
         serde_json::json!({ "success": true, "data": { "object": "list", "data": items } })

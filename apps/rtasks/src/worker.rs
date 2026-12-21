@@ -13,10 +13,10 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use crate::bitwarden::{self, Bitwarden};
 use crate::board::FilterTasks;
 use crate::cache::{self, Snapshot};
-use crate::todoist::{self, Resources, Task, Todoist};
+use bitwarden::Bitwarden;
+use todoist::{self, Resources, Task, Todoist};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
@@ -209,7 +209,7 @@ mod tests {
 
     use std::time::Duration;
 
-    use crate::fake_server::{FakeServer, Reply as Canned};
+    use fake_server::{FakeServer, Reply as Canned};
 
     fn token_list() -> serde_json::Value {
         serde_json::json!({ "success": true, "data": { "data": [{ "name": "Todoist API token", "notes": "t" }] } })

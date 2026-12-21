@@ -156,7 +156,7 @@ cargo test -p rtasks
 cargo clippy -p rtasks --all-targets -- -D warnings
 ```
 
-The tests need no Todoist account and no Bitwarden: `fake_server.rs` stands in
+The tests need no Todoist account and no Bitwarden: `crates/fake-server` stands in
 for both on a local port and keeps what it was sent. They cover the API calls
 (paging, the token header, a turned-down token), reading the token from
 Bitwarden (a missing item, a locked vault, unlocking), the worker thread's

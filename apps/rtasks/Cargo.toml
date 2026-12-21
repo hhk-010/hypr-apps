@@ -10,6 +10,10 @@ name = "rTasks"
 path = "src/main.rs"
 
 [dependencies]
+# The API token from Bitwarden through bw serve, and Todoist's API, shared
+# with rLauncher's pw and todo keywords.
+bitwarden = { path = "../../crates/bitwarden" }
+todoist = { path = "../../crates/todoist" }
 # The worker thread's wake-ups, which the window awaits on its own thread.
 async-channel = "2.5.0"
 # Today's date in local time, which decides "Today", "Tomorrow" and overdue.
@@ -18,18 +22,12 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 # of it on a new app. Wayland only on Linux, as the other apps; on Windows the
 # manifest makes it sharp on a scaled screen, and is built with MinGW's windres.
 gpui = { version = "0.3.0", default-features = false, features = ["wayland", "windows-manifest"] }
-# HTTPS with rustls on ring, whose C builds with the GNU toolchain; ureq's
-# default provider, aws-lc-rs, would also need CMake and NASM on Windows.
+# HTTPS with rustls on ring, installed as the process default for the
+# todoist crate's calls; see main.rs.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 toml = "1.2.3"
-ureq = { version = "3.6.0", default-features = false, features = [
-    "gzip",
-    "json",
-    "rustls-no-provider",
-    "rustls-webpki-roots",
-] }
 # The key reader, the typed line, the palette and the crash message, shared
 # with rPDF and rView; not their egui window.
 viewer = { path = "../../crates/viewer", default-features = false }
@@ -44,4 +42,5 @@ gpui_platform_linux = { version = "0.3.0", default-features = false, features = 
 gpui_platform_windows = { version = "0.3.0", default-features = false, features = ["d3d11"] }
 
 [dev-dependencies]
+fake_server = { path = "../../crates/fake-server" }
 tempfile = "3.27.0"

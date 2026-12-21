@@ -26,6 +26,10 @@ apply to all of them.
 Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
 status line, dialogs and window that rPDF and rView share.
+[crates/bitwarden](crates/bitwarden/) and [crates/todoist](crates/todoist/) are
+rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
+keywords use too; [crates/fake-server](crates/fake-server/) stands in for both
+in their tests.
 
 ## Build and test
 
