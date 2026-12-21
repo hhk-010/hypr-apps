@@ -60,7 +60,7 @@ the panel already has. Name it `rTasks` in `apps/rtasks`. A good candidate for t
       window by its class, as it does rPDF's.
 - [ ] Try it against the real Todoist and Bitwarden: the cloud sessions it was written in could not reach Todoist.
 - [x] `install.ps1`, `install.sh`, README, a row in the root README and a section in CLAUDE.md.
-- [ ] Point the dotfiles' `SUPER + T` and leader `n` (`rTasks --add`, floating) at it, and drop the Todoist app and
+- [x] Point the dotfiles' `SUPER + T` and leader `n` (`rTasks --add`, floating) at it, and drop the Todoist app and
       the panel.
 
 ## rDictate: voice typing
