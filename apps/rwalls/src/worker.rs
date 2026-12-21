@@ -1,0 +1,682 @@
+//! The two threads that do everything slow, so the window never waits: one
+//! asks Hyprland, Noctalia and Wallhaven and lists the wallpaper folder; the
+//! other fetches full pictures, decodes them for a preview, and crops and sets
+//! the wallpaper. A search waiting in its queue is never stuck behind a
+//! picture being cropped. Both answer through one `Reply` channel and wake the
+//! window after each.
+//!
+//! As rPDF's document thread does, searches and previews carry a generation,
+//! and the window drops a reply older than what it last asked for; a preview
+//! asked for while others still wait replaces them.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+
+use image::DynamicImage;
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+
+use crate::crop::{self, Crop};
+use crate::local::{self, Picture};
+use crate::monitor::Monitor;
+use crate::noctalia::{self, Noctalia};
+use crate::thumbs::{Thumbnail, to_bgra};
+use crate::wallhaven::{self, Page, Search, Wallpaper};
+
+/// A preview is shrunk to fit in this, enough for a large window on a scaled screen.
+const PREVIEW_LARGEST: (u32, u32) = (3200, 2000);
+/// ImageMagick's own quality for a JPEG whose quality it cannot read.
+const JPEG_QUALITY: u8 = 92;
+
+pub type ReadMonitors = Box<dyn Fn() -> Result<Vec<Monitor>, String> + Send>;
+
+pub struct Setup {
+    pub address: String,
+    pub api_key: String,
+    /// The wallpaper folder: listed under Local, and where picked ones are saved.
+    pub folder: PathBuf,
+    /// Where full pictures wait while previewed.
+    pub full: PathBuf,
+    pub noctalia: Noctalia,
+    pub monitors: ReadMonitors,
+}
+
+/// For the first thread.
+pub enum Request {
+    /// The monitors again, and what the focused one shows.
+    Screens,
+    ListLocal,
+    Search {
+        generation: u64,
+        search: Search,
+    },
+}
+
+/// What a job is about: a picture in the folder, or one on Wallhaven.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Picked {
+    File(PathBuf),
+    Wallhaven(Wallpaper),
+}
+
+/// For the second thread.
+pub enum Job {
+    Preview {
+        generation: u64,
+        picked: Picked,
+    },
+    /// `fit` is the crop and the monitor it is for; without it the whole
+    /// picture goes on every monitor, as the plugin did with Fit off.
+    Apply {
+        picked: Picked,
+        fit: Option<(Crop, Monitor)>,
+        /// Every monitor's name, so a fitted copy another still shows is kept.
+        monitors: Vec<String>,
+    },
+    /// The preview of this Wallhaven wallpaper closed: its full picture goes.
+    Discard(String),
+}
+
+pub struct Preview {
+    /// The picture's own size, which the crop is worked out in.
+    pub size: (u32, u32),
+    pub picture: Thumbnail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub path: PathBuf,
+    /// The monitor it was set on, or every one.
+    pub on: Option<String>,
+}
+
+pub enum Reply {
+    Screens {
+        monitors: Result<Vec<Monitor>, String>,
+        showing: Option<PathBuf>,
+    },
+    Local(Result<Vec<Picture>, String>),
+    Found {
+        generation: u64,
+        page: Result<Page, String>,
+    },
+    /// How much of a Wallhaven picture has come, by its id.
+    Progress {
+        id: String,
+        share: f32,
+    },
+    Previewed {
+        generation: u64,
+        preview: Result<Preview, String>,
+    },
+    Applied(Result<Applied, String>),
+}
+
+pub struct Worker {
+    pub requests: Sender<Request>,
+    pub jobs: Sender<Job>,
+    pub replies: Receiver<Reply>,
+}
+
+pub fn spawn(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> Worker {
+    let (requests, inbox) = channel();
+    let (jobs, job_inbox) = channel();
+    let (outbox, replies) = channel();
+    let wake = Arc::new(wake);
+    let Setup { address, api_key, folder, full, noctalia, monitors } = setup;
+    let pictures = Pictures { agent: wallhaven::agent(), folder: folder.clone(), full, noctalia: noctalia.clone() };
+    let first = Asker { agent: wallhaven::agent(), address, api_key, folder, noctalia, monitors, known: None };
+    let answer = {
+        let (outbox, wake) = (outbox.clone(), wake.clone());
+        move |reply| {
+            let sent = outbox.send(reply).is_ok();
+            wake();
+            sent
+        }
+    };
+    thread::spawn(move || first.serve(&inbox, answer));
+    let answer = move |reply| {
+        let sent = outbox.send(reply).is_ok();
+        wake();
+        sent
+    };
+    thread::spawn(move || pictures.serve(&job_inbox, answer));
+    Worker { requests, jobs, replies }
+}
+
+/// The first thread's state.
+struct Asker {
+    agent: ureq::Agent,
+    address: String,
+    api_key: String,
+    folder: PathBuf,
+    noctalia: Noctalia,
+    monitors: ReadMonitors,
+    /// The focused monitor last read, for a search by the monitor's size.
+    known: Option<Monitor>,
+}
+
+impl Asker {
+    fn serve(mut self, inbox: &Receiver<Request>, answer: impl Fn(Reply) -> bool) {
+        while let Ok(request) = inbox.recv() {
+            let reply = match request {
+                Request::Screens => {
+                    let monitors = (self.monitors)();
+                    self.known = monitors.as_ref().ok().and_then(|monitors| monitors.first().cloned());
+                    let showing = self.known.as_ref().and_then(|monitor| self.noctalia.current(&monitor.name));
+                    Reply::Screens { monitors, showing }
+                }
+                Request::ListLocal => Reply::Local(local::list(&self.folder)),
+                Request::Search { generation, search } => {
+                    if self.known.is_none() && (search.ratio == "monitor" || search.at_least == "monitor") {
+                        self.known = (self.monitors)().ok().and_then(|monitors| monitors.into_iter().next());
+                    }
+                    let page =
+                        wallhaven::fetch(&self.agent, &self.address, &self.api_key, &search, self.known.as_ref());
+                    Reply::Found { generation, page }
+                }
+            };
+            if !answer(reply) {
+                return;
+            }
+        }
+    }
+}
+
+/// The second thread's state.
+pub struct Pictures {
+    agent: ureq::Agent,
+    folder: PathBuf,
+    full: PathBuf,
+    noctalia: Noctalia,
+}
+
+impl Pictures {
+    fn serve(self, inbox: &Receiver<Job>, answer: impl Fn(Reply) -> bool) {
+        let mut waiting = Vec::new();
+        loop {
+            if waiting.is_empty() {
+                match inbox.recv() {
+                    Ok(job) => waiting.push(job),
+                    Err(_) => return,
+                }
+            }
+            waiting.extend(inbox.try_iter());
+            // Only the newest preview is still wanted.
+            if let Some(last) = waiting.iter().rposition(|job| matches!(job, Job::Preview { .. })) {
+                let mut at = 0;
+                waiting.retain(|job| {
+                    at += 1;
+                    !matches!(job, Job::Preview { .. }) || at - 1 == last
+                });
+            }
+            let job = waiting.remove(0);
+            let progress = |id: &str, share| _ = answer(Reply::Progress { id: id.to_owned(), share });
+            let reply = match job {
+                Job::Preview { generation, picked } => {
+                    Reply::Previewed { generation, preview: self.preview(&picked, &progress) }
+                }
+                Job::Apply { picked, fit, monitors } => Reply::Applied(self.apply(&picked, fit, &monitors, &progress)),
+                Job::Discard(id) => {
+                    self.discard(&id);
+                    continue;
+                }
+            };
+            if !answer(reply) {
+                return;
+            }
+        }
+    }
+
+    /// Where a Wallhaven picture waits while it is previewed.
+    fn full_path(&self, wallpaper: &Wallpaper) -> PathBuf {
+        self.full.join(format!("{}.{}", wallpaper.id, wallpaper.extension()))
+    }
+
+    /// The picture's file, fetched first if it is on Wallhaven.
+    fn file_of(&self, picked: &Picked, progress: &dyn Fn(&str, f32)) -> Result<PathBuf, String> {
+        match picked {
+            Picked::File(path) => Ok(path.clone()),
+            Picked::Wallhaven(wallpaper) => {
+                let path = self.full_path(wallpaper);
+                if !path.exists() {
+                    download(&self.agent, &wallpaper.path, &path, wallpaper.file_size, &|share| {
+                        progress(&wallpaper.id, share)
+                    })?;
+                }
+                Ok(path)
+            }
+        }
+    }
+
+    pub fn preview(&self, picked: &Picked, progress: &dyn Fn(&str, f32)) -> Result<Preview, String> {
+        let file = self.file_of(picked, progress)?;
+        let picture = decode(&file)?;
+        let size = (picture.width(), picture.height());
+        let (largest_width, largest_height) = PREVIEW_LARGEST;
+        let picture = if size.0 > largest_width || size.1 > largest_height {
+            picture.resize(largest_width, largest_height, FilterType::Triangle)
+        } else {
+            picture
+        };
+        Ok(Preview { size, picture: to_bgra(picture) })
+    }
+
+    pub fn apply(
+        &self,
+        picked: &Picked,
+        fit: Option<(Crop, Monitor)>,
+        monitors: &[String],
+        progress: &dyn Fn(&str, f32),
+    ) -> Result<Applied, String> {
+        let file = self.file_of(picked, progress)?;
+        let Some((mut crop, monitor)) = fit else {
+            let path = match picked {
+                Picked::File(path) => path.clone(),
+                Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
+            };
+            self.noctalia.set(None, &path)?;
+            return Ok(Applied { path, on: None });
+        };
+        let picture = decode(&file)?;
+        let size = (picture.width(), picture.height());
+        let screen = (monitor.width, monitor.height);
+        crop.clamp(size, screen);
+        let rect = crop.rect(size, screen);
+        let whole = rect == crop::Rect { x: 0, y: 0, width: size.0, height: size.1 };
+        // A picture already the monitor's size and shape, such as one fitted before, is set as it is.
+        let path = if whole && size == screen {
+            match picked {
+                Picked::File(_) => file.clone(),
+                Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
+            }
+        } else {
+            let (stem, extension) = match picked {
+                Picked::File(path) => {
+                    let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+                    let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+                    let extension = match extension.as_deref() {
+                        Some("png" | "webp") => "png",
+                        Some("jpeg") => "jpeg",
+                        _ => "jpg",
+                    };
+                    (stem, extension)
+                }
+                Picked::Wallhaven(wallpaper) => (wallpaper.file_stem(), wallpaper.extension()),
+            };
+            let fitted = crop::fitted(&picture, rect, screen);
+            let path = self.folder.join(crop::fitted_name(&stem, rect, screen, extension));
+            // Written beside and moved into place, so a failed crop never leaves half a file.
+            fs::create_dir_all(&self.full).map_err(|error| format!("Could not make the cache folder: {error}"))?;
+            let beside = self.full.join(format!("{stem}-fit.part"));
+            write_picture(&fitted, &beside, extension)?;
+            fs::create_dir_all(&self.folder).map_err(|error| format!("Could not make the folder: {error}"))?;
+            move_file(&beside, &path)?;
+            self.noctalia.set(Some(&monitor.name), &path)?;
+            if let Picked::Wallhaven(_) = picked {
+                let _ = fs::remove_file(&file);
+            }
+            let mut keep = vec![path.clone()];
+            keep.extend(monitors.iter().filter_map(|name| self.noctalia.current(name)));
+            noctalia::sweep_fitted(&self.folder, &stem, &keep);
+            return Ok(Applied { path, on: Some(monitor.name) });
+        };
+        self.noctalia.set(Some(&monitor.name), &path)?;
+        Ok(Applied { path, on: Some(monitor.name) })
+    }
+
+    /// Moves a Wallhaven picture from the cache into the wallpaper folder, whole.
+    fn keep(&self, file: &Path, wallpaper: &Wallpaper) -> Result<PathBuf, String> {
+        let path = self.folder.join(format!("{}.{}", wallpaper.file_stem(), wallpaper.extension()));
+        fs::create_dir_all(&self.folder).map_err(|error| format!("Could not make the folder: {error}"))?;
+        move_file(file, &path)?;
+        Ok(path)
+    }
+
+    fn discard(&self, id: &str) {
+        let Ok(entries) = fs::read_dir(&self.full) else { return };
+        for entry in entries.filter_map(Result::ok) {
+            if entry.path().file_stem().is_some_and(|stem| stem == id) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+fn decode(path: &Path) -> Result<DynamicImage, String> {
+    image::ImageReader::open(path)
+        .and_then(|reader| reader.with_guessed_format())
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?
+        .decode()
+        .map_err(|error| format!("Could not decode {}: {error}", path.display()))
+}
+
+fn write_picture(picture: &DynamicImage, path: &Path, extension: &str) -> Result<(), String> {
+    let written = if extension == "png" {
+        picture.save_with_format(path, image::ImageFormat::Png).map_err(|error| error.to_string())
+    } else {
+        fs::File::create(path).map_err(|error| error.to_string()).map(std::io::BufWriter::new).and_then(|mut file| {
+            JpegEncoder::new_with_quality(&mut file, JPEG_QUALITY)
+                .encode_image(&picture.to_rgb8())
+                .map_err(|error| error.to_string())?;
+            file.flush().map_err(|error| error.to_string())
+        })
+    };
+    written.map_err(|error| {
+        let _ = fs::remove_file(path);
+        format!("Could not write the wallpaper: {error}")
+    })
+}
+
+/// A rename, or a copy where the two are on different filesystems.
+fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fs::copy(from, to).map_err(|error| format!("Could not save {}: {error}", to.display()))?;
+    let _ = fs::remove_file(from);
+    Ok(())
+}
+
+/// Fetches `address` into `path`, through a `.part` file beside it, telling
+/// how much has come when the size is known.
+fn download(agent: &ureq::Agent, address: &str, path: &Path, size: u64, progress: &dyn Fn(f32)) -> Result<(), String> {
+    let mut response = agent.get(address).call().map_err(|error| format!("Could not fetch the wallpaper: {error}"))?;
+    if response.status() != 200 {
+        return Err(format!("Wallhaven answered {} for the wallpaper", response.status().as_u16()));
+    }
+    let size = response.body().content_length().filter(|length| *length > 0).unwrap_or(size);
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|error| format!("Could not make the cache folder: {error}"))?;
+    }
+    let part = path.with_extension("part");
+    let fetched = (|| {
+        let mut file = fs::File::create(&part)?;
+        let mut reader = response.body_mut().with_config().limit(256 * 1024 * 1024).reader();
+        let mut buffer = vec![0; 64 * 1024];
+        let (mut have, mut told) = (0u64, 0.0f32);
+        loop {
+            let read = reader.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            file.write_all(&buffer[..read])?;
+            have += read as u64;
+            if size > 0 {
+                let share = (have as f32 / size as f32).min(1.0);
+                if share - told >= 0.02 {
+                    told = share;
+                    progress(share);
+                }
+            }
+        }
+        // The last steps can fall short of a whole, and the window shows
+        // "Downloading" until it is told the picture is all here.
+        if told < 1.0 {
+            progress(1.0);
+        }
+        file.flush()
+    })();
+    if let Err(error) = fetched {
+        let _ = fs::remove_file(&part);
+        return Err(format!("Could not fetch the wallpaper: {error}"));
+    }
+    fs::rename(&part, path).map_err(|error| format!("Could not keep the wallpaper: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+    use std::time::Duration;
+
+    use image::{Rgb, RgbImage};
+    use serde_json::json;
+
+    use super::*;
+    use crate::config::Config;
+    use crate::noctalia::tests::stand_in;
+    use crate::testing::PictureServer;
+    use crate::wallhaven::Thumbs;
+    use std::sync::Mutex;
+
+    type Shares = Arc<Mutex<Vec<f32>>>;
+
+    /// A progress that keeps the shares told.
+    fn recorder() -> (Shares, impl Fn(&str, f32)) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        (seen, move |_: &str, share| log.lock().unwrap().push(share))
+    }
+
+    fn jpeg(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(width, height, Rgb([20, 120, 200])))
+            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+            .unwrap();
+        bytes
+    }
+
+    fn screen(width: u32, height: u32) -> Monitor {
+        Monitor { name: "DP-1".to_owned(), width, height }
+    }
+
+    fn wallpaper(address: &str) -> Wallpaper {
+        Wallpaper {
+            id: "94x38z".to_owned(),
+            path: format!("{address}/full/94/wallhaven-94x38z.jpg"),
+            resolution: "64x48".to_owned(),
+            file_type: "image/jpeg".to_owned(),
+            file_size: 0,
+            purity: "sfw".to_owned(),
+            thumbs: Thumbs::default(),
+        }
+    }
+
+    struct Place {
+        _folder: tempfile::TempDir,
+        root: PathBuf,
+        pictures: Pictures,
+        log: PathBuf,
+    }
+
+    fn place(showing: &str) -> Place {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().to_owned();
+        let (noctalia, log) = stand_in(&root, showing);
+        let pictures = Pictures {
+            agent: wallhaven::agent(),
+            folder: root.join("Wallpapers"),
+            full: root.join("cache/full"),
+            noctalia,
+        };
+        Place { _folder: folder, root, pictures, log }
+    }
+
+    fn files_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .map(|entries| entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect())
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_wallhaven_pick_is_fetched_cropped_set_on_the_focused_monitor_and_the_full_one_dropped() {
+        let place = place("");
+        let server = PictureServer::start(jpeg(64, 48));
+        let (shares, progress) = recorder();
+        let picked = Picked::Wallhaven(wallpaper(&server.address));
+        let applied = place
+            .pictures
+            .apply(&picked, Some((Crop::default(), screen(32, 18))), &["DP-1".to_owned()], &progress)
+            .unwrap();
+        let name = "wallhaven-94x38z-fit-32x18-16-15-32x18.jpg";
+        assert_eq!(applied, Applied { path: place.root.join("Wallpapers").join(name), on: Some("DP-1".to_owned()) });
+        assert_eq!(image::image_dimensions(&applied.path).unwrap(), (32, 18));
+        assert_eq!(files_in(&place.root.join("Wallpapers")), [name]);
+        assert!(files_in(&place.root.join("cache/full")).is_empty(), "the full picture is not kept");
+        let log = fs::read_to_string(&place.log).unwrap();
+        assert!(log.starts_with(&format!("msg wallpaper-set DP-1 {}\n", applied.path.display())), "{log}");
+        assert_eq!(*shares.lock().unwrap().last().unwrap(), 1.0);
+    }
+
+    #[test]
+    fn a_smaller_picture_is_scaled_up_to_the_monitor() {
+        let place = place("");
+        let path = place.root.join("small.png");
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(16, 9, Rgb([1, 2, 3]))).save(&path).unwrap();
+        let (_, progress) = recorder();
+        let applied =
+            place.pictures.apply(&Picked::File(path), Some((Crop::default(), screen(64, 36))), &[], &progress).unwrap();
+        assert_eq!(applied.path.file_name().unwrap(), "small-fit-16x9-0-0-64x36.png");
+        assert_eq!(image::image_dimensions(&applied.path).unwrap(), (64, 36));
+    }
+
+    #[test]
+    fn a_picture_already_the_monitors_size_is_set_as_it_is() {
+        let place = place("");
+        let path = place.root.join("exact.jpg");
+        fs::write(&path, jpeg(32, 18)).unwrap();
+        let (_, progress) = recorder();
+        let applied = place
+            .pictures
+            .apply(&Picked::File(path.clone()), Some((Crop::default(), screen(32, 18))), &[], &progress)
+            .unwrap();
+        assert_eq!(applied.path, path);
+        assert!(!place.root.join("Wallpapers").exists(), "nothing new was written");
+    }
+
+    #[test]
+    fn a_wallhaven_picture_of_the_monitors_size_is_kept_whole() {
+        let place = place("");
+        let server = PictureServer::start(jpeg(32, 18));
+        let (_, progress) = recorder();
+        let mut wallpaper = wallpaper(&server.address);
+        wallpaper.resolution = "32x18".to_owned();
+        let picked = Picked::Wallhaven(wallpaper);
+        let applied = place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &[], &progress).unwrap();
+        assert_eq!(applied.path, place.root.join("Wallpapers/wallhaven-94x38z.jpg"));
+        assert_eq!(fs::read(&applied.path).unwrap(), jpeg(32, 18), "not written again");
+    }
+
+    #[test]
+    fn without_fit_the_whole_picture_is_saved_and_set_on_every_monitor() {
+        let place = place("");
+        let server = PictureServer::start(jpeg(64, 48));
+        let (_, progress) = recorder();
+        let applied =
+            place.pictures.apply(&Picked::Wallhaven(wallpaper(&server.address)), None, &[], &progress).unwrap();
+        assert_eq!(applied, Applied { path: place.root.join("Wallpapers/wallhaven-94x38z.jpg"), on: None });
+        assert_eq!(fs::read(&applied.path).unwrap(), jpeg(64, 48));
+        assert_eq!(fs::read_to_string(&place.log).unwrap(), format!("msg wallpaper-set {}\n", applied.path.display()));
+    }
+
+    #[test]
+    fn an_older_crop_goes_unless_another_monitor_shows_it() {
+        let shown_elsewhere = "wallhaven-94x38z-fit-1x1-0-0-1x1.jpg";
+        let place = place(&format!("{}/Wallpapers/{shown_elsewhere}", "ROOT"));
+        let folder = place.root.join("Wallpapers");
+        fs::create_dir_all(&folder).unwrap();
+        let old = "wallhaven-94x38z-fit-2x2-0-0-2x2.jpg";
+        for name in [shown_elsewhere, old] {
+            fs::write(folder.join(name), b"x").unwrap();
+        }
+        // The stand-in answers with a path under ROOT; point it at this folder.
+        let script =
+            fs::read_to_string(place.root.join("noctalia")).unwrap().replace("ROOT", &place.root.to_string_lossy());
+        fs::write(place.root.join("noctalia"), script).unwrap();
+        let server = PictureServer::start(jpeg(64, 48));
+        let (_, progress) = recorder();
+        let picked = Picked::Wallhaven(wallpaper(&server.address));
+        let applied =
+            place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &["HDMI-A-1".to_owned()], &progress);
+        let new = applied.unwrap().path.file_name().unwrap().to_string_lossy().into_owned();
+        let mut wanted = vec![new, shown_elsewhere.to_owned()];
+        wanted.sort();
+        assert_eq!(files_in(&folder), wanted);
+    }
+
+    #[test]
+    fn a_preview_tells_the_pictures_own_size_and_closing_it_drops_the_download() {
+        let place = place("");
+        let server = PictureServer::start(jpeg(64, 48));
+        let (_, progress) = recorder();
+        let wallpaper = wallpaper(&server.address);
+        let preview = place.pictures.preview(&Picked::Wallhaven(wallpaper.clone()), &progress).unwrap();
+        assert_eq!((preview.size, preview.picture.size), ((64, 48), (64, 48)));
+        // Applied from the preview, it is not fetched again.
+        place.pictures.preview(&Picked::Wallhaven(wallpaper.clone()), &progress).unwrap();
+        assert_eq!(server.served(), 1);
+        place.pictures.discard(&wallpaper.id);
+        assert!(files_in(&place.root.join("cache/full")).is_empty());
+    }
+
+    #[test]
+    fn a_download_ends_told_as_whole_even_when_its_size_was_wrong() {
+        let place = place("");
+        let bytes = jpeg(640, 480);
+        let server = PictureServer::start_unsized(bytes.clone());
+        let mut wallpaper = wallpaper(&server.address);
+        // Wallhaven's size for it is twice what comes, so the steps stop near half.
+        wallpaper.file_size = 2 * bytes.len() as u64;
+        let (shares, progress) = recorder();
+        place.pictures.preview(&Picked::Wallhaven(wallpaper), &progress).unwrap();
+        let shares = shares.lock().unwrap();
+        assert!(shares[..shares.len() - 1].iter().all(|share| *share <= 0.5 + 0.01), "{shares:?}");
+        assert_eq!(shares.last(), Some(&1.0));
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_fetched_or_read_says_so() {
+        let place = place("");
+        let (_, progress) = recorder();
+        let mut missing = wallpaper(&fake_server::FakeServer::closed_address());
+        missing.id = "gone12".to_owned();
+        let problem = place.pictures.preview(&Picked::Wallhaven(missing), &progress).err().unwrap();
+        assert!(problem.starts_with("Could not fetch the wallpaper"), "{problem}");
+        let broken = place.root.join("broken.jpg");
+        fs::write(&broken, b"no").unwrap();
+        let problem =
+            place.pictures.apply(&Picked::File(broken), Some((Crop::default(), screen(4, 4))), &[], &progress);
+        assert!(problem.unwrap_err().starts_with("Could not decode"));
+    }
+
+    #[test]
+    fn the_threads_answer_searches_listings_and_screens() {
+        let folder = tempfile::tempdir().unwrap();
+        let (noctalia, _) = stand_in(folder.path(), "/walls/now.jpg");
+        let server = fake_server::FakeServer::start(vec![fake_server::Reply::json(
+            200,
+            json!({ "data": [], "meta": { "last_page": 3 } }),
+        )]);
+        let wallpapers = folder.path().join("Wallpapers");
+        fs::create_dir_all(&wallpapers).unwrap();
+        fs::write(wallpapers.join("a.jpg"), jpeg(8, 8)).unwrap();
+        let setup = Setup {
+            address: server.address(),
+            api_key: String::new(),
+            folder: wallpapers,
+            full: folder.path().join("full"),
+            noctalia,
+            monitors: Box::new(|| Ok(vec![Monitor { name: "DP-1".to_owned(), width: 2560, height: 1440 }])),
+        };
+        let worker = spawn(setup, || {});
+        worker.requests.send(Request::Screens).unwrap();
+        worker.requests.send(Request::ListLocal).unwrap();
+        let mut search = Search::new(&Config::default().wallhaven);
+        search.ratio = "monitor".to_owned();
+        worker.requests.send(Request::Search { generation: 7, search }).unwrap();
+        let wait = || worker.replies.recv_timeout(Duration::from_secs(20)).unwrap();
+        let Reply::Screens { monitors, showing } = wait() else { panic!("not the screens") };
+        assert_eq!((monitors.unwrap()[0].width, showing), (2560, Some(PathBuf::from("/walls/now.jpg"))));
+        let Reply::Local(pictures) = wait() else { panic!("not the folder") };
+        assert_eq!(pictures.unwrap()[0].name, "a.jpg");
+        let Reply::Found { generation, page } = wait() else { panic!("not the search") };
+        assert_eq!((generation, page.unwrap().pages), (7, 3));
+        assert!(server.requests()[0].target.ends_with("&ratios=16x9"), "the focused monitor's ratio");
+    }
+}

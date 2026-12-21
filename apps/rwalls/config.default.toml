@@ -1,0 +1,34 @@
+# rWalls' settings. rWalls writes this file on its first run and reads it again
+# each time it starts; if it cannot read the file, every setting is the default
+# until it is fixed, and the status line says what was wrong.
+
+[folders]
+# The wallpapers shown under Local, and where a picked one is saved: the
+# folder of Noctalia's [wallpaper] directory, so its own picker shows them too.
+wallpapers = "~/Pictures/Wallpapers"
+
+[wallhaven]
+# Wallhaven's API. Only a test or a mirror needs another address.
+address = "https://wallhaven.cc/api/v1"
+# A Wallhaven API key (wallhaven.cc: Settings > Account) is needed only for
+# NSFW results and for your own blacklist. Keep it in this file, which is
+# yours alone; leave it empty to search without one.
+api_key = ""
+# What a search starts with; c, s and o change them while rWalls runs.
+# Categories: "general", "anime", "people".
+categories = ["anime"]
+# Purity: "sfw", "sketchy", "nsfw" (nsfw only with an api_key).
+purity = ["sfw"]
+# Sorting: "relevance", "random", "date_added", "views", "favorites",
+# "toplist", "hot".
+sorting = "toplist"
+# "desc" or "asc".
+order = "desc"
+# The aspect ratio wanted: "" for any, "monitor" for the focused monitor's,
+# "landscape", "portrait", or one of "16x9", "16x10", "21x9", "32x9", "48x9",
+# "9x16", "10x16", "9x18", "1x1", "3x2", "4x3", "5x4". Wallhaven's own filter
+# lets some others through, so rWalls checks the sizes again.
+ratio = "16x9"
+# The smallest size wanted: "" for any, "monitor" for the focused monitor's,
+# or a size such as "2560x1440".
+at_least = ""

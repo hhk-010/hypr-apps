@@ -1,0 +1,171 @@
+# rWalls
+
+The wallpaper picker, for Linux under Hyprland with the Noctalia shell. One tab
+shows the pictures in the wallpaper folder, the other Wallhaven's search, both
+as a grid of thumbnails with Vim keys. `Enter` crops the picture to the focused
+monitor's size and has Noctalia show it there; `Space` opens it large first,
+with the crop drawn on it to move and size. It replaces the forked `wallhaven`
+Noctalia plugin and its `crop_stream.py`, which drew the crop by streaming
+frames from a Python process into the panel, and needed ImageMagick to cut it.
+
+The crop is the plugin's to the pixel. The box has the monitor's shape and, at
+first, the monitor's own size in the picture's pixels, in the middle; a picture
+smaller than the monitor gets the largest box of that shape that fits. The
+exact rectangle the outline is drawn from is the one cut, and the cut is then
+scaled to exactly the monitor's size, as `magick -crop WxH+X+Y +repage -resize
+MWxMH!` did. The fitted copy is saved beside the others in the wallpaper folder
+as `<name>-fit-<W>x<H>-<X>-<Y>-<MW>x<MH>.<ext>`, a new name for each crop, so
+Noctalia always loads the new one; older fitted copies of the same picture go,
+unless another monitor still shows one. A picture already the monitor's size is
+set as it is.
+
+`rWalls --set <file>` does what `Enter` does, for one file and with no window.
+
+## Install
+
+rWalls is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or
+newer: its window is drawn with GPUI, Zed's UI framework, as rTasks' is, which
+draws through Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
+
+```sh
+./install.sh
+```
+
+The script builds the optimised program, copies it to `~/.local/lib/rWalls`,
+links it into `~/.local/bin`, and writes a desktop entry, so rWalls is in the
+app menu and the launcher. Run it again after a change to update the installed
+copy; an open rWalls keeps running the old one. `./install.sh --uninstall`
+removes the program, the link and the entry, and leaves the config and the
+thumbnails.
+
+rWalls is a Wayland program. Its window class is `rWalls`, so the dotfiles'
+`popup()` can float it over the current workspace and show and hide it, as it
+does rTasks. It asks Hyprland which monitor is focused and Noctalia (`noctalia
+msg wallpaper-set`) to show the wallpaper, so both need to be running.
+
+### Trying a build without installing it
+
+```sh
+RWALLS_HOME=/tmp/rwalls cargo run -p rwalls
+RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
+```
+
+`RWALLS_HOME` moves the config and the cache into that folder, so a
+development copy leaves the real ones alone. The wallpapers stay in the folder
+the config names.
+
+## Flags
+
+| Flag            | What it does |
+| --------------- | ------------ |
+| (none)          | The window, on the wallpaper folder's tab |
+| `--wallhaven`   | The window, on Wallhaven's tab, searching at once |
+| `--set <file>`  | Crops `<file>` for the focused monitor and sets it there; prints the path set |
+| `--help`        | The flags |
+
+## Keys
+
+In the grid. A number before a move repeats it (`3l`).
+
+| Keys                                         | Action |
+| -------------------------------------------- | ------ |
+| `h` `l`, `Left` `Right`                      | Previous or next wallpaper |
+| `j` `k`, `Down` `Up`, `Ctrl + j` `Ctrl + k`  | A row down or up (`Ctrl + n` `Ctrl + p` too) |
+| `Ctrl + d` `Ctrl + u`, `Page Down` `Page Up` | Half a screen down or up |
+| `gg` or `Home`, `G` or `End`                 | First or last |
+| `Tab`                                        | The wallpaper folder or Wallhaven |
+| `Enter`                                      | Fetch it if it is Wallhaven's, crop it for the focused monitor and set it there |
+| `Space` or `p`                               | The picture large, with the crop |
+| `/`                                          | Search Wallhaven (`Enter` searches, `Esc` leaves the line) |
+| `n` `N`                                      | Wallhaven's next or previous page |
+| `:`                                          | Go to a page of Wallhaven's results: type its number, `Enter` |
+| `c` `C`                                      | Next or previous categories: Anime, General, People, all three |
+| `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
+| `o`                                          | Descending or ascending (Random shuffles again) |
+| `r`                                          | Read the folder again, or search again |
+| `q`, `Esc`                                   | Quit |
+
+In the preview:
+
+| Keys                          | Action |
+| ----------------------------- | ------ |
+| `Enter`                       | Set it: the crop on the focused monitor, or the whole picture on every monitor |
+| `h` `j` `k` `l`, the arrows   | Move the crop |
+| `+` or `=`, `-`               | Grow or shrink the crop, about its middle |
+| `r`                           | The crop back as it started |
+| `f`                           | Fit to the monitor, or the whole picture on every monitor (Noctalia scales it) |
+| `n` `N`, `]` `[`              | Next or previous wallpaper |
+| `Esc`, `q`, `Space`           | Back to the grid |
+
+A key held down repeats, so the crop glides. Crop keys and `Enter` pressed
+while the picture is still coming are kept and done once it is there. In the search and page lines,
+`Ctrl + u` clears it and `Backspace` on an empty line closes it. A click picks a tile.
+
+## What the tiles show
+
+The folder's tab lists its JPEG, PNG and WebP pictures, the newest first, so a
+picture just brought from Wallhaven is at the top. Wallhaven's tab shows a page
+of 24 with each one's size, and a red mark on any that is not SFW. The tile of
+the picture the focused monitor shows, or of a crop of it, says **on screen**.
+
+Thumbnails are fetched by four threads, those on screen first, then the rows
+below, then the rest of the page; a newer list replaces what still waits, so
+paging fast fetches only where the grid stopped. Each is kept in the cache,
+under the FNV-1a hash of its address (or of the file's path, time and size),
+so the next start shows them at once.
+
+## Config and cache
+
+| File                                  | What it holds |
+| ------------------------------------- | ------------- |
+| `~/.config/rWalls/config.toml`        | The settings below; written with the defaults on the first run |
+| `~/.cache/rWalls/thumbnails/`         | Every thumbnail made, Wallhaven's as fetched, the folder's shrunk |
+| `~/.cache/rWalls/full/`               | A Wallhaven picture while it is previewed; removed when the preview closes or the picture is set |
+
+| Option                  | Default                         | What it does |
+| ----------------------- | ------------------------------- | ------------ |
+| `folders.wallpapers`    | `"~/Pictures/Wallpapers"`       | The folder listed, and where picked wallpapers go: Noctalia's `[wallpaper] directory`, so its own picker shows them too |
+| `wallhaven.address`     | `"https://wallhaven.cc/api/v1"` | Wallhaven's API; only a test or a mirror needs another |
+| `wallhaven.api_key`     | `""`                            | A Wallhaven API key, sent as `X-API-Key`; needed only for NSFW results |
+| `wallhaven.categories`  | `["anime"]`                     | What a search starts with: `"general"`, `"anime"`, `"people"` |
+| `wallhaven.purity`      | `["sfw"]`                       | `"sfw"`, `"sketchy"`, `"nsfw"` (nsfw only with a key) |
+| `wallhaven.sorting`     | `"toplist"`                     | `"relevance"`, `"random"`, `"date_added"`, `"views"`, `"favorites"`, `"toplist"`, `"hot"` |
+| `wallhaven.order`       | `"desc"`                        | `"desc"` or `"asc"` |
+| `wallhaven.ratio`       | `"16x9"`                        | `""` for any, `"monitor"`, `"landscape"`, `"portrait"`, or one of Wallhaven's ratios (`"21x9"`, `"32x9"`, …) |
+| `wallhaven.at_least`    | `""`                            | The smallest size: `""`, `"monitor"`, or a size such as `"2560x1440"` |
+
+The defaults are the plugin's: Anime on the Toplist, 16:9, SFW. A broken config
+never stops rWalls: the defaults stand in and the status line says what was
+wrong.
+
+The API key is yours alone: it lives in this config file, outside the
+repositories, as the plugin kept it in Noctalia's settings, and without one
+rWalls searches as a guest. As the plugin did, rWalls asks Wallhaven for a
+ratio and checks each result's size again, since Wallhaven's filter lets others
+through; `"monitor"` asks for the standard ratio nearest the focused monitor's.
+Sorting by relevance with no words skips Wallhaven's empty first page.
+
+## Tests
+
+```sh
+cargo test -p rwalls
+cargo clippy -p rwalls --all-targets -- -D warnings
+```
+
+wallhaven.cc is not needed: `crates/fake-server` answers the searches with
+pages shaped like Wallhaven's documented JSON, and a small server in the tests
+hands out pictures. A stand-in `noctalia` script in each test's folder logs
+what it was asked. The tests cover the search's address (categories, purity
+and the key, words, pages, the monitor's ratio and size), reading a page and
+Wallhaven's refusals, the crop's arithmetic against the plugin's (the default
+box, a smaller picture, clamping, moving and sizing by screen steps), the cut
+scaled to the monitor on small made-up pictures, fetching, cropping, naming,
+setting and sweeping older crops, thumbnails and their cache, the folder's
+order, the monitors Hyprland reports, the keys and the hints.
+
+The window runs under a headless sway, as rTasks' does, with Mesa's software
+Vulkan (lavapipe) where there is no graphics card, `grim` for screenshots and
+`wtype` for keys. Hyprland cannot run there, so a small stand-in answers
+`j/monitors` on `$XDG_RUNTIME_DIR/hypr/<signature>/.socket.sock`; a local HTTP
+server stands in for Wallhaven through `wallhaven.address`, and a `noctalia`
+script on `PATH` for Noctalia.

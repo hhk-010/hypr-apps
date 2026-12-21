@@ -1,0 +1,1183 @@
+//! The window: a tab for the wallpaper folder and one for Wallhaven, each a
+//! grid of thumbnails, the preview with the crop on it, and the viewers'
+//! status line and key hints along the bottom, drawn with GPUI. It owns all
+//! state; the worker's threads and the thumbnail threads do everything slow
+//! and wake the window through a channel it awaits.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FocusHandle, ImageSource, KeyDownEvent, ObjectFit,
+    RenderImage, ScrollStrategy, UniformListScrollHandle, Window, div, ease_out_quint, img, px, rgb, uniform_list,
+};
+use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
+use viewer::gpui::{Status, faded, hint_row, note, status_line};
+use viewer::keys::{Key, LineOutcome};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
+
+use crate::config::Config;
+use crate::crop::{self, Area, Crop};
+use crate::footer::{self, Context as Hints};
+use crate::grid;
+use crate::keys::{Action, Input, Keys, PreviewAction, input_of, preview_press};
+use crate::local::Picture;
+use crate::monitor::Monitor;
+use crate::thumbs::{self, Thumbnail, Thumbnails, Wanted};
+use crate::wallhaven::{self, Order, Page, Search, Sorting, Wallpaper};
+use crate::worker::{Job, Picked, Reply, Request};
+
+const HEADER_HEIGHT: f32 = 46.0;
+/// A tile's picture is this shape, between Wallhaven's thumbnails (3:2) and a screen (16:9).
+const TILE_SHAPE: f32 = 10.0 / 16.0;
+const LABEL_HEIGHT: f32 = 26.0;
+/// Around the picture in the preview.
+const PREVIEW_MARGIN: f32 = 18.0;
+const TILE_RADIUS: f32 = 10.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Local,
+    Wallhaven,
+}
+
+/// What the line under the grid is typed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineKind {
+    /// `/`: words to search Wallhaven for.
+    Search,
+    /// `:`: the page of Wallhaven's results to go to.
+    Page,
+}
+
+enum Message {
+    Note(String),
+    Problem(String),
+}
+
+/// One tile of a grid.
+struct Tile {
+    key: String,
+    name: String,
+    /// Beside the name, dimmer: a Wallhaven wallpaper's size.
+    detail: String,
+    /// Wallhaven's purity, when it is not plain sfw.
+    mark: Option<String>,
+    picked: Picked,
+    source: Option<thumbs::Source>,
+    /// Shown on the focused monitor now.
+    showing: bool,
+}
+
+enum Thumb {
+    Shown(Arc<RenderImage>),
+    Failed,
+}
+
+/// The preview: one picture large, and the crop on it.
+struct Preview {
+    tab: Tab,
+    index: usize,
+    name: String,
+    picked: Picked,
+    generation: u64,
+    picture: Option<(Arc<RenderImage>, (u32, u32))>,
+    problem: Option<String>,
+    fit: bool,
+    crop: Crop,
+    /// Crop keys and Enter pressed before the picture came, done once it
+    /// has: the crop is worked out in its size, and a key is never lost.
+    held: Vec<PreviewAction>,
+}
+
+/// The worker's ends, the thumbnail threads' and the wake-ups both send.
+pub struct Threads {
+    pub requests: Sender<Request>,
+    pub jobs: Sender<Job>,
+    pub replies: Receiver<Reply>,
+    pub thumbnails: Thumbnails,
+    pub thumbnail_replies: Receiver<thumbs::Reply>,
+    pub woken: async_channel::Receiver<()>,
+}
+
+pub struct WallWindow {
+    config: Config,
+    folder: PathBuf,
+    requests: Sender<Request>,
+    jobs: Sender<Job>,
+    replies: Receiver<Reply>,
+    thumbnails: Thumbnails,
+    thumbnail_replies: Receiver<thumbs::Reply>,
+    tab: Tab,
+    /// `None` while the folder is being listed.
+    local: Option<Result<Vec<Picture>, String>>,
+    search: Search,
+    /// `None` before the first search.
+    page: Option<Result<Page, String>>,
+    searching: bool,
+    search_generation: u64,
+    cursors: [usize; 2],
+    thumbs: HashMap<String, Thumb>,
+    /// The thumbnails last asked for, so the same list is not sent each frame.
+    asked: Vec<String>,
+    scroll: UniformListScrollHandle,
+    scroll_to_cursor: bool,
+    keys: Keys,
+    line: Option<viewer::keys::TypedLine<LineKind>>,
+    monitors: Vec<Monitor>,
+    showing: Option<PathBuf>,
+    preview: Option<Preview>,
+    preview_generation: u64,
+    /// The name of what is being set as the wallpaper, and how much of it has come.
+    applying: Option<String>,
+    /// The preview the wallpaper being set was picked in, which closes once it is set.
+    applying_from: Option<u64>,
+    progress: Option<(String, f32)>,
+    message: Option<Message>,
+    columns: usize,
+    rows_on_screen: usize,
+    /// The room the preview's picture is fitted into, as last drawn.
+    room: (f64, f64),
+    focus: FocusHandle,
+}
+
+impl WallWindow {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        (config, config_problem): (Config, Option<String>),
+        folder: PathBuf,
+        threads: Threads,
+        tab: Tab,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                // The focused monitor may be another now, and the folder may have changed.
+                this.send(Request::Screens);
+                this.send(Request::ListLocal);
+                cx.notify();
+            }
+        })
+        .detach();
+        let woken = threads.woken;
+        cx.spawn_in(window, async move |this, cx| {
+            while woken.recv().await.is_ok() {
+                if this.update_in(cx, |this, window, cx| this.take_replies(window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let search = Search::new(&config.wallhaven);
+        let mut this = Self {
+            config,
+            folder,
+            requests: threads.requests,
+            jobs: threads.jobs,
+            replies: threads.replies,
+            thumbnails: threads.thumbnails,
+            thumbnail_replies: threads.thumbnail_replies,
+            tab,
+            local: None,
+            search,
+            page: None,
+            searching: false,
+            search_generation: 0,
+            cursors: [0, 0],
+            thumbs: HashMap::new(),
+            asked: Vec::new(),
+            scroll: UniformListScrollHandle::new(),
+            scroll_to_cursor: true,
+            keys: Keys::default(),
+            line: None,
+            monitors: Vec::new(),
+            showing: None,
+            preview: None,
+            preview_generation: 0,
+            applying: None,
+            applying_from: None,
+            progress: None,
+            message: config_problem.map(Message::Problem),
+            columns: 4,
+            rows_on_screen: 3,
+            room: (800.0, 500.0),
+            focus,
+        };
+        this.send(Request::Screens);
+        this.send(Request::ListLocal);
+        if tab == Tab::Wallhaven {
+            this.run_search();
+        }
+        this
+    }
+
+    fn send(&self, request: Request) {
+        // The threads only stop when the window does.
+        let _ = self.requests.send(request);
+    }
+
+    fn give(&self, job: Job) {
+        let _ = self.jobs.send(job);
+    }
+
+    fn run_search(&mut self) {
+        self.search_generation += 1;
+        self.searching = true;
+        self.send(Request::Search { generation: self.search_generation, search: self.search.clone() });
+    }
+
+    // ── Replies ──────────────────────────────────────────────────────────
+
+    fn take_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Ok(reply) = self.replies.try_recv() {
+            self.take_reply(reply, window, cx);
+        }
+        while let Ok(reply) = self.thumbnail_replies.try_recv() {
+            let thumb = match reply.thumbnail {
+                Ok(thumbnail) => Thumb::Shown(render_image(thumbnail)),
+                Err(_) => Thumb::Failed,
+            };
+            if let Some(Thumb::Shown(old)) = self.thumbs.insert(reply.key, thumb) {
+                cx.drop_image(old, Some(window));
+            }
+        }
+        cx.notify();
+    }
+
+    fn take_reply(&mut self, reply: Reply, window: &mut Window, cx: &mut Context<Self>) {
+        match reply {
+            Reply::Screens { monitors, showing } => {
+                match monitors {
+                    Ok(monitors) => self.monitors = monitors,
+                    // Kept: Hyprland may only have been slow to answer.
+                    Err(problem) if self.monitors.is_empty() => self.message = Some(Message::Problem(problem)),
+                    Err(_) => {}
+                }
+                self.showing = showing;
+            }
+            Reply::Local(pictures) => {
+                let keys: Vec<String> = pictures.iter().flatten().map(|picture| picture.version()).collect();
+                self.forget_thumbs(|key| !key.starts_with("wh:") && !keys.contains(&key.to_owned()), window, cx);
+                // The cursor stays on its picture, which a new one at the top moves down.
+                let selected = self.tiles(Tab::Local).into_iter().nth(self.cursors[0]).map(|tile| tile.picked);
+                self.local = Some(pictures);
+                let at =
+                    |path: &PathBuf| self.local.iter().flatten().flatten().position(|picture| picture.path == *path);
+                if let Some(Picked::File(path)) = selected
+                    && let Some(at) = at(&path)
+                {
+                    self.cursors[0] = at;
+                    self.scroll_to_cursor |= self.tab == Tab::Local;
+                }
+                // So does an open preview's place, which n and N step from.
+                if let Some(open) = &self.preview
+                    && let (Tab::Local, Picked::File(path)) = (open.tab, &open.picked)
+                    && let Some(index) = at(path)
+                {
+                    self.preview.as_mut().expect("a preview is open").index = index;
+                }
+            }
+            Reply::Found { generation, page } => {
+                if generation != self.search_generation {
+                    return;
+                }
+                self.searching = false;
+                let keys: Vec<String> = page
+                    .iter()
+                    .flat_map(|page| &page.wallpapers)
+                    .map(|wallpaper| format!("wh:{}", wallpaper.id))
+                    .collect();
+                self.forget_thumbs(|key| key.starts_with("wh:") && !keys.contains(&key.to_owned()), window, cx);
+                self.page = Some(page);
+                self.cursors[1] = 0;
+                if self.tab == Tab::Wallhaven {
+                    self.scroll_to_cursor = true;
+                }
+            }
+            Reply::Progress { id, share } => self.progress = Some((id, share)),
+            Reply::Previewed { generation, preview } => {
+                let Some(open) = self.preview.as_mut().filter(|open| open.generation == generation) else { return };
+                self.progress = None;
+                match preview {
+                    Ok(preview) => {
+                        if let Some(screen) = self.monitors.first() {
+                            open.crop.clamp(preview.size, (screen.width, screen.height));
+                        }
+                        open.picture = Some((render_image(preview.picture), preview.size));
+                        for action in std::mem::take(&mut open.held) {
+                            self.act_in_preview(action, window, cx);
+                        }
+                    }
+                    Err(problem) => {
+                        open.problem = Some(problem);
+                        open.held.clear();
+                    }
+                }
+            }
+            Reply::Applied(result) => {
+                self.applying = None;
+                let applying_from = self.applying_from.take();
+                self.progress = None;
+                match result {
+                    Ok(applied) => {
+                        let name = applied
+                            .path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let on = applied.on.clone().unwrap_or_else(|| "every monitor".to_owned());
+                        self.message = Some(Message::Note(format!("Set on {on}: {name}")));
+                        if applied.on.is_none()
+                            || applied.on.as_deref() == self.monitors.first().map(|monitor| monitor.name.as_str())
+                        {
+                            self.showing = Some(applied.path);
+                        }
+                        // A preview opened since, after Esc, stays open.
+                        if self.preview.as_ref().map(|open| open.generation) == applying_from {
+                            self.close_preview(window, cx);
+                        }
+                        self.send(Request::ListLocal);
+                    }
+                    Err(problem) => self.message = Some(Message::Problem(problem)),
+                }
+            }
+        }
+    }
+
+    /// Lets go of the thumbnails `gone` says are no longer in a grid.
+    fn forget_thumbs(&mut self, gone: impl Fn(&str) -> bool, window: &mut Window, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self.thumbs.keys().filter(|key| gone(key)).cloned().collect();
+        for key in keys {
+            if let Some(Thumb::Shown(image)) = self.thumbs.remove(&key) {
+                cx.drop_image(image, Some(window));
+            }
+        }
+        self.asked.clear();
+    }
+
+    // ── What is on screen ────────────────────────────────────────────────
+
+    fn tiles(&self, tab: Tab) -> Vec<Tile> {
+        match tab {
+            Tab::Local => self
+                .local
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|picture| Tile {
+                    key: picture.version(),
+                    name: picture.name.clone(),
+                    detail: String::new(),
+                    mark: None,
+                    picked: Picked::File(picture.path.clone()),
+                    source: Some(thumbs::Source::File { path: picture.path.clone(), version: picture.version() }),
+                    showing: self.showing.as_ref() == Some(&picture.path),
+                })
+                .collect(),
+            Tab::Wallhaven => self
+                .page
+                .iter()
+                .flatten()
+                .flat_map(|page| &page.wallpapers)
+                .map(|wallpaper| wallhaven_tile(wallpaper, self.showing.as_ref()))
+                .collect(),
+        }
+    }
+
+    fn cursor(&self) -> usize {
+        self.cursors[self.tab as usize]
+    }
+
+    fn set_cursor(&mut self, cursor: usize) {
+        self.cursors[self.tab as usize] = cursor;
+        self.scroll_to_cursor = true;
+    }
+
+    /// Asks for the thumbnails of the rows on screen first.
+    fn want_thumbnails(&mut self, rows: Range<usize>, tiles: &[Tile]) {
+        let short = self.tab == Tab::Wallhaven;
+        let wanted: Vec<Wanted> = grid::wanted(rows, self.columns, tiles.len(), short)
+            .into_iter()
+            .filter_map(|index| tiles.get(index))
+            .filter(|tile| !self.thumbs.contains_key(&tile.key))
+            .filter_map(|tile| Some(Wanted { key: tile.key.clone(), source: tile.source.clone()? }))
+            .collect();
+        let keys: Vec<String> = wanted.iter().map(|wanted| wanted.key.clone()).collect();
+        if keys != self.asked {
+            self.asked = keys;
+            self.thumbnails.want(wanted);
+        }
+    }
+
+    // ── Keys ─────────────────────────────────────────────────────────────
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = input_of(&event.keystroke) else { return };
+        cx.stop_propagation();
+        if self.line.is_some() {
+            self.type_into_line(input, cx);
+        } else if self.preview.is_some() {
+            let keys: Vec<Key> = match input {
+                Input::Key(key) => vec![key],
+                Input::Text(text) => text.chars().filter(|character| *character != ' ').map(Key::Char).collect(),
+                Input::Paste => Vec::new(),
+            };
+            for key in keys {
+                if let Some(action) = preview_press(key) {
+                    self.act_in_preview(action, window, cx);
+                }
+            }
+        } else {
+            let keys: Vec<Key> = match input {
+                Input::Key(Key::Tab | Key::ShiftTab) => {
+                    self.keys.forget();
+                    self.act(Action::SwitchTab, window, cx);
+                    Vec::new()
+                }
+                Input::Key(key) => vec![key],
+                Input::Text(text) => text.chars().filter(|character| *character != ' ').map(Key::Char).collect(),
+                Input::Paste => Vec::new(),
+            };
+            for key in keys {
+                if let Some(action) = self.keys.press(key) {
+                    self.act(action, window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn type_into_line(&mut self, input: Input, cx: &mut Context<Self>) {
+        let pasted = match input {
+            Input::Paste => cx.read_from_clipboard().and_then(|item| item.text()),
+            _ => None,
+        };
+        let Some(line) = &mut self.line else { return };
+        let outcome = match input {
+            Input::Text(text) => {
+                line.type_text(&text);
+                LineOutcome::Typing
+            }
+            Input::Key(Key::Space | Key::ShiftSpace) => {
+                line.type_text(" ");
+                LineOutcome::Typing
+            }
+            Input::Paste => {
+                line.type_text(&pasted.unwrap_or_default().replace(['\r', '\n'], " "));
+                LineOutcome::Typing
+            }
+            Input::Key(Key::Tab | Key::ShiftTab) => LineOutcome::Typing,
+            Input::Key(key) => line.press(key),
+        };
+        match outcome {
+            LineOutcome::Typing => {}
+            LineOutcome::Cancelled => self.line = None,
+            LineOutcome::Entered => {
+                let line = self.line.take().expect("a line is open");
+                match line.kind {
+                    LineKind::Search => {
+                        self.search.words = line.text.trim().to_owned();
+                        self.search.page = 1;
+                        self.tab = Tab::Wallhaven;
+                        self.run_search();
+                    }
+                    LineKind::Page => match wallhaven::typed_page(&line.text, self.pages()) {
+                        Some(page) if page != self.search.page => {
+                            self.search.page = page;
+                            self.run_search();
+                        }
+                        Some(_) => {}
+                        None => self.message = Some(Message::Problem(format!("No page “{}”", line.text.trim()))),
+                    },
+                }
+            }
+        }
+    }
+
+    fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.tiles(self.tab).len();
+        let cursor = self.cursor();
+        let columns = self.columns as isize;
+        match action {
+            Action::Move(step) => self.set_cursor(grid::step(cursor, step, count)),
+            Action::Rows(rows) => self.set_cursor(grid::step(cursor, rows * columns, count)),
+            Action::HalfPage(direction) => {
+                let rows = (self.rows_on_screen / 2).max(1) as isize * direction;
+                self.set_cursor(grid::step(cursor, rows * columns, count));
+            }
+            Action::First => self.set_cursor(0),
+            Action::Last => self.set_cursor(count.saturating_sub(1)),
+            Action::SwitchTab => {
+                self.tab = if self.tab == Tab::Local { Tab::Wallhaven } else { Tab::Local };
+                self.scroll_to_cursor = true;
+                self.asked.clear();
+                if self.tab == Tab::Wallhaven && self.page.is_none() && !self.searching {
+                    self.run_search();
+                }
+            }
+            Action::Search => {
+                self.message = None;
+                self.line = Some(viewer::keys::TypedLine { kind: LineKind::Search, text: self.search.words.clone() });
+            }
+            Action::Apply => self.apply_selected(),
+            Action::Preview => self.open_preview(cursor, window, cx),
+            Action::Page(step) => {
+                let wanted = self.search.page.saturating_add_signed(step).clamp(1, self.pages());
+                if self.tab == Tab::Wallhaven && !self.searching && wanted != self.search.page {
+                    self.search.page = wanted;
+                    self.run_search();
+                }
+            }
+            Action::JumpToPage => {
+                if self.tab == Tab::Wallhaven && !self.searching {
+                    self.message = None;
+                    self.line = Some(viewer::keys::TypedLine::new(LineKind::Page));
+                }
+            }
+            Action::Categories(step) => self.change_search(|search| search.cycle_categories(step)),
+            Action::Sorting(step) => self.change_search(|search| search.cycle_sorting(step)),
+            Action::Order => self.change_search(Search::flip_order),
+            Action::Reload => match self.tab {
+                Tab::Local => self.send(Request::ListLocal),
+                Tab::Wallhaven => self.run_search(),
+            },
+            Action::Quit => window.remove_window(),
+        }
+    }
+
+    /// The pages of Wallhaven's results the last search found.
+    fn pages(&self) -> u32 {
+        self.page.as_ref().and_then(|page| page.as_ref().ok()).map_or(1, |page| page.pages)
+    }
+
+    /// `c`, `s` and `o` change Wallhaven's search, on its tab only.
+    fn change_search(&mut self, change: impl FnOnce(&mut Search)) {
+        if self.tab == Tab::Wallhaven {
+            change(&mut self.search);
+            self.run_search();
+        }
+    }
+
+    fn apply_selected(&mut self) {
+        let Some(tile) = self.tiles(self.tab).into_iter().nth(self.cursor()) else { return };
+        self.apply(tile.picked, tile.name, Some(Crop::default()));
+    }
+
+    /// Hands the picture to the worker, cropped for the focused monitor when `crop` is given.
+    fn apply(&mut self, picked: Picked, name: String, crop: Option<Crop>) {
+        if self.applying.is_some() {
+            return;
+        }
+        let fit = match (crop, self.monitors.first()) {
+            (Some(crop), Some(monitor)) => Some((crop, monitor.clone())),
+            (Some(_), None) => {
+                self.message = Some(Message::Problem("No monitor to fit to: Hyprland did not answer".to_owned()));
+                self.send(Request::Screens);
+                return;
+            }
+            (None, _) => None,
+        };
+        self.message = None;
+        self.applying = Some(name);
+        self.applying_from = self.preview.as_ref().map(|open| open.generation);
+        let monitors = self.monitors.iter().map(|monitor| monitor.name.clone()).collect();
+        self.give(Job::Apply { picked, fit, monitors });
+    }
+
+    fn open_preview(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tile) = self.tiles(self.tab).into_iter().nth(index) else { return };
+        self.close_preview(window, cx);
+        self.preview_generation += 1;
+        self.progress = None;
+        self.give(Job::Preview { generation: self.preview_generation, picked: tile.picked.clone() });
+        self.preview = Some(Preview {
+            tab: self.tab,
+            index,
+            name: tile.name,
+            picked: tile.picked,
+            generation: self.preview_generation,
+            picture: None,
+            problem: None,
+            fit: true,
+            crop: Crop::default(),
+            held: Vec::new(),
+        });
+    }
+
+    fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.preview.take() else { return };
+        if let Some((image, _)) = open.picture {
+            cx.drop_image(image, Some(window));
+        }
+        if let Picked::Wallhaven(wallpaper) = &open.picked {
+            self.give(Job::Discard(wallpaper.id.clone()));
+        }
+    }
+
+    fn act_in_preview(&mut self, action: PreviewAction, window: &mut Window, cx: &mut Context<Self>) {
+        let screen = self.monitors.first().map(|monitor| (monitor.width, monitor.height));
+        let room = self.room;
+        let Some(open) = self.preview.as_mut() else { return };
+        let waits = matches!(
+            action,
+            PreviewAction::Apply | PreviewAction::MoveCrop(..) | PreviewAction::Resize(_) | PreviewAction::ResetCrop
+        );
+        if waits && open.picture.is_none() && open.problem.is_none() {
+            open.held.push(action);
+            return;
+        }
+        let size = open.picture.as_ref().map(|(_, size)| *size);
+        let fitting = open.fit && screen.is_some() && size.is_some();
+        match action {
+            PreviewAction::Apply => {
+                if open.picture.is_none() || self.applying.is_some() {
+                    return;
+                }
+                let (picked, name, crop) = (open.picked.clone(), open.name.clone(), open.fit.then_some(open.crop));
+                self.apply(picked, name, crop);
+            }
+            PreviewAction::MoveCrop(dx, dy) if fitting => {
+                let (size, screen) = (size.unwrap_or((1, 1)), screen.unwrap_or((1, 1)));
+                open.crop.moved((f64::from(dx), f64::from(dy)), crop::shown_at(size, room), size, screen);
+            }
+            PreviewAction::Resize(steps) if fitting => {
+                let (size, screen) = (size.unwrap_or((1, 1)), screen.unwrap_or((1, 1)));
+                open.crop.resized(steps, crop::shown_at(size, room), size, screen);
+            }
+            PreviewAction::ResetCrop if fitting => {
+                open.crop = Crop::default();
+                if let (Some(size), Some(screen)) = (size, screen) {
+                    open.crop.clamp(size, screen);
+                }
+            }
+            PreviewAction::ToggleFit => open.fit = !open.fit,
+            PreviewAction::Step(step) => {
+                let (tab, index) = (open.tab, open.index);
+                let count = self.tiles(tab).len();
+                let next = grid::step(index, step, count);
+                if next != index && self.applying.is_none() {
+                    self.tab = tab;
+                    self.set_cursor(next);
+                    self.open_preview(next, window, cx);
+                }
+            }
+            PreviewAction::Close => {
+                let index = open.index;
+                self.close_preview(window, cx);
+                self.set_cursor(index);
+                self.progress = None;
+            }
+            PreviewAction::MoveCrop(..) | PreviewAction::Resize(_) | PreviewAction::ResetCrop => {}
+        }
+    }
+
+    // ── Drawing ──────────────────────────────────────────────────────────
+
+    fn header(&self) -> Div {
+        let tab = |name: &'static str, which: Tab| {
+            let active = self.tab == which && self.preview.is_none();
+            div()
+                .flex_none()
+                .px(px(14.0))
+                .py(px(5.0))
+                .rounded(px(8.0))
+                .text_size(px(13.5))
+                .when(active, |pill| pill.bg(rgb(SELECTED)).text_color(rgb(TEXT)))
+                .when(!active, |pill| pill.text_color(rgb(MUTED)))
+                .child(name)
+        };
+        let mut chips =
+            div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap(px(6.0)).overflow_hidden();
+        if let Some(open) = &self.preview {
+            chips = chips
+                .child(div().min_w_0().truncate().text_size(px(13.0)).text_color(rgb(TEXT)).child(open.name.clone()));
+            if let Some((_, (width, height))) = &open.picture {
+                chips = chips.child(chip(format!("{width} × {height}"), MUTED));
+            }
+        } else if self.tab == Tab::Wallhaven {
+            if !self.search.words.is_empty() {
+                chips = chips.child(chip(format!("“{}”", self.search.words), TEXT));
+            }
+            chips = chips.child(chip(self.search.category_names(), ACCENT));
+            let arrow = match (self.search.sorting, self.search.order) {
+                (Sorting::Random, _) => "",
+                (_, Order::Desc) => " ↓",
+                (_, Order::Asc) => " ↑",
+            };
+            chips = chips.child(chip(format!("{}{arrow}", self.search.sorting.name()), ACCENT));
+            if !self.search.ratio.is_empty() {
+                chips = chips.child(chip(self.search.ratio.replace('x', ":"), MUTED));
+            }
+            let purity: Vec<&str> = ["SFW", "Sketchy", "NSFW"]
+                .iter()
+                .zip(self.search.purity)
+                .filter(|(name, on)| *on && (**name != "NSFW" || !self.config.wallhaven.api_key.is_empty()))
+                .map(|(name, _)| *name)
+                .collect();
+            chips = chips.child(chip(if purity.is_empty() { "SFW".to_owned() } else { purity.join(" + ") }, MUTED));
+        } else {
+            chips = chips.child(
+                div().min_w_0().truncate().text_size(px(12.5)).text_color(rgb(MUTED)).child(shown_path(&self.folder)),
+            );
+        }
+        if let Some(monitor) = self.monitors.first() {
+            chips = chips.child(chip(format!("{} {}×{}", monitor.name, monitor.width, monitor.height), MUTED));
+        }
+        div()
+            .flex_none()
+            .h(px(HEADER_HEIGHT))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(grid::MARGIN))
+            .border_b_1()
+            .border_color(rgb(EDGE))
+            .child(tab("Local", Tab::Local))
+            .child(tab("Wallhaven", Tab::Wallhaven))
+            .child(div().w(px(14.0)))
+            .child(chips)
+    }
+
+    fn grid(&self, rows: usize, tile_width: f32, cx: &mut Context<Self>) -> AnyElement {
+        uniform_list(
+            "tiles",
+            rows,
+            cx.processor(move |this, range: Range<usize>, _, cx| {
+                let tiles = this.tiles(this.tab);
+                this.want_thumbnails(range.clone(), &tiles);
+                let columns = this.columns;
+                range
+                    .map(|row| {
+                        let mut line = div().flex().flex_row().gap(px(grid::GAP)).pb(px(grid::GAP));
+                        for (index, tile) in tiles.iter().enumerate().skip(row * columns).take(columns) {
+                            line = line.child(this.tile(index, tile, tile_width, cx));
+                        }
+                        line.into_any_element()
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full()
+        .px(px(grid::MARGIN))
+        .pt(px(grid::GAP))
+        .into_any_element()
+    }
+
+    fn tile(&self, index: usize, tile: &Tile, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let selected = index == self.cursor();
+        let height = (width * TILE_SHAPE).round();
+        let picture: AnyElement = match self.thumbs.get(&tile.key) {
+            Some(Thumb::Shown(image)) => img(ImageSource::Render(image.clone()))
+                .w(px(width))
+                .h(px(height))
+                .rounded(px(TILE_RADIUS - 2.0))
+                .object_fit(ObjectFit::Cover)
+                // Each picture eases in as it arrives, never holding a key back.
+                .with_animation(
+                    ElementId::NamedInteger("fade".into(), hash(&tile.key)),
+                    Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+                    |picture, delta| picture.opacity(delta),
+                )
+                .into_any_element(),
+            Some(Thumb::Failed) => placeholder(width, height, "Not a picture", PROBLEM),
+            None => placeholder(width, height, "", MUTED),
+        };
+        let mut label = div()
+            .h(px(LABEL_HEIGHT))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .px(px(4.0))
+            .text_size(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(if selected { rgb(TEXT) } else { faded(TEXT, 0.8) })
+                    .child(tile.name.clone()),
+            );
+        if !tile.detail.is_empty() {
+            label = label.child(div().flex_none().text_color(rgb(MUTED)).child(tile.detail.clone()));
+        }
+        if let Some(mark) = &tile.mark {
+            label = label.child(
+                div()
+                    .flex_none()
+                    .px(px(5.0))
+                    .rounded(px(4.0))
+                    .bg(faded(PROBLEM, 0.25))
+                    .text_color(rgb(PROBLEM))
+                    .child(mark.clone()),
+            );
+        }
+        let mut frame =
+            div().relative().w(px(width)).h(px(height)).rounded(px(TILE_RADIUS - 2.0)).overflow_hidden().child(picture);
+        if tile.showing {
+            frame = frame.child(
+                div()
+                    .absolute()
+                    .top(px(8.0))
+                    .left(px(8.0))
+                    .px(px(7.0))
+                    .py(px(1.0))
+                    .rounded(px(6.0))
+                    .bg(faded(BACKGROUND, 0.85))
+                    .text_size(px(11.0))
+                    .text_color(rgb(ACCENT))
+                    .child("on screen"),
+            );
+        }
+        let body = div()
+            .id(("tile", index))
+            .flex_none()
+            .w(px(width + 8.0))
+            .p(px(4.0))
+            .rounded(px(TILE_RADIUS + 2.0))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .when(!selected, |body| body.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .child(frame)
+            .child(label)
+            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                this.set_cursor(index);
+                cx.notify();
+            }));
+        if selected {
+            // The selection eases in where the cursor lands.
+            body.with_animation(
+                ElementId::NamedInteger("picked".into(), (index as u64) << 1 | self.tab as u64),
+                Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()),
+                |body, delta| body.bg(faded(SELECTED, delta)).border_color(faded(ACCENT, delta)),
+            )
+            .into_any_element()
+        } else {
+            body.into_any_element()
+        }
+    }
+
+    /// The picture large, darkened outside the crop.
+    fn preview_view(&self, open: &Preview) -> AnyElement {
+        let (picture, size) = match (&open.picture, &open.problem) {
+            (Some((picture, size)), _) => (picture.clone(), *size),
+            (None, Some(problem)) => return note(problem.clone(), PROBLEM),
+            (None, None) => {
+                let text = match &self.progress {
+                    Some((id, share))
+                        if *share < 1.0
+                            && matches!(&open.picked, Picked::Wallhaven(wallpaper) if wallpaper.id == *id) =>
+                    {
+                        format!("Downloading… {:.0}%", share * 100.0)
+                    }
+                    _ => "Opening…".to_owned(),
+                };
+                let share = self.progress.as_ref().map_or(0.0, |(_, share)| *share);
+                return div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.0))
+                    .child(div().text_size(px(14.0)).text_color(rgb(MUTED)).child(text))
+                    .child(
+                        div()
+                            .w(px(240.0))
+                            .h(px(4.0))
+                            .rounded(px(2.0))
+                            .bg(rgb(EDGE))
+                            .child(div().h_full().w(px(240.0 * share)).rounded(px(2.0)).bg(rgb(ACCENT))),
+                    )
+                    .into_any_element();
+            }
+        };
+        let shown = crop::shown_at(size, self.room);
+        let at = |area: Area| {
+            div()
+                .absolute()
+                .left(px(PREVIEW_MARGIN + area.x as f32))
+                .top(px(PREVIEW_MARGIN + area.y as f32))
+                .w(px(area.width.max(0.0) as f32))
+                .h(px(area.height.max(0.0) as f32))
+        };
+        let mut view = div().relative().size_full().child(
+            at(shown).child(img(ImageSource::Render(picture)).size_full().rounded(px(6.0)).object_fit(ObjectFit::Fill)),
+        );
+        let screen = self.monitors.first();
+        if let (true, Some(screen)) = (open.fit, screen) {
+            let monitor = (screen.width, screen.height);
+            let cut = open.crop.on_screen(shown, size, monitor);
+            let shade = faded(0x000000, 0.55);
+            let (right, bottom) = (shown.x + shown.width, shown.y + shown.height);
+            let (cut_right, cut_bottom) = (cut.x + cut.width, cut.y + cut.height);
+            for area in [
+                Area { x: shown.x, y: shown.y, width: shown.width, height: cut.y - shown.y },
+                Area { x: shown.x, y: cut_bottom, width: shown.width, height: bottom - cut_bottom },
+                Area { x: shown.x, y: cut.y, width: cut.x - shown.x, height: cut.height },
+                Area { x: cut_right, y: cut.y, width: right - cut_right, height: cut.height },
+            ] {
+                if area.width > 0.0 && area.height > 0.0 {
+                    view = view.child(at(area).bg(shade));
+                }
+            }
+            let rect = open.crop.rect(size, monitor);
+            view = view.child(
+                at(cut)
+                    .border_2()
+                    .border_color(faded(TEXT, 0.9))
+                    .rounded(px(2.0))
+                    .flex()
+                    .items_end()
+                    .justify_end()
+                    .child(
+                        div()
+                            .m(px(6.0))
+                            .px(px(7.0))
+                            .py(px(1.0))
+                            .rounded(px(6.0))
+                            .bg(faded(BACKGROUND, 0.85))
+                            .text_size(px(11.5))
+                            .text_color(rgb(TEXT))
+                            .child(format!(
+                                "{}×{} → {} {}×{}",
+                                rect.width, rect.height, screen.name, screen.width, screen.height
+                            )),
+                    ),
+            );
+        }
+        view.into_any_element()
+    }
+
+    fn status(&self, count: usize) -> (String, u32, bool, String) {
+        let right = match &self.preview {
+            Some(open) => format!("{} / {}", open.index + 1, self.tiles(open.tab).len()),
+            None if count > 0 => format!("{} / {count}", self.cursor() + 1),
+            None => String::new(),
+        };
+        let right = match (self.tab, &self.page, self.preview.is_none()) {
+            (Tab::Wallhaven, Some(Ok(page)), true) => format!("{right}   page {} of {}", self.search.page, page.pages),
+            _ => right,
+        };
+        let right = if self.searching { format!("{right}  searching…") } else { right };
+        if let Some(line) = &self.line {
+            let asked = match line.kind {
+                LineKind::Search => "Search Wallhaven",
+                LineKind::Page => &format!("Go to page (1 to {})", self.pages()),
+            };
+            return (format!("{asked}: {}", line.text), TEXT, true, right);
+        }
+        if let Some(name) = &self.applying {
+            let share = match &self.progress {
+                Some((_, share)) if *share < 1.0 => format!(" {:.0}%", share * 100.0),
+                _ => String::new(),
+            };
+            return (format!("Setting {name}…{share}"), ACCENT, false, right);
+        }
+        if let Some(message) = &self.message {
+            return match message {
+                Message::Note(text) => (text.clone(), TEXT, false, right),
+                Message::Problem(text) => (text.clone(), PROBLEM, false, right),
+            };
+        }
+        if let Some(open) = &self.preview {
+            let left = match (open.fit, self.monitors.first()) {
+                (true, Some(monitor)) => format!("Fit to {}: Enter crops and sets it there", monitor.name),
+                (true, None) => "No monitor from Hyprland to fit to".to_owned(),
+                (false, _) => "The whole picture, on every monitor".to_owned(),
+            };
+            return (left, MUTED, false, right);
+        }
+        let left = match self.tab {
+            Tab::Local => match &self.local {
+                Some(Ok(pictures)) => format!("{} pictures in {}", pictures.len(), shown_path(&self.folder)),
+                Some(Err(problem)) => problem.clone(),
+                None => "Reading the folder…".to_owned(),
+            },
+            Tab::Wallhaven => match &self.page {
+                Some(Err(problem)) => return (problem.clone(), PROBLEM, false, right),
+                _ if self.search.words.is_empty() => format!("Wallhaven: {}", self.search.sorting.name()),
+                _ => format!("Wallhaven: “{}”", self.search.words),
+            },
+        };
+        (format!("{left}{}", self.keys.waiting()), MUTED, false, right)
+    }
+
+    fn hints(&self, count: usize) -> Hints {
+        match self.line.as_ref().map(|line| line.kind) {
+            Some(LineKind::Search) => return Hints::Searching,
+            Some(LineKind::Page) => return Hints::Paging,
+            None => {}
+        }
+        match (&self.preview, self.tab) {
+            (Some(open), _) if open.fit => Hints::Fitting,
+            (Some(_), _) => Hints::Whole,
+            (None, _) if count == 0 => Hints::Empty,
+            (None, Tab::Local) => Hints::Local,
+            (None, Tab::Wallhaven) => Hints::Wallhaven,
+        }
+    }
+
+    fn empty_note(&self) -> AnyElement {
+        match self.tab {
+            Tab::Local => match &self.local {
+                None => note("Reading the folder…", MUTED),
+                Some(Err(problem)) => note(problem.clone(), PROBLEM),
+                Some(Ok(_)) => note(
+                    format!("No pictures in {} yet: Tab and Enter bring one from Wallhaven", shown_path(&self.folder)),
+                    MUTED,
+                ),
+            },
+            Tab::Wallhaven => match &self.page {
+                _ if self.searching => note("Searching Wallhaven…", MUTED),
+                Some(Err(problem)) => note(problem.clone(), PROBLEM),
+                _ => note("Nothing found: / searches again, c and s change what is asked", MUTED),
+            },
+        }
+    }
+}
+
+impl Render for WallWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = window.viewport_size();
+        let (width, height) = (size.width.as_f32(), size.height.as_f32());
+        let view_height = height - HEADER_HEIGHT - STATUS_HEIGHT - FOOTER_HEIGHT;
+        self.room = (
+            f64::from((width - 2.0 * PREVIEW_MARGIN).max(1.0)),
+            f64::from((view_height - 2.0 * PREVIEW_MARGIN).max(1.0)),
+        );
+        self.columns = grid::columns(width);
+        let tile_width = grid::tile_width(width, self.columns) - 8.0;
+        let row_height = tile_width * TILE_SHAPE + LABEL_HEIGHT + 8.0 + grid::GAP;
+        self.rows_on_screen = (view_height / row_height).floor().max(1.0) as usize;
+        let count = self.tiles(self.tab).len();
+        self.cursors[self.tab as usize] = self.cursor().min(count.saturating_sub(1));
+        let rows = count.div_ceil(self.columns);
+        if self.scroll_to_cursor && self.preview.is_none() {
+            self.scroll.scroll_to_item(self.cursor() / self.columns, ScrollStrategy::Nearest);
+            self.scroll_to_cursor = false;
+        }
+        let view = match &self.preview {
+            Some(open) => self.preview_view(open),
+            None if count == 0 => self.empty_note(),
+            None => self.grid(rows, tile_width, cx),
+        };
+        let status = self.status(count);
+        let hints = footer::hints(self.hints(count));
+        div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(TEXT))
+            .child(self.header())
+            .child(div().flex_1().min_h_0().child(view))
+            .child(status_line({
+                let (left, colour, typing, right) = status;
+                Status { left, colour, typing, right }
+            }))
+            .child(hint_row(&hints, window))
+    }
+}
+
+fn wallhaven_tile(wallpaper: &Wallpaper, showing: Option<&PathBuf>) -> Tile {
+    let stem = wallpaper.file_stem();
+    let detail = wallpaper.size().map(|(width, height)| format!("{width}×{height}")).unwrap_or_default();
+    Tile {
+        key: format!("wh:{}", wallpaper.id),
+        name: wallpaper.id.clone(),
+        detail,
+        mark: (!wallpaper.purity.is_empty() && wallpaper.purity != "sfw").then(|| wallpaper.purity.clone()),
+        picked: Picked::Wallhaven(wallpaper.clone()),
+        source: (!wallpaper.thumbnail().is_empty()).then(|| thumbs::Source::Web(wallpaper.thumbnail().to_owned())),
+        showing: showing.and_then(|path| path.file_name()).is_some_and(|name| {
+            name.to_string_lossy().starts_with(&format!("{stem}."))
+                || name.to_string_lossy().starts_with(&format!("{stem}-fit-"))
+        }),
+    }
+}
+
+/// A folder under the home folder as `~/…`, as the config writes it.
+fn shown_path(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| !home.as_os_str().is_empty());
+    match home.and_then(|home| path.strip_prefix(home).ok().map(std::path::Path::to_owned)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+fn render_image(thumbnail: Thumbnail) -> Arc<RenderImage> {
+    let (width, height) = thumbnail.size;
+    let buffer = image::RgbaImage::from_raw(width, height, thumbnail.bgra)
+        .unwrap_or_else(|| image::RgbaImage::new(width.max(1), height.max(1)));
+    Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
+}
+
+fn hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3))
+}
+
+fn placeholder(width: f32, height: f32, text: &'static str, colour: u32) -> AnyElement {
+    div()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(TILE_RADIUS - 2.0))
+        .bg(rgb(BAR))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(12.0))
+        .text_color(rgb(colour))
+        .child(text)
+        .into_any_element()
+}
+
+fn chip(text: String, colour: u32) -> Div {
+    div()
+        .flex_none()
+        .px(px(9.0))
+        .py(px(3.0))
+        .rounded(px(7.0))
+        .bg(rgb(BAR))
+        .border_1()
+        .border_color(rgb(EDGE))
+        .text_size(px(12.0))
+        .text_color(rgb(colour))
+        .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wallhaven::Thumbs;
+
+    #[test]
+    fn a_wallhaven_tile_knows_when_its_wallpaper_or_a_crop_of_it_is_on_screen() {
+        let wallpaper = Wallpaper {
+            id: "94x38z".to_owned(),
+            path: "https://w.wallhaven.cc/full/94/wallhaven-94x38z.jpg".to_owned(),
+            resolution: "3840x2160".to_owned(),
+            file_type: "image/jpeg".to_owned(),
+            file_size: 1,
+            purity: "sketchy".to_owned(),
+            thumbs: Thumbs { large: "https://th.wallhaven.cc/lg/94/94x38z.jpg".to_owned(), ..Thumbs::default() },
+        };
+        let crop = PathBuf::from("/w/wallhaven-94x38z-fit-2560x1440-640-360-2560x1440.jpg");
+        let tile = wallhaven_tile(&wallpaper, Some(&crop));
+        assert!(tile.showing);
+        assert_eq!((tile.detail.as_str(), tile.mark.as_deref()), ("3840×2160", Some("sketchy")));
+        assert!(!wallhaven_tile(&wallpaper, Some(&PathBuf::from("/w/wallhaven-94x38zz.jpg"))).showing);
+        assert!(!wallhaven_tile(&wallpaper, None).showing);
+    }
+}
