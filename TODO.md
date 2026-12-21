@@ -137,8 +137,70 @@ than a second copy.
 - [x] Today's and overdue tasks as rows when `todo` is typed with nothing after it.
 - [x] README and CLAUDE.md for both keywords.
 
+## rServers: the media stack and the servers
+
+The download stack and the servers are spread over the `media-stack` script (`status`, `check`, `start`, `stop`),
+the bar's server icons (`servers.py`, `server.luau`) and each server's own web page. One popup shows them together
+and runs the commands. Name it by its job, e.g. `rServers` in `apps/rservers`. Do it first: it saves the most
+switching between places every day.
+
+- [ ] One thread asks every server, as `servers.py` does and on its schedule: Tailscale through its CLI, Jellyfin's
+      public info and its clients, Sunshine's stream port, Gluetun's control server for the tunnel, its address and
+      forwarded port, qBittorrent's web API, and `/ping` for Sonarr, Radarr and Prowlarr.
+- [ ] A row per server with its state, and under qBittorrent the downloads with their progress and speed; the
+      Sonarr and Radarr queues under theirs.
+- [ ] Keys for `media-stack`'s commands (start, stop, restart, `check` that traffic really leaves through the VPN),
+      run on a thread with the last line shown, as rLauncher's hand keywords do; Enter opens a server's web page as
+      `open-server` does.
+- [ ] Then write the state file the bar reads, so `servers.py` goes, as rAgents' did for `claude.luau`.
+- [ ] `install.sh`, README, a row in the root README and a section in CLAUDE.md; point the dotfiles' server icons
+      and a leader key at it.
+
+## rProjects: the projects and their git state
+
+Projects are opened through `tmux-sessionizer` and `tmux-project`, and the bar's `repos.py` counts the ones with
+work left. One popup lists every project with what git says about it. Name it e.g. `rProjects`.
+
+- [ ] Every git repository under `~/Projects`, as `tmux-sessionizer` finds them, with uncommitted, unpushed and
+      behind counts, read on a thread so a slow repository never holds the list.
+- [ ] Vim keys and `/` to search; Enter opens the project in tmux as `tmux-project open` does, another key fetches.
+- [ ] Mark the projects that have a Claude Code session, from rAgents' state file, and jump to its window.
+- [ ] Replace `repos.py` on the bar with the same state file approach, then drop `tmux-sessionizer`.
+- [ ] `install.sh`, README, root README and CLAUDE.md; point the dotfiles' keys at it.
+
+## rKeys: a sheet of every key
+
+The Noctalia `keybinds` plugin and `hypr-keybind-index` list Hyprland's binds. One searchable window lists those,
+the leader keys and tmux's. Name it e.g. `rKeys`.
+
+- [ ] Read the binds as `hypr-keybind-index` does, with their descriptions, and the leader table; tmux's from
+      `tmux list-keys -N`.
+- [ ] Group by place (Hyprland, leader, tmux), Vim keys, `/` searching key and description, so "screenshot" is two
+      keystrokes away.
+- [ ] Replace the `keybinds` plugin and `hypr-keybind-index`; `install.sh`, README, root README and CLAUDE.md.
+
+## rWalls: the wallpaper picker
+
+The forked `wallhaven` Noctalia plugin and its `crop_stream.py` pick and crop wallpapers. Name it e.g. `rWalls`.
+
+- [ ] A cover grid like rShelf's, from `~/Pictures/Wallpapers` and from Wallhaven's search, thumbnails cached as
+      rShelf's covers are.
+- [ ] Crop to the monitor's size as `crop_stream.py` does, then set the wallpaper through Noctalia.
+- [ ] Replace the plugin; `install.sh`, README, root README and CLAUDE.md.
+
+## Later: system updates in a window
+
+`system-update` runs yay, then lists the `.pacnew` files and says whether to reboot. A window could show what will
+be updated before it runs, but sudo and yay's questions make it fiddly, so it may stay a script. Decide after the
+apps above.
+
 ## Ideas
 
 - GPUI (Zed's UI framework) is being tried on rTasks (gpui 0.3, December 2026). It needs Rust 1.100 and a GPU
-  (Vulkan). After living with it,
-  decide whether rLauncher, rPDF or rView should follow; until then they stay on egui.
+  (Vulkan). It looks more finished without styling work (crisp text, soft shadows, rounded corners), and it animates
+  elements inside the window with a duration and an easing curve, where egui eases only single values. Hyprland's
+  own animations, the slides and fades of every window, are the compositor's and come whatever the toolkit.
+- So the new popups above (rServers, rProjects, rKeys, rWalls) are written in GPUI, perhaps with the bezier curves of
+  the Hyprland config so the two feel alike. rAgents and rShelf, being small, could follow. rPDF and rView stay on
+  egui, which suits drawing pages and pictures and is lighter; rLauncher moves last if at all, since it has the
+  most window workarounds.
