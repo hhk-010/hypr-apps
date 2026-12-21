@@ -9,9 +9,14 @@ use std::path::{Path, PathBuf};
 
 /// Pictures rView decodes itself, with the `image` crate.
 pub const PICTURES: &[&str] = &[
-    "bmp", "gif", "ico", "jfif", "jpe", "jpeg", "jpg", "pbm", "pgm", "png", "pnm", "ppm", "qoi", "tga", "tif", "tiff",
-    "webp",
+    "avif", "bmp", "gif", "ico", "jfif", "jpe", "jpeg", "jpg", "pbm", "pgm", "png", "pnm", "ppm", "qoi", "svg", "svgz",
+    "tga", "tif", "tiff", "webp",
 ];
+
+/// Kinds added after Windows was left behind, which `install.ps1` does not
+/// offer rView for: AVIF is decoded only on Linux, by the system's dav1d.
+#[cfg(test)]
+const LINUX_ONLY: &[&str] = &["avif", "svg", "svgz"];
 
 /// Videos, which libmpv plays.
 pub const VIDEOS: &[&str] =
@@ -238,8 +243,26 @@ mod tests {
     #[test]
     fn the_windows_install_offers_rview_for_every_kind_it_shows() {
         let script = include_str!("../install.ps1");
-        for extension in PICTURES.iter().chain(VIDEOS) {
+        for extension in PICTURES.iter().chain(VIDEOS).filter(|extension| !LINUX_ONLY.contains(extension)) {
             assert!(script.contains(&format!("'{extension}'")), "install.ps1 does not list {extension}");
+        }
+    }
+
+    #[test]
+    fn the_linux_install_offers_rview_for_every_kind_it_shows() {
+        let script = include_str!("../install.sh");
+        // One MIME type for each extension, or for the kinds named alike.
+        let types = [
+            ("avif", "image/avif"),
+            ("svg", "image/svg+xml;"),
+            ("svgz", "image/svg+xml-compressed"),
+            ("webp", "image/webp"),
+            ("png", "image/png"),
+            ("mkv", "video/x-matroska"),
+        ];
+        for (extension, kind) in types {
+            assert!(PICTURES.contains(&extension) || VIDEOS.contains(&extension), "{extension} is not shown");
+            assert!(script.contains(kind), "install.sh does not list {kind}");
         }
     }
 

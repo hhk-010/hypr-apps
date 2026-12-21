@@ -24,6 +24,9 @@ image = { version = "0.25.10", default-features = false, features = [
     "tiff",
     "webp",
 ] }
+# SVGs, drawn again at each zoom; with text in the system's fonts and the
+# pictures an SVG holds, which the defaults bring.
+resvg = "0.51.0"
 # libmpv is loaded while running, so building needs no libmpv; see src/video/mpv.rs.
 libloading = "0.8.9"
 # The window's Wayland connection, which mpv decodes on the graphics card with.
@@ -31,5 +34,12 @@ raw-window-handle = "0.6.2"
 # The keys, the bars, the dialogs and the window, shared with rPDF.
 viewer = { path = "../../crates/viewer" }
 
+# AVIF through dav1d, the system's AV1 decoder (the package that ffmpeg
+# already needs), found with pkg-config when building. Linux only.
+[target.'cfg(target_os = "linux")'.dependencies]
+image = { version = "0.25.10", default-features = false, features = ["avif-native"] }
+
 [dev-dependencies]
+# Packs an SVG into an .svgz for a test.
+flate2 = "1.1.11"
 tempfile = "3.27.0"

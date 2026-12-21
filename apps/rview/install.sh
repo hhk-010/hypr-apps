@@ -27,6 +27,7 @@ entry="$applications/$name.desktop"
 # The types of PICTURES and VIDEOS in src/folder.rs.
 types="image/bmp;image/gif;image/x-icon;image/vnd.microsoft.icon;image/jpeg;image/png;image/x-portable-anymap;\
 image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/qoi;image/x-tga;image/tiff;image/webp;\
+image/avif;image/svg+xml;image/svg+xml-compressed;\
 video/3gpp;video/x-msvideo;video/x-flv;video/mp2t;video/x-m4v;video/x-matroska;video/quicktime;video/mp4;video/mpeg;\
 video/ogg;video/webm;video/x-ms-wmv;"
 

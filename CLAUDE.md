@@ -146,11 +146,15 @@ The parts that span several files:
 - **One file at a time, from a folder.** `folder.rs` lists the pictures and videos beside the opened file in
   natural order; `n` and `p` move through it. `Kind::of_chosen` decides picture or video: a file opened on purpose
   with an unknown extension goes to mpv. `PICTURES` and `VIDEOS` must match `$Extensions` in `install.ps1` (a test
-  checks) and the MIME types in `install.sh` (none does).
+  checks, skipping the Linux-only `LINUX_ONLY`) and the MIME types in `install.sh` (a test checks a few).
 - **Pictures** decode on the loader thread (`loader.rs`), as rPDF's document thread: the window sends the list it
   wants (current first, then neighbours) and a newer list replaces the queue; replies carry a generation that `R`
   bumps. `view.rs` is pure: zoom, turn, offset; a `Zoom::Scale` counts screen pixels per picture pixel, so 1 is
   one to one whatever the display scale.
+- **SVGs** (resvg) have no pixels, so `Viewer::vector_redraw` asks the loader to draw one again at the size on
+  screen (`Request::redraw`, served before the queue) when the zoom or window changes it by a twentieth.
+  `Picture::size` stays the SVG's own size, so zoom and fit treat it like any picture. AVIF uses dav1d from the
+  system through `image`'s `avif-native`, a Linux-only dependency.
 - **Videos** go through libmpv's render API (`video.rs`). libmpv is loaded with `libloading` (`video/mpv.rs`
   mirrors the C headers by hand), so builds and picture tests need no libmpv. mpv draws into an FBO rView owns,
   and a `PaintCallback` blits it into the view; `BLOCK_FOR_TARGET_TIME` is off so mpv never stalls the window.

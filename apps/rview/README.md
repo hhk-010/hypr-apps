@@ -5,7 +5,8 @@ same Vim keys as [rPDF](../rpdf/). It shows one file at a time, a status line
 and a thin row of key hints under it, and nothing else: no toolbar, no menus,
 no thumbnails. `n` and `p` step through the other pictures and videos in the
 same folder. Pictures are decoded by the [image](https://crates.io/crates/image)
-crate; videos are played by [libmpv](https://mpv.io), the library inside mpv.
+crate and SVGs drawn by [resvg](https://crates.io/crates/resvg); videos are
+played by [libmpv](https://mpv.io), the library inside mpv.
 
 ## Install
 
@@ -56,7 +57,10 @@ On Linux rView is a Wayland program, made for Hyprland, like rPDF: it draws no
 title bar of its own and its window class is `rView`, for window rules. Videos
 play through the system's libmpv, which comes with mpv (`pacman -S mpv` on
 Arch); without it rView still shows pictures, and the install says what to
-install. The file dialog and crash notification work as in rPDF.
+install. AVIF pictures are decoded by the system's dav1d library, which mpv's
+FFmpeg already needs; building rView on Linux needs it too (`pacman -S dav1d`,
+or `libdav1d-dev` on Debian and Ubuntu). The file dialog and crash
+notification work as in rPDF.
 
 ### Trying a build without installing it
 
@@ -95,14 +99,19 @@ way a person sorts names, so `photo 2` comes before `photo 10`. A file opened
 on purpose is shown whatever its extension, played by mpv if it is not a
 picture rView knows.
 
-| Kind     | Extensions                                                             |
-| -------- | ---------------------------------------------------------------------- |
-| Pictures | bmp gif ico jfif jpe jpeg jpg pbm pgm png pnm ppm qoi tga tif tiff webp |
-| Videos   | 3gp avi flv m2ts m4v mkv mov mp4 mpeg mpg mts ogv ts webm wmv          |
+| Kind     | Extensions                                                                        |
+| -------- | --------------------------------------------------------------------------------- |
+| Pictures | avif bmp gif ico jfif jpe jpeg jpg pbm pgm png pnm ppm qoi svg svgz tga tif tiff webp |
+| Videos   | 3gp avi flv m2ts m4v mkv mov mp4 mpeg mpg mts ogv ts webm wmv                     |
 
 Photos are turned the way the camera says they were held. An animated GIF or
 WebP shows its first frame. A picture larger than the graphics card can hold is
 shrunk to fit it; the status line still gives its own size.
+
+An SVG has no pixels of its own, only the size it asks for, so rView draws it
+again whenever the zoom or the window changes and it stays sharp however close
+you look. Text in it uses the system's fonts. AVIF, SVG and SVGZ open on Linux
+only; on Windows they are left to other programs.
 
 ## Keys
 
@@ -173,8 +182,10 @@ cargo test -p rview
 cargo clippy -p rview --all-targets -- -D warnings
 ```
 
-The tests write their own pictures with the `image` crate and decode them,
-directly and through the loader thread. The video tests have mpv make its own
+The tests write their own pictures with the `image` crate and their own SVGs,
+and decode them, directly and through the loader thread. AVIF is the
+exception: nothing in Rust writes one without building an encoder, so
+`tests/pictures/two-colours.avif` is a 329-byte file made with ffmpeg. The video tests have mpv make its own
 test pattern (`av://lavfi:testsrc`), load it with no window or sound, and check
 its state, pausing, muting and a broken file; they fail with "the video tests
 need libmpv" when it is missing. The folder order, the zoom, move and turn
@@ -190,7 +201,7 @@ maths, the keys and the key hints have tests of their own.
 | `src/view.rs`         | Where a picture sits: zoom, turn, and how far it has moved   |
 | `src/keys.rs`         | What each Vim key does, and the line typed after `:`         |
 | `src/footer.rs`       | Which key hints the row under the status line shows          |
-| `src/picture.rs`      | Decoding a picture, turned upright and shrunk if need be     |
+| `src/picture.rs`      | Decoding a picture, turned upright and shrunk if need be; drawing an SVG at a size |
 | `src/loader.rs`       | The thread that decodes pictures                             |
 | `src/video.rs`        | Playing a video with libmpv and drawing its frames           |
 | `src/video/mpv.rs`    | The part of libmpv's C interface rView uses, loaded at run time |
@@ -203,6 +214,11 @@ the window. The window asks for the picture on screen first and then the next
 and previous ones, so `n` and `p` usually find them ready; a newer list
 replaces the old one between pictures, so a quick run of `n` decodes only where
 it stops. Pictures further away are let go, to free the graphics card.
+
+An SVG is drawn first at its own size. When the zoom or the window would show
+it more than a twentieth larger or smaller than it was drawn, the window asks
+the loader to draw it again at the size on screen, ahead of any picture still
+waiting; until that comes it scales the old drawing.
 
 mpv decodes, keeps time and plays the sound on threads of its own. Through its
 render interface it draws each frame into a picture rView owns on the graphics

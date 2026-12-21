@@ -24,6 +24,7 @@ use crate::folder::{Folder, Kind, PICTURES, VIDEOS};
 use crate::footer;
 use crate::keys::{self, Action, Keys, TypedLine};
 use crate::loader::{self, Reply, Request};
+use crate::picture;
 use crate::video::{self, Player};
 use crate::view::{Rotation, View, Zoom};
 
@@ -66,6 +67,8 @@ struct Shown {
     /// The picture's own size in pixels.
     size: Vec2,
     texture: TextureHandle,
+    /// An SVG, drawn again at the size it is shown after a zoom.
+    vector: bool,
 }
 
 pub struct Viewer {
@@ -75,6 +78,8 @@ pub struct Viewer {
     generation: u64,
     /// The pictures last asked of the loader, to ask again only when they change.
     asked: Vec<PathBuf>,
+    /// The SVG last asked to be drawn again, and at what size.
+    asked_redraw: Option<(PathBuf, [usize; 2])>,
     folder: Option<Folder>,
     pictures: HashMap<PathBuf, Shown>,
     /// Pictures that would not decode, and why.
@@ -107,6 +112,7 @@ impl Viewer {
             replies,
             generation: 0,
             asked: Vec::new(),
+            asked_redraw: None,
             folder: None,
             pictures: HashMap::new(),
             problems: HashMap::new(),
@@ -249,7 +255,7 @@ impl Viewer {
                 Ok(picture) => {
                     let size = vec2(picture.size[0] as f32, picture.size[1] as f32);
                     let texture = ctx.load_texture(file_name(&path), picture.image, SMOOTH);
-                    self.pictures.insert(path, Shown { size, texture });
+                    self.pictures.insert(path, Shown { size, texture, vector: picture.vector });
                 }
                 Err(problem) => {
                     self.problems.insert(path, problem);
@@ -259,8 +265,9 @@ impl Viewer {
     }
 
     /// Asks for the picture on screen, then its neighbours, and lets go of
-    /// pictures that are no longer near, to free the graphics card.
-    fn ask_for_pictures(&mut self, ctx: &Context) {
+    /// pictures that are no longer near, to free the graphics card. An SVG on
+    /// screen drawn at another size than it is shown is asked for again.
+    fn ask_for_pictures(&mut self, ctx: &Context, window: Vec2, per_point: f32) {
         let Some(folder) = &self.folder else { return };
         let near: Vec<PathBuf> = std::iter::once(folder.current())
             .chain(folder.around(PICTURES_AHEAD))
@@ -272,11 +279,28 @@ impl Viewer {
             .into_iter()
             .filter(|path| !self.pictures.contains_key(path) && !self.problems.contains_key(path))
             .collect();
-        if wanted != self.asked {
-            let largest = ctx.input(|input| input.max_texture_side);
-            let _ = self.requests.send(Request { generation: self.generation, paths: wanted.clone(), largest });
+        let largest = ctx.input(|input| input.max_texture_side);
+        let redraw = self.vector_redraw(window, per_point, largest);
+        if wanted != self.asked || redraw != self.asked_redraw {
+            let request =
+                Request { generation: self.generation, paths: wanted.clone(), largest, redraw: redraw.clone() };
+            let _ = self.requests.send(request);
             self.asked = wanted;
+            self.asked_redraw = redraw;
         }
+    }
+
+    /// The SVG on screen and the size to draw it at, when the drawing it has is
+    /// more than a twentieth too small or too large for how it is shown now.
+    fn vector_redraw(&self, window: Vec2, per_point: f32, largest: usize) -> Option<(PathBuf, [usize; 2])> {
+        let path = self.current()?;
+        let shown = self.pictures.get(path).filter(|shown| shown.vector)?;
+        let scale = self.view.scale(shown.size, window, per_point) * per_point;
+        let pixels = (shown.size * scale).round();
+        let wanted = picture::fitting([pixels.x as usize, pixels.y as usize], largest);
+        let [width, height] = shown.texture.size();
+        let off = |wanted: usize, drawn: usize| wanted.abs_diff(drawn) as f32 > (drawn as f32 / 20.0).max(1.0);
+        (off(wanted[0], width) || off(wanted[1], height)).then(|| (path.to_owned(), wanted))
     }
 
     fn current(&self) -> Option<&Path> {
@@ -556,7 +580,7 @@ impl eframe::App for Viewer {
         if let Some(pixels) = self.shown().map(|shown| shown.size) {
             self.view.clamp(pixels, window, per_point);
         }
-        self.ask_for_pictures(&ctx);
+        self.ask_for_pictures(&ctx, window, per_point);
         self.paint_view(ui, areas.view, per_point);
         self.paint_status(ui, areas.status, window, per_point);
         bars::paint_hints(ui, areas.footer, &footer::hints(self.footer_context()));
