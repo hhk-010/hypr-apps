@@ -102,8 +102,8 @@ pub fn parse_status(text: &str) -> GitState {
     state
 }
 
-/// Runs git in `folder` and gives what it printed, or the last thing it
-/// said went wrong.
+/// Runs git in `folder` and gives what it printed, or what it said went
+/// wrong (`why`).
 pub fn git(folder: &Path, arguments: &[&str], timeout: Duration) -> Result<String, String> {
     let mut command = Command::new("git");
     command
@@ -147,8 +147,16 @@ pub fn git(folder: &Path, arguments: &[&str], timeout: Duration) -> Result<Strin
     if status.success() {
         return Ok(printed);
     }
-    let last = said.lines().rev().map(str::trim).find(|line| !line.is_empty());
-    Err(last.map_or_else(|| format!("git {} failed", arguments[0]), str::to_owned))
+    Err(why(&said).map_or_else(|| format!("git {} failed", arguments[0]), str::to_owned))
+}
+
+/// Why git failed, from what it wrote to stderr: its first `fatal:` line, the
+/// cause, as the lines after it are hints ("Stopping at filesystem boundary",
+/// "Please make sure you have the correct access rights"). Without one, its
+/// last line.
+fn why(said: &str) -> Option<&str> {
+    let lines = || said.lines().map(str::trim).filter(|line| !line.is_empty());
+    lines().find_map(|line| line.strip_prefix("fatal: ")).or_else(|| lines().next_back())
 }
 
 /// Kills the process group `leader` leads, through kill(1), which std does
@@ -311,7 +319,25 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (remote, clone) = cloned(root.path(), "app");
         fs::remove_dir_all(remote).unwrap();
-        assert!(fetch(&clone, LONG).is_err());
+        let problem = fetch(&clone, LONG).unwrap_err();
+        assert!(problem.contains("does not appear to be a git repository"), "{problem}");
+    }
+
+    #[test]
+    fn gits_first_fatal_line_says_why_and_the_hints_after_it_do_not() {
+        let boundary = "fatal: not a git repository (or any parent up to mount point /)\n\
+                        Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n";
+        assert_eq!(why(boundary), Some("not a git repository (or any parent up to mount point /)"));
+        let gone = "fatal: '/gone' does not appear to be a git repository\n\
+                    fatal: Could not read from remote repository.\n\n\
+                    Please make sure you have the correct access rights\nand the repository exists.\n";
+        assert_eq!(why(gone), Some("'/gone' does not appear to be a git repository"));
+    }
+
+    #[test]
+    fn without_a_fatal_line_the_last_line_says_why() {
+        assert_eq!(why("warning: a\nerror: could not lock config file\n\n"), Some("error: could not lock config file"));
+        assert_eq!(why(" \n"), None);
     }
 
     #[test]
