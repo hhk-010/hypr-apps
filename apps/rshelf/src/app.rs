@@ -1,0 +1,854 @@
+//! The window: a grid of covers, a status line and the key hints, and the
+//! glue between the keys, the records and the two threads, one for covers
+//! and one for AniList. A change to a book, game or movie is written into
+//! its note at once; an anime's goes to AniList first, and the card shows it
+//! straight away while the note waits for AniList's answer.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender};
+
+use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::{
+    self, Align2, Color32, ColorImage, Context, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, TextFormat,
+    TextureHandle, TextureOptions, Ui, ViewportCommand, pos2, vec2,
+};
+use viewer::bars::{self, ACCENT, Areas, BACKGROUND, BAR, MUTED, PROBLEM, SELECTED, Status, TEXT};
+use viewer::keys::{LineOutcome, TypedLine, keys_in};
+
+use crate::anilist;
+use crate::config::Config;
+use crate::covers;
+use crate::edit::{self, Edit, Entry};
+use crate::footer;
+use crate::frontmatter;
+use crate::keys::{self, Action, Keys};
+use crate::record::{self, Kind, Record};
+use crate::shelf::{Shelf, Step, step};
+use crate::worker::{Reply, Request};
+
+/// A card's least width; cards grow to fill the row.
+const CARD_WIDTH: f32 = 150.0;
+/// A cover's height for its width, as the vault's Bases cards show them.
+const COVER_RATIO: f32 = 1.45;
+/// Room under a cover for its title and a line about it.
+const CAPTION: f32 = 40.0;
+const GAP: f32 = 14.0;
+const MARGIN: f32 = 16.0;
+/// Rows of covers asked for beyond those on screen, so scrolling finds them ready.
+const ROWS_AHEAD: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    Search,
+    Score,
+    Command,
+    Password,
+}
+
+enum Message {
+    Note(String),
+    Problem(String),
+}
+
+enum CoverState {
+    Shown(TextureHandle),
+    Failed,
+}
+
+pub struct Threads {
+    pub covers: (Sender<Vec<String>>, Receiver<covers::Reply>),
+    pub worker: (Sender<Request>, Receiver<Reply>),
+}
+
+pub struct Library {
+    vault: PathBuf,
+    records: Vec<Record>,
+    shelf: Shelf,
+    /// The records shown, as indices into `records`, in order.
+    shown: Vec<usize>,
+    /// The selected card, as an index into `shown`.
+    selected: usize,
+    top_row: usize,
+    /// The grid's shape at the last frame, for the keys that move by rows.
+    columns: usize,
+    rows_on_screen: usize,
+    keys: Keys,
+    line: Option<TypedLine<Line>>,
+    /// The search as it was when `/` was pressed, for Escape to go back to.
+    search_before: String,
+    message: Option<Message>,
+    covers: HashMap<String, CoverState>,
+    asked: Vec<String>,
+    threads: Threads,
+    /// Anime changes AniList has not answered yet, by note.
+    saving: HashMap<PathBuf, usize>,
+    syncing: bool,
+    focused: bool,
+    /// The wheel's movement not yet a whole row.
+    wheel: f32,
+}
+
+impl Library {
+    pub fn new(cc: &eframe::CreationContext<'_>, config: &Config, problem: Option<String>, threads: Threads) -> Self {
+        cc.egui_ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        let mut library = Self {
+            vault: config.vault_folder(),
+            records: Vec::new(),
+            shelf: Shelf::default(),
+            shown: Vec::new(),
+            selected: 0,
+            top_row: 0,
+            columns: 1,
+            rows_on_screen: 1,
+            keys: Keys::default(),
+            line: None,
+            search_before: String::new(),
+            message: None,
+            covers: HashMap::new(),
+            asked: Vec::new(),
+            threads,
+            saving: HashMap::new(),
+            syncing: false,
+            focused: true,
+            wheel: 0.0,
+        };
+        library.reload();
+        if let Some(problem) = problem {
+            library.message = Some(Message::Problem(problem));
+        }
+        library
+    }
+
+    /// Reads every record again, keeping the selection on the same note.
+    fn reload(&mut self) {
+        let (records, problems) = record::library(&self.vault);
+        let selected = self.selected_record().map(|record| record.path.clone());
+        self.records = records;
+        // Changes AniList has not answered keep showing until it does.
+        self.message = match (self.records.is_empty(), problems.len()) {
+            (true, _) if !self.vault.join("03 Library").is_dir() => Some(Message::Problem(format!(
+                "No library at {}; set vault in rShelf's config.toml",
+                self.vault.join("03 Library").display()
+            ))),
+            (_, 0) => None,
+            (_, count) => Some(Message::Problem(format!("{count} notes could not be read: {}", problems[0]))),
+        };
+        self.refresh(selected.as_deref());
+    }
+
+    /// Works out the cards shown again, and puts the selection back on `keep`
+    /// if it is still shown.
+    fn refresh(&mut self, keep: Option<&Path>) {
+        self.shown = self.shelf.shown(&self.records);
+        self.selected =
+            keep.and_then(|path| self.shown.iter().position(|&index| self.records[index].path == path)).unwrap_or(0);
+    }
+
+    fn selected_record(&self) -> Option<&Record> {
+        self.shown.get(self.selected).map(|&index| &self.records[index])
+    }
+
+    fn take_replies(&mut self, ctx: &Context) {
+        while let Ok(reply) = self.threads.covers.1.try_recv() {
+            let state = match reply.cover {
+                Ok(cover) => {
+                    let image = ColorImage::from_rgba_unmultiplied(cover.size, &cover.rgba);
+                    CoverState::Shown(ctx.load_texture(reply.url.clone(), image, TextureOptions::LINEAR))
+                }
+                Err(_) => CoverState::Failed,
+            };
+            self.covers.insert(reply.url, state);
+        }
+        while let Ok(reply) = self.threads.worker.1.try_recv() {
+            self.worker_replied(reply);
+        }
+    }
+
+    fn worker_replied(&mut self, reply: Reply) {
+        match reply {
+            Reply::Saved { path, outcome } => {
+                if let Some(waiting) = self.saving.get_mut(&path) {
+                    *waiting -= 1;
+                    if *waiting == 0 {
+                        self.saving.remove(&path);
+                    }
+                }
+                match outcome {
+                    Ok(()) if self.saving.contains_key(&path) => {}
+                    Ok(()) => {
+                        self.read_again(&path);
+                        if matches!(self.message, Some(Message::Note(_))) {
+                            self.message = Some(Message::Note("Saved to AniList".to_owned()));
+                        }
+                    }
+                    Err(problem) => {
+                        self.saving.remove(&path);
+                        self.read_again(&path);
+                        self.message = Some(Message::Problem(format!("Not saved: {problem}")));
+                    }
+                }
+            }
+            Reply::Synced(outcome) => {
+                self.syncing = false;
+                self.reload();
+                self.message = Some(match outcome {
+                    Ok(summary) => Message::Note(summary),
+                    Err(problem) => Message::Problem(problem),
+                });
+            }
+            Reply::Locked => {
+                self.line = Some(TypedLine::new(Line::Password));
+                self.message = Some(Message::Note("Bitwarden is locked: its master password saves to AniList".into()));
+            }
+            Reply::Unlocked(Ok(())) => self.message = Some(Message::Note("Saving to AniList…".into())),
+            Reply::Unlocked(Err(problem)) => {
+                self.line = Some(TypedLine::new(Line::Password));
+                self.message = Some(Message::Problem(problem));
+            }
+        }
+    }
+
+    /// Reads one note again, as it is on disk now.
+    fn read_again(&mut self, path: &Path) {
+        let Some(index) = self.records.iter().position(|record| record.path == path) else { return };
+        match Record::read(path) {
+            Ok(record) => self.records[index] = record,
+            Err(problem) => self.message = Some(Message::Problem(problem)),
+        }
+        let selected = self.selected_record().map(|record| record.path.clone());
+        self.refresh(selected.as_deref());
+    }
+
+    /// Turns this frame's keys into actions; a line, once open, takes them.
+    fn read_keys(&mut self, ctx: &Context) -> Vec<Action> {
+        let events = ctx.input(|input| input.events.clone());
+        let mut actions = Vec::new();
+        for event in events {
+            if let Some(line) = &mut self.line {
+                let outcome = line.take(&event);
+                let kind = line.kind;
+                if kind == Line::Search {
+                    let text = line.text.clone();
+                    self.search(text);
+                }
+                match outcome {
+                    LineOutcome::Typing => {}
+                    LineOutcome::Cancelled => self.cancel_line(kind),
+                    LineOutcome::Entered => {
+                        let entered = self.line.take().expect("the line is open");
+                        actions.extend(self.enter_line(entered));
+                    }
+                }
+                continue;
+            }
+            for key in keys_in(&event) {
+                // Characters typed in the same frame after `/`, `:` or `s` belong to the line.
+                if let (Some(line), viewer::keys::Key::Char(character)) = (&mut self.line, key) {
+                    line.type_text(&character.to_string());
+                    if line.kind == Line::Search {
+                        let text = line.text.clone();
+                        self.search(text);
+                    }
+                    continue;
+                }
+                match self.keys.press(key) {
+                    // A line opens at once, so the keys after it are typed into it.
+                    Some(action @ (Action::Search | Action::CommandLine | Action::Score(None))) => {
+                        self.act(action, ctx)
+                    }
+                    Some(action) => actions.push(action),
+                    None => {}
+                }
+            }
+        }
+        actions
+    }
+
+    fn search(&mut self, text: String) {
+        if self.shelf.query != text {
+            let selected = self.selected_record().map(|record| record.path.clone());
+            self.shelf.query = text;
+            self.refresh(selected.as_deref());
+        }
+    }
+
+    fn cancel_line(&mut self, kind: Line) {
+        self.line = None;
+        match kind {
+            Line::Search => self.search(self.search_before.clone()),
+            Line::Password => {
+                let _ = self.threads.worker.0.send(Request::Forget);
+            }
+            Line::Score | Line::Command => {}
+        }
+    }
+
+    fn enter_line(&mut self, line: TypedLine<Line>) -> Option<Action> {
+        match line.kind {
+            Line::Search => None,
+            Line::Score => {
+                match edit::parse_score(&line.text) {
+                    Ok(score) => self.change(Edit::Score(score)),
+                    Err(problem) => self.message = Some(Message::Problem(problem)),
+                }
+                None
+            }
+            Line::Command => match keys::command(&line.text) {
+                Ok(action) => action,
+                Err(problem) => {
+                    self.message = Some(Message::Problem(problem));
+                    None
+                }
+            },
+            Line::Password => {
+                let _ = self.threads.worker.0.send(Request::Unlock(line.text));
+                self.message = Some(Message::Note("Unlocking Bitwarden…".into()));
+                None
+            }
+        }
+    }
+
+    fn act(&mut self, action: Action, ctx: &Context) {
+        let count = self.shown.len();
+        let columns = self.columns;
+        let go = |library: &mut Self, to: Step| library.selected = step(library.selected, to, columns, count);
+        match action {
+            Action::Move(to) => go(self, to),
+            Action::HalfPage(pages) => go(self, Step::Rows(pages * (self.rows_on_screen as i64 / 2).max(1))),
+            Action::Page(pages) => go(self, Step::Rows(pages * self.rows_on_screen.max(1) as i64)),
+            Action::GoTo(number) => self.selected = (number - 1).min(count.saturating_sub(1)),
+            Action::Kind(kind) => self.reshelve(|shelf| shelf.kind = kind),
+            Action::Filter(status) => self.reshelve(|shelf| shelf.status = status),
+            Action::Sort(sort) => self.reshelve(|shelf| shelf.sort_by(sort)),
+            Action::Mark(status) => self.change(Edit::Status(status)),
+            Action::Progress(steps) => self.change(Edit::Progress(steps)),
+            Action::Score(Some(score)) => match edit::parse_score(&score.to_string()) {
+                Ok(score) => self.change(Edit::Score(score)),
+                Err(problem) => self.message = Some(Message::Problem(problem)),
+            },
+            Action::Score(None) => {
+                if self.selected_record().is_some() {
+                    let mut line = TypedLine::new(Line::Score);
+                    line.text = self
+                        .selected_record()
+                        .and_then(|record| record.score)
+                        .map(edit::score_text)
+                        .unwrap_or_default();
+                    self.line = Some(line);
+                }
+            }
+            Action::Search => {
+                self.search_before = self.shelf.query.clone();
+                let mut line = TypedLine::new(Line::Search);
+                line.text = self.shelf.query.clone();
+                self.line = Some(line);
+            }
+            Action::CommandLine => self.line = Some(TypedLine::new(Line::Command)),
+            Action::Open => self.open_in_obsidian(),
+            Action::Sync => self.sync(),
+            Action::Reload => {
+                self.reload();
+                if self.message.is_none() {
+                    self.message = Some(Message::Note(format!("{} records", self.records.len())));
+                }
+            }
+            Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Action::Clear => {
+                self.message = None;
+                self.search(String::new());
+            }
+        }
+    }
+
+    fn reshelve(&mut self, change: impl FnOnce(&mut Shelf)) {
+        let selected = self.selected_record().map(|record| record.path.clone());
+        change(&mut self.shelf);
+        self.refresh(selected.as_deref());
+    }
+
+    /// Changes the selected record: in its note now, or through AniList for an anime.
+    fn change(&mut self, edit: Edit) {
+        let Some(&index) = self.shown.get(self.selected) else { return };
+        let path = self.records[index].path.clone();
+        // A change AniList has not answered yet is only in memory, so build on that.
+        if !self.saving.contains_key(&path) {
+            match Record::read(&path) {
+                Ok(record) => self.records[index] = record,
+                Err(problem) => return self.message = Some(Message::Problem(problem)),
+            }
+        }
+        let record = &self.records[index];
+        let before = Entry::of(record);
+        let after = match edit::apply(record, edit, today()) {
+            Ok(after) => after,
+            Err(problem) => return self.message = Some(Message::Problem(problem)),
+        };
+        if after == before {
+            let why = match edit {
+                Edit::Progress(steps) if steps > 0 => "is at its end already",
+                Edit::Progress(_) => "has no progress to take back",
+                Edit::Status(_) => "has that status already",
+                Edit::Score(_) => "has that score already",
+            };
+            return self.message = Some(Message::Note(format!("{} {why}", record.title)));
+        }
+        let told = describe(record, &before, &after);
+        if record.kind == Kind::Anime {
+            let Some(anilist_id) = record.anilist_id else {
+                return self.message = Some(Message::Problem(format!("{} has no anilist_id to save to", record.title)));
+            };
+            let request = Request::Save { path: path.clone(), anilist_id, entry: after.clone() };
+            if self.threads.worker.0.send(request).is_err() {
+                return self.message = Some(Message::Problem("The AniList thread has stopped".into()));
+            }
+            *self.saving.entry(path.clone()).or_default() += 1;
+            put(&mut self.records[index], &after);
+            self.message = Some(Message::Note(format!("{told}, saving to AniList…")));
+        } else {
+            match write_fields(&path, &after.fields(&before)) {
+                Ok(()) => {
+                    self.read_again(&path);
+                    self.message = Some(Message::Note(told));
+                }
+                Err(problem) => self.message = Some(Message::Problem(problem)),
+            }
+        }
+        let keep = Some(path);
+        self.refresh(keep.as_deref());
+    }
+
+    fn sync(&mut self) {
+        if self.syncing {
+            return self.message = Some(Message::Note("Already syncing with AniList…".into()));
+        }
+        if self.threads.worker.0.send(Request::Sync).is_ok() {
+            self.syncing = true;
+            self.message = Some(Message::Note("Syncing with AniList…".into()));
+        }
+    }
+
+    fn open_in_obsidian(&mut self) {
+        let Some(record) = self.selected_record() else { return };
+        let address = format!("obsidian://open?path={}", percent_encoded(&record.path.to_string_lossy()));
+        let opened = Command::new("xdg-open")
+            .arg(address)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Err(error) = opened {
+            self.message = Some(Message::Problem(format!("Could not run xdg-open: {error}")));
+        }
+    }
+
+    /// The grid's shape for the view, and the top row moved to keep the selection on screen.
+    fn lay_out(&mut self, view: Rect) -> Grid {
+        let room = (view.width() - 2.0 * MARGIN).max(CARD_WIDTH);
+        let columns = (((room + GAP) / (CARD_WIDTH + GAP)).floor() as usize).max(1);
+        let card = (room - GAP * (columns - 1) as f32) / columns as f32;
+        let row = card * COVER_RATIO + CAPTION + GAP;
+        let rows_on_screen = (((view.height() - MARGIN) / row).floor() as usize).max(1);
+        self.columns = columns;
+        self.rows_on_screen = rows_on_screen;
+        let selected_row = self.selected / columns;
+        if selected_row < self.top_row {
+            self.top_row = selected_row;
+        } else if selected_row >= self.top_row + rows_on_screen {
+            self.top_row = selected_row + 1 - rows_on_screen;
+        }
+        let rows = self.shown.len().div_ceil(columns);
+        self.top_row = self.top_row.min(rows.saturating_sub(rows_on_screen));
+        Grid { origin: view.min + vec2(MARGIN, MARGIN), columns, card, row }
+    }
+
+    /// The wheel scrolls by rows and takes the selection along, so it stays on screen.
+    fn use_mouse(&mut self, ui: &Ui, view: Rect, grid: &Grid) {
+        let response = ui.interact(view, egui::Id::unique("grid"), Sense::click());
+        if response.hovered() {
+            self.wheel -= ui.input(|input| input.smooth_scroll_delta.y);
+            let rows = (self.wheel / grid.row).trunc();
+            if rows != 0.0 {
+                self.wheel -= rows * grid.row;
+                let most = self.shown.len().div_ceil(grid.columns).saturating_sub(self.rows_on_screen);
+                self.top_row = (self.top_row as i64 + rows as i64).clamp(0, most as i64) as usize;
+                let first = self.top_row * grid.columns;
+                let last =
+                    ((self.top_row + self.rows_on_screen) * grid.columns).min(self.shown.len()).saturating_sub(1);
+                self.selected = self.selected.clamp(first, last.max(first));
+            }
+        }
+        if let Some(pointer) =
+            response.interact_pointer_pos().filter(|_| response.clicked() || response.double_clicked())
+        {
+            let card = (0..self.shown.len())
+                .find(|&card| grid.cover(card, self.top_row).union(grid.caption(card, self.top_row)).contains(pointer));
+            if let Some(card) = card {
+                self.selected = card;
+                if response.double_clicked() {
+                    self.open_in_obsidian();
+                }
+            }
+        }
+    }
+
+    /// Asks for the covers on screen and just past it, nearest first.
+    fn ask_for_covers(&mut self) {
+        let first = self.top_row.saturating_sub(1) * self.columns;
+        let last = ((self.top_row + self.rows_on_screen + ROWS_AHEAD) * self.columns).min(self.shown.len());
+        let on_screen =
+            self.top_row * self.columns..((self.top_row + self.rows_on_screen) * self.columns).min(self.shown.len());
+        let mut wanted: Vec<String> = Vec::new();
+        for card in on_screen.clone().chain(first..last) {
+            let Some(url) = self.records[self.shown[card]].cover.clone() else { continue };
+            if !self.covers.contains_key(&url) && !wanted.contains(&url) {
+                wanted.push(url);
+            }
+        }
+        if wanted != self.asked {
+            let _ = self.threads.covers.0.send(wanted.clone());
+            self.asked = wanted;
+        }
+    }
+
+    fn paint_grid(&self, ui: &Ui, view: Rect, grid: &Grid) {
+        let painter = ui.painter().with_clip_rect(view);
+        if self.shown.is_empty() {
+            let text = if self.records.is_empty() {
+                "No records"
+            } else {
+                "Nothing here: Esc clears the search, tt ff show everything"
+            };
+            painter.text(view.center(), Align2::CENTER_CENTER, text, FontId::proportional(16.0), MUTED);
+            return;
+        }
+        let first = self.top_row * grid.columns;
+        let last = ((self.top_row + self.rows_on_screen + 1) * grid.columns).min(self.shown.len());
+        for card in first..last {
+            let record = &self.records[self.shown[card]];
+            let cover = grid.cover(card, self.top_row);
+            let selected = card == self.selected;
+            match record.cover.as_ref().and_then(|url| self.covers.get(url)) {
+                Some(CoverState::Shown(texture)) => {
+                    painter.image(texture.id(), cover, filling(texture.size_vec2(), cover.size()), Color32::WHITE);
+                }
+                _ => {
+                    painter.rect_filled(cover, CornerRadius::same(4), SELECTED);
+                    let job = wrapped(&record.title, FontId::proportional(14.0), MUTED, cover.width() - 16.0, 5);
+                    let galley = painter.layout_job(job);
+                    painter.galley(cover.center() - galley.size() / 2.0, galley, MUTED);
+                }
+            }
+            if let Some(score) = record.score {
+                paint_badge(&painter, cover, &edit::score_text(score));
+            }
+            if self.saving.contains_key(&record.path) {
+                painter.rect_filled(cover, CornerRadius::same(4), Color32::from_black_alpha(90));
+            }
+            let stroke = if selected { Stroke::new(2.5, ACCENT) } else { Stroke::new(1.0, BAR) };
+            painter.rect_stroke(cover, CornerRadius::same(4), stroke, StrokeKind::Outside);
+            let caption = grid.caption(card, self.top_row);
+            let title = painter.layout_job(wrapped(
+                &record.title,
+                FontId::proportional(13.5),
+                if selected { TEXT } else { MUTED },
+                caption.width(),
+                1,
+            ));
+            painter.galley(caption.min + vec2(0.0, 5.0), title, TEXT);
+            let about =
+                painter.layout_job(wrapped(&card_line(record), FontId::proportional(12.0), MUTED, caption.width(), 1));
+            painter.galley(caption.min + vec2(0.0, 23.0), about, MUTED);
+        }
+    }
+
+    fn paint_status(&self, ui: &Ui, bar: Rect) {
+        let (left, colour) = match (&self.line, &self.message) {
+            (Some(line), _) => (line_text(line), TEXT),
+            (None, Some(Message::Problem(problem))) => (problem.clone(), PROBLEM),
+            (None, Some(Message::Note(note))) => (note.clone(), MUTED),
+            (None, None) => (self.selected_record().map(record_line).unwrap_or_default(), MUTED),
+        };
+        let mut right = vec![self.keys.pending()];
+        if !self.saving.is_empty() || self.syncing {
+            right.push("AniList…".to_owned());
+        }
+        if !self.shelf.query.is_empty() && !matches!(self.line, Some(TypedLine { kind: Line::Search, .. })) {
+            right.push(format!("/{}", self.shelf.query));
+        }
+        right.push(self.shelf.kind.map_or("everything", Kind::name).to_owned());
+        right.extend(self.shelf.status.map(|status| status.name().to_owned()));
+        right.push(self.shelf.sort_words());
+        if !self.shown.is_empty() {
+            right.push(format!("{} / {}", self.selected + 1, self.shown.len()));
+        }
+        let right = right.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("   ");
+        bars::paint_status(ui, bar, Status { left, colour, typing: self.line.is_some(), right });
+    }
+
+    fn footer_context(&self) -> footer::Context {
+        match self.line.as_ref().map(|line| line.kind) {
+            Some(Line::Search) => footer::Context::Searching,
+            Some(Line::Score) => footer::Context::Scoring,
+            Some(Line::Command) => footer::Context::Command,
+            Some(Line::Password) => footer::Context::Password,
+            None if self.records.is_empty() => footer::Context::Empty,
+            None => footer::Context::Grid,
+        }
+    }
+}
+
+impl eframe::App for Library {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.take_replies(&ctx);
+        // Back in the window after Obsidian or a sync elsewhere: the notes may have changed.
+        let focused = ctx.input(|input| input.focused);
+        if focused && !self.focused && self.saving.is_empty() && !self.syncing {
+            let message = self.message.take();
+            self.reload();
+            self.message = self.message.take().or(message);
+        }
+        self.focused = focused;
+        for action in self.read_keys(&ctx) {
+            self.act(action, &ctx);
+        }
+        let areas = Areas::of(ctx.content_rect());
+        let grid = self.lay_out(areas.view);
+        self.use_mouse(ui, areas.view, &grid);
+        self.ask_for_covers();
+        self.paint_grid(ui, areas.view, &grid);
+        self.paint_status(ui, areas.status);
+        bars::paint_hints(ui, areas.footer, &footer::hints(self.footer_context()));
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        BACKGROUND.to_normalized_gamma_f32()
+    }
+}
+
+/// Where each card goes.
+struct Grid {
+    origin: egui::Pos2,
+    columns: usize,
+    card: f32,
+    row: f32,
+}
+
+impl Grid {
+    fn place(&self, card: usize, top_row: usize) -> egui::Pos2 {
+        let row = card / self.columns;
+        let column = card % self.columns;
+        self.origin + vec2(column as f32 * (self.card + GAP), (row as f32 - top_row as f32) * self.row)
+    }
+
+    fn cover(&self, card: usize, top_row: usize) -> Rect {
+        Rect::from_min_size(self.place(card, top_row), vec2(self.card, self.card * COVER_RATIO))
+    }
+
+    fn caption(&self, card: usize, top_row: usize) -> Rect {
+        let cover = self.cover(card, top_row);
+        Rect::from_min_size(cover.left_bottom(), vec2(self.card, CAPTION))
+    }
+}
+
+/// The part of a picture `size` big that fills `room` without stretching, from its middle.
+fn filling(size: egui::Vec2, room: egui::Vec2) -> Rect {
+    let (picture, wanted) = (size.x / size.y.max(1.0), room.x / room.y.max(1.0));
+    if picture > wanted {
+        let width = wanted / picture;
+        Rect::from_min_max(pos2((1.0 - width) / 2.0, 0.0), pos2((1.0 + width) / 2.0, 1.0))
+    } else {
+        let height = picture / wanted;
+        Rect::from_min_max(pos2(0.0, (1.0 - height) / 2.0), pos2(1.0, (1.0 + height) / 2.0))
+    }
+}
+
+fn wrapped(text: &str, font: FontId, colour: Color32, width: f32, rows: usize) -> LayoutJob {
+    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, colour));
+    job.wrap = TextWrapping {
+        max_width: width.max(1.0),
+        max_rows: rows,
+        break_anywhere: rows == 1,
+        overflow_character: Some('…'),
+    };
+    job
+}
+
+fn paint_badge(painter: &egui::Painter, cover: Rect, text: &str) {
+    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.5), TEXT);
+    let size = galley.size() + vec2(10.0, 4.0);
+    let badge = Rect::from_min_size(pos2(cover.right() - size.x - 6.0, cover.top() + 6.0), size);
+    painter.rect_filled(badge, CornerRadius::same(4), Color32::from_black_alpha(190));
+    painter.galley(badge.min + vec2(5.0, 2.0), galley, TEXT);
+}
+
+/// The line under a card's title: its status and how far along it is.
+fn card_line(record: &Record) -> String {
+    let mut parts = vec![record.status.map_or("no status", |status| status.name()).to_owned()];
+    match (record.progress, record.total) {
+        (Some(progress), Some(total)) => parts.push(format!("{progress}/{total}")),
+        (Some(progress), None) => parts.push(progress.to_string()),
+        (None, Some(total)) if record.kind == Kind::Anime => parts.push(format!("{total} eps")),
+        _ => {}
+    }
+    if let Some(year) = record.year {
+        parts.push(year.to_string());
+    }
+    parts.join(" · ")
+}
+
+/// The status line's words about the selected record.
+fn record_line(record: &Record) -> String {
+    let mut parts = vec![record.title.clone(), record.kind.name().to_owned()];
+    parts.extend(record.details.iter().cloned());
+    if let Some(progress) = record.progress {
+        let of = record.total.map(|total| format!(" of {total}")).unwrap_or_default();
+        parts.push(format!("{progress}{of} {}", record.kind.unit()));
+    }
+    if let Some(started) = record.started {
+        parts.push(format!("started {started}"));
+    }
+    if let Some(finished) = record.finished {
+        parts.push(format!("finished {finished}"));
+    }
+    if let Some(repeat) = record.repeat {
+        parts.push(format!("{repeat}× again"));
+    }
+    parts.join("  ·  ")
+}
+
+fn line_text(line: &TypedLine<Line>) -> String {
+    match line.kind {
+        Line::Search => format!("/{}", line.text),
+        Line::Score => format!("Score: {}", line.text),
+        Line::Command => format!(":{}", line.text),
+        Line::Password => format!("Bitwarden's master password: {}", "•".repeat(line.text.chars().count())),
+    }
+}
+
+/// What a change did, in words, for the status line.
+fn describe(record: &Record, before: &Entry, after: &Entry) -> String {
+    let mut said = Vec::new();
+    if after.status != before.status
+        && let Some(status) = after.status
+    {
+        said.push(status.name().to_owned());
+    }
+    if after.progress != before.progress && after.progress.is_some() {
+        let of = record.total.map(|total| format!(" of {total}")).unwrap_or_default();
+        said.push(format!("{}{of} {}", after.progress.unwrap_or(0), record.kind.unit()));
+    }
+    if after.score != before.score {
+        said.push(after.score.map_or("unscored".to_owned(), |score| format!("score {}", edit::score_text(score))));
+    }
+    if after.started != before.started {
+        said.push("started today".to_owned());
+    }
+    if after.finished != before.finished {
+        said.push("finished today".to_owned());
+    }
+    if after.repeat != before.repeat {
+        said.push(format!("{}× again", after.repeat.unwrap_or(0)));
+    }
+    format!("{}: {}", record.title, said.join(", "))
+}
+
+/// Shows a change on the card before AniList has answered.
+fn put(record: &mut Record, entry: &Entry) {
+    record.status = entry.status;
+    record.score = entry.score;
+    record.progress = entry.progress;
+    record.started = entry.started;
+    record.finished = entry.finished;
+    record.repeat = entry.repeat;
+}
+
+/// Merges `fields` into the note at `path`, keeping every other byte.
+fn write_fields(path: &Path, fields: &[frontmatter::Field]) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    let (Some(old), body) = frontmatter::split(&text) else {
+        return Err(format!("{} has no frontmatter", path.display()));
+    };
+    anilist::write(path, &frontmatter::note(&frontmatter::merge(old, fields), body))
+}
+
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// `text` safe in a URL's query: everything but letters, digits and `-_.~/` as `%XX`.
+fn percent_encoded(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => (byte as char).to_string(),
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::Status;
+    use crate::record::tests::{BOOK, vault};
+
+    #[test]
+    fn a_note_path_is_sent_to_obsidian_with_its_spaces_and_accents_encoded() {
+        assert_eq!(percent_encoded("/v/03 Library/Pokémon.md"), "/v/03%20Library/Pok%C3%A9mon.md");
+    }
+
+    #[test]
+    fn a_wide_cover_is_cut_at_the_sides_and_a_tall_one_at_the_top_and_bottom() {
+        let wide = filling(vec2(200.0, 100.0), vec2(100.0, 100.0));
+        assert_eq!((wide.left(), wide.right(), wide.top(), wide.bottom()), (0.25, 0.75, 0.0, 1.0));
+        let tall = filling(vec2(100.0, 400.0), vec2(100.0, 200.0));
+        assert_eq!((tall.left(), tall.top(), tall.bottom()), (0.0, 0.25, 0.75));
+    }
+
+    #[test]
+    fn a_change_to_a_book_is_merged_into_its_note_and_said_in_words() {
+        let vault = vault();
+        let path = vault.path().join("03 Library/Books/Dune.md");
+        let record = Record::read(&path).unwrap();
+        let before = Entry::of(&record);
+        let after = edit::apply(
+            &record,
+            Edit::Status(Status::Completed),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+        )
+        .unwrap();
+        write_fields(&path, &after.fields(&before)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text,
+            "---\ntype: book\ntitle: Dune\nauthor:\n  - Frank Herbert\nstatus: completed\npages: 412\nfinished: 2026-12-21\n---\n"
+        );
+        assert_eq!(describe(&record, &before, &after), "Dune: completed, finished today");
+    }
+
+    #[test]
+    fn a_card_says_its_status_and_how_far_along_it_is() {
+        let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
+        assert_eq!(card_line(&record), "current · 120/412");
+        assert!(record_line(&record).starts_with("Dune  ·  book  ·  Frank Herbert  ·  120 of 412 pages"));
+    }
+
+    #[test]
+    fn a_password_is_never_shown_on_the_status_line() {
+        let mut line = TypedLine::new(Line::Password);
+        line.type_text("hunter2");
+        assert_eq!(line_text(&line), "Bitwarden's master password: •••••••");
+    }
+
+    #[test]
+    fn an_anime_not_begun_shows_its_episodes() {
+        let mut record =
+            Record::parse(Path::new("/v/x.md"), "---\ntype: anime\nepisodes: 12\nstatus: planning\n---\n").unwrap();
+        assert_eq!(card_line(&record), "planning · 12 eps");
+        record.status = None;
+        assert_eq!(card_line(&record), "no status · 12 eps");
+    }
+}

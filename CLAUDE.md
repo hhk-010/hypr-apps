@@ -14,7 +14,8 @@ workspace root. Code shared by two apps goes into a crate under `crates/` once a
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
-`rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app). The `[[bin]]` name keeps that spelling; the folder
+`rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces
+browsing the vault's records in Obsidian Bases). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -44,6 +45,8 @@ cargo run -p rpdf -- some.pdf
 .\apps\rtasks\install.ps1                        # build release, copy rTasks.exe, Start Menu shortcuts
 ./apps/rtasks/install.sh                        # Linux: install to ~/.local, desktop entries for rTasks and New task
 RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and cache; --add for the add window
+./apps/rshelf/install.sh                        # Linux: install to ~/.local, a desktop entry
+RSHELF_HOME=/tmp/rshelf cargo run -p rshelf     # a copy with its own config and covers
 cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
@@ -213,6 +216,25 @@ The parts that span several files:
   real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,
   lavapipe) where there is no GPU, since GPUI draws through Vulkan; with no `bw` it shows the cache and says `bw`
   is missing. sway's headless seat has no pointer, so clicks cannot be tested there.
+
+## rShelf architecture
+
+- **The vault's records, its rules.** rShelf (Linux only) shows the notes in `03 Library/` of the vault and follows
+  its `.claude/schema.md`. `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
+  changed keys where they stand (books, games, movies, whose fields are hhk's), `compose` writes the sync's owned
+  fields first and keeps the rest (anime). The body after the frontmatter is never touched. The ignored test
+  `the_vaults_anime_notes_are_written_back_byte_for_byte` checks this against the real vault; run it after a change
+  to `frontmatter.rs`.
+- **AniList is the anime's source**, so an anime's change goes to AniList (`SaveMediaListEntry`, the token from
+  Bitwarden via `crates/bitwarden`, in memory only) on the worker thread (`worker.rs`), and the note is written from
+  AniList's answer. The card shows the change at once (`saving`) and is read again from disk when AniList answers
+  or refuses. `anilist::sync` is `anilist_sync.py`: matched on `anilist_id`, nothing renamed or deleted, planning
+  skipped. A locked vault opens the masked master-password line, and Escape there sends `Request::Forget`.
+- **`edit.rs`, `shelf.rs`, `keys.rs` and `footer.rs` are pure**: what a change sets (dates filled, never cleared;
+  a finished rewatch counts a `repeat`), filters, sorts and grid moves, the keys, the hints. `app.rs` is the glue
+  and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.
+- **Covers** come through `covers.rs`, a thread like rView's loader: the window sends the covers on screen first, a
+  newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rShelf/covers`.
 
 ## crates/viewer
 

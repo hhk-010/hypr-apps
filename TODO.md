@@ -107,12 +107,12 @@ the limits, and the bar only shows its answer.
 The vault keeps 565 anime records and the books, games and movies, browsed today through Obsidian Bases in the
 Obsidian popup. A grid with Vim keys is quicker for the everyday changes.
 
-- [ ] Read the records' frontmatter from `03 Library/`, following the vault's `.claude/schema.md` exactly, and never
+- [x] Read the records' frontmatter from `03 Library/`, following the vault's `.claude/schema.md` exactly, and never
       touch a note's body.
-- [ ] A cover grid with Vim keys; filter by type and status, sort by score, date or title, `/` searches titles and
+- [x] A cover grid with Vim keys; filter by type and status, sort by score, date or title, `/` searches titles and
       aliases.
-- [ ] Change status and score, `+` for one more episode or chapter, with dates set as the schema says.
-- [ ] Anime: sync with AniList in Rust, as `anilist_sync.py` does, since AniList is their source.
+- [x] Change status and score, `+` for one more episode or chapter, with dates set as the schema says.
+- [x] Anime: sync with AniList in Rust, as `anilist_sync.py` does, since AniList is their source.
 
 ## rLauncher: more keywords
 

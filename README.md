@@ -11,8 +11,9 @@ rather than for sharing.
 | [rPDF](apps/rpdf/)           | MuPDF              | Read PDFs with Vim keys                             |
 | [rView](apps/rview/)         | mpv, image viewers | Pictures and videos with the same keys              |
 | [rTasks](apps/rtasks/)       | Todoist's app      | Todoist's lists, search and quick add with Vim keys |
+| [rShelf](apps/rshelf/)       | Obsidian Bases     | The vault's anime, books, games and movies          |
 
-Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`. The
+Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`. The
 program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 

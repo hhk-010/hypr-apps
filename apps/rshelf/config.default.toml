@@ -1,0 +1,16 @@
+# rShelf's settings. rShelf wrote this file on its first run; a mistake in it
+# never stops rShelf, which then uses the defaults and says what was wrong.
+
+# The Obsidian vault whose `03 Library` rShelf shows. `~` is your home folder.
+vault = "~/projects/hhk-vault"
+
+[anilist]
+# Whose anime list a sync (S) reads. The list is public, so a sync needs no token.
+user = "hhk01"
+
+[bitwarden]
+# Changing an anime goes to AniList, with the access token kept in this
+# Bitwarden item: a Login with the token as its password, or a Secure Note.
+# rShelf reads it through `bw serve` on this port, and keeps it in memory only.
+port = 8087
+anilist_item = "AniList API token"

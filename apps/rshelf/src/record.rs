@@ -1,0 +1,270 @@
+//! The records rShelf shows: one note per anime, book, game or movie in the
+//! vault's `03 Library/`, read from its frontmatter as `.claude/schema.md`
+//! describes it. Reading never changes a note.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use chrono::NaiveDate;
+
+use crate::frontmatter::{self, Read};
+
+/// The library's folders, one per kind.
+pub const FOLDERS: [(&str, Kind); 4] =
+    [("Anime", Kind::Anime), ("Books", Kind::Book), ("Games", Kind::Game), ("Movies", Kind::Movie)];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Anime,
+    Book,
+    Game,
+    Movie,
+}
+
+impl Kind {
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "anime" => Kind::Anime,
+            "book" => Kind::Book,
+            "game" => Kind::Game,
+            "movie" => Kind::Movie,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Anime => "anime",
+            Kind::Book => "book",
+            Kind::Game => "game",
+            Kind::Movie => "movie",
+        }
+    }
+
+    /// The field that holds how far there is to go: episodes or pages.
+    pub fn total_field(self) -> Option<&'static str> {
+        match self {
+            Kind::Anime => Some("episodes"),
+            Kind::Book => Some("pages"),
+            Kind::Game | Kind::Movie => None,
+        }
+    }
+
+    /// What one step of progress is called, for the status line.
+    pub fn unit(self) -> &'static str {
+        match self {
+            Kind::Book => "pages",
+            _ => "episodes",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Status {
+    Planning,
+    Current,
+    Completed,
+    Paused,
+    Dropped,
+    Repeating,
+}
+
+impl Status {
+    pub const ALL: [Status; 6] =
+        [Status::Current, Status::Planning, Status::Completed, Status::Paused, Status::Dropped, Status::Repeating];
+
+    pub fn of(name: &str) -> Option<Self> {
+        Status::ALL.into_iter().find(|status| status.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Planning => "planning",
+            Status::Current => "current",
+            Status::Completed => "completed",
+            Status::Paused => "paused",
+            Status::Dropped => "dropped",
+            Status::Repeating => "repeating",
+        }
+    }
+
+    /// AniList's name for it.
+    pub fn anilist(self) -> &'static str {
+        match self {
+            Status::Planning => "PLANNING",
+            Status::Current => "CURRENT",
+            Status::Completed => "COMPLETED",
+            Status::Paused => "PAUSED",
+            Status::Dropped => "DROPPED",
+            Status::Repeating => "REPEATING",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub path: PathBuf,
+    pub kind: Kind,
+    pub title: String,
+    pub aliases: Vec<String>,
+    pub status: Option<Status>,
+    pub score: Option<f64>,
+    pub progress: Option<u32>,
+    /// Episodes or pages, whichever the kind counts.
+    pub total: Option<u32>,
+    pub started: Option<NaiveDate>,
+    pub finished: Option<NaiveDate>,
+    pub repeat: Option<u32>,
+    pub year: Option<i32>,
+    pub cover: Option<String>,
+    /// AniList's id, which an anime's changes go to.
+    pub anilist_id: Option<u64>,
+    /// A few more words for the status line: format, author, platform, hours.
+    pub details: Vec<String>,
+}
+
+impl Record {
+    /// The record in `text`, a note at `path`; `None` when it is not one.
+    pub fn parse(path: &Path, text: &str) -> Option<Self> {
+        let (Some(frontmatter), _) = frontmatter::split(text) else { return None };
+        let fields = frontmatter::read(frontmatter);
+        let get = |key: &str| fields.iter().find(|(name, _)| name == key).map(|(_, value)| value);
+        let one = |key: &str| get(key).and_then(Read::one).map(str::trim).filter(|text| !text.is_empty());
+        let many = |key: &str| get(key).map(Read::many).unwrap_or_default();
+        let number = |key: &str| one(key).and_then(|text| text.parse::<u32>().ok());
+        let date = |key: &str| one(key).and_then(|text| NaiveDate::parse_from_str(text, "%Y-%m-%d").ok());
+        let kind = Kind::of(one("type")?)?;
+        let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut details = Vec::new();
+        details.extend(one("format").map(str::to_owned));
+        details.extend(one("season").map(str::to_owned));
+        for list in ["author", "director", "developer", "platform", "studios"] {
+            let names = many(list);
+            if !names.is_empty() {
+                details.push(names.join(", "));
+            }
+        }
+        if let Some(hours) = one("hours") {
+            details.push(format!("{hours} h"));
+        }
+        if let Some(runtime) = one("runtime") {
+            details.push(format!("{runtime} min"));
+        }
+        Some(Self {
+            path: path.to_owned(),
+            kind,
+            title: one("title").map_or(stem, str::to_owned),
+            aliases: many("aliases"),
+            status: one("status").and_then(Status::of),
+            score: one("score").and_then(|text| text.parse().ok()),
+            progress: number("progress"),
+            total: kind.total_field().and_then(number),
+            started: date("started"),
+            finished: date("finished"),
+            repeat: number("repeat"),
+            year: one("year").and_then(|text| text.parse().ok()),
+            cover: one("cover").map(str::to_owned),
+            anilist_id: one("anilist_id").and_then(|text| text.parse().ok()),
+            details,
+        })
+    }
+
+    /// The record as the note at `path` holds it now.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let text = fs::read_to_string(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+        Self::parse(path, &text).ok_or_else(|| format!("{} is no longer a record", path.display()))
+    }
+
+    /// Every word a search looks in: the title and the other titles.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.title.as_str()).chain(self.aliases.iter().map(String::as_str))
+    }
+}
+
+/// Every record in the vault's library, and the notes that could not be read.
+pub fn library(vault: &Path) -> (Vec<Record>, Vec<String>) {
+    let mut records = Vec::new();
+    let mut problems = Vec::new();
+    for (folder, _) in FOLDERS {
+        let folder = vault.join("03 Library").join(folder);
+        let Ok(entries) = fs::read_dir(&folder) else { continue };
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            match fs::read_to_string(&path) {
+                Ok(text) => records.extend(Record::parse(&path, &text)),
+                Err(error) => problems.push(format!("{}: {error}", path.display())),
+            }
+        }
+    }
+    (records, problems)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub const ANIME: &str = "---\ntype: anime\ntitle: \"3-gatsu no Lion\"\naliases:\n  - March comes in like a lion\nstatus: current\nscore: 9.5\nprogress: 5\nepisodes: 22\nstarted: 2016-10-11\nformat: TV\nseason: \"2016 Fall\"\nyear: 2016\nstudios:\n  - Shaft\nanilist_id: 21366\ncover: \"https://example.com/lion.jpg\"\n---\nMy thoughts.\n";
+
+    pub const BOOK: &str =
+        "---\ntype: book\ntitle: Dune\nauthor:\n  - Frank Herbert\nstatus: current\nprogress: 120\npages: 412\n---\n";
+
+    /// A vault with the anime and the book, and a note that is not a record.
+    pub fn vault() -> tempfile::TempDir {
+        let vault = tempfile::tempdir().unwrap();
+        for (folder, name, text) in [
+            ("Anime", "3 gatsu no Lion.md", ANIME),
+            ("Books", "Dune.md", BOOK),
+            ("Books", "Reading list.md", "Just words\n"),
+        ] {
+            let folder = vault.path().join("03 Library").join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(name), text).unwrap();
+        }
+        vault
+    }
+
+    #[test]
+    fn an_anime_record_is_read_from_its_frontmatter() {
+        let record = Record::parse(Path::new("/v/3 gatsu no Lion.md"), ANIME).unwrap();
+        assert_eq!(record.kind, Kind::Anime);
+        assert_eq!(record.title, "3-gatsu no Lion");
+        assert_eq!(record.aliases, ["March comes in like a lion"]);
+        assert_eq!(
+            (record.status, record.score, record.progress, record.total),
+            (Some(Status::Current), Some(9.5), Some(5), Some(22))
+        );
+        assert_eq!(record.started, NaiveDate::from_ymd_opt(2016, 10, 11));
+        assert_eq!(record.anilist_id, Some(21366));
+        assert_eq!(record.details, ["TV", "2016 Fall", "Shaft"]);
+    }
+
+    #[test]
+    fn a_book_counts_pages_and_a_missing_title_is_the_file_name() {
+        let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
+        assert_eq!(
+            (record.kind, record.total, record.details.clone()),
+            (Kind::Book, Some(412), vec!["Frank Herbert".to_owned()])
+        );
+        let untitled = Record::parse(Path::new("/v/Celeste.md"), "---\ntype: game\nhours: 31\n---\n").unwrap();
+        assert_eq!((untitled.title.as_str(), untitled.details), ("Celeste", vec!["31 h".to_owned()]));
+    }
+
+    #[test]
+    fn notes_that_are_not_media_records_are_not_read() {
+        assert_eq!(Record::parse(Path::new("/v/x.md"), "No frontmatter"), None);
+        assert_eq!(Record::parse(Path::new("/v/x.md"), "---\ntype: project\n---\n"), None);
+        assert_eq!(Record::parse(Path::new("/v/x.md"), "---\ntitle: x\n---\n"), None);
+    }
+
+    #[test]
+    fn the_library_holds_every_record_in_its_folders() {
+        let vault = vault();
+        let (records, problems) = library(vault.path());
+        let titles: Vec<&str> = records.iter().map(|record| record.title.as_str()).collect();
+        assert_eq!((titles, problems.len()), (vec!["3-gatsu no Lion", "Dune"], 0));
+    }
+}

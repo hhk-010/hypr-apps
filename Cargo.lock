@@ -5062,6 +5062,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rshelf"
+version = "0.1.0"
+dependencies = [
+ "bitwarden",
+ "chrono",
+ "eframe",
+ "fake_server",
+ "image",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ureq",
+ "viewer",
+]
+
+[[package]]
 name = "rtasks"
 version = "0.1.0"
 dependencies = [
