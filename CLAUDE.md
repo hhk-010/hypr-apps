@@ -6,7 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Small programs in Rust for Windows and for Linux under Hyprland on Wayland (with the Noctalia shell), each
 replacing an app that does too much and built for this one PC. It is one Cargo workspace: every folder in `apps/`
-is a program with its own `Cargo.toml`, `README.md`, `install.ps1`, `install.sh` and tests. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
+is a program with its own `Cargo.toml`, `README.md`, `install.sh` and tests (and `install.ps1` for the four older
+apps). From December 2026 new work is for Linux only: a new app gets no `install.ps1` and no Windows code, and a
+new feature in an older app need not work on Windows, though it must not break that app's Windows build. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
 workspace root. Code shared by two apps goes into a crate under `crates/` once a second app needs it, not before.
 
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.

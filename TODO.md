@@ -3,6 +3,9 @@
 Ideas and planned work. Tick a task when it lands; delete it once it has been ticked for a while, since git keeps
 the history.
 
+From December 2026 the work below is for Linux only, under Hyprland with Noctalia: new apps get no `install.ps1`,
+and new features in the older apps need not work on Windows.
+
 ## rView: a viewer for images and videos
 
 A new app beside rPDF, not a mode of it: almost all of rPDF (PDFium, outline, search, the page column) is about
@@ -22,9 +25,8 @@ PDFs, and video would make rPDF ship a second large native library. Name it by i
 - [x] README, a row in the root README's table, and an rView section in CLAUDE.md.
 - [ ] SVG and AVIF, which open in Zen until then. SVG through `resvg`, which rLauncher already draws its icons
       with; an SVG has no pixel size, so draw it again at each zoom instead of scaling one picture. AVIF through
-      the `image` crate's `avif-native` feature, which needs the dav1d library: check that it builds with the GNU
-      toolchain on Windows and that Linux has it from the system. Then add both types to `install.sh` and
-      `install.ps1`, and point the dotfiles' `xdg-mime` lines for them at rView.
+      the `image` crate's `avif-native` feature, which needs the dav1d library from the system. Then add both types
+      to `install.sh`, and point the dotfiles' `xdg-mime` lines for them at rView.
 
 ## rLauncher: keywords
 
@@ -65,8 +67,6 @@ the panel already has. Name it `rTasks` in `apps/rtasks`. It is the GPUI experim
       window by its class, as it does rPDF's.
 - [ ] Try it against the real Todoist and Bitwarden: the cloud sessions it was written in could not reach Todoist.
 - [x] Move the window from egui to GPUI, as the experiment in Ideas.
-- [ ] Run the GPUI build on Windows: it builds and passes clippy for `x86_64-pc-windows-gnu` from Linux, but has
-      not been started there. Check that `windres` is found, the window is sharp at 150%, and typing works.
 - [ ] Click the lists, a task and its circle: the headless sway it was tested under has no pointer.
 - [x] `install.ps1`, `install.sh`, README, a row in the root README and a section in CLAUDE.md.
 - [x] Point the dotfiles' `SUPER + T` and leader `n` (`rTasks --add`, floating) at it, and drop the Todoist app and
@@ -74,10 +74,9 @@ the panel already has. Name it `rTasks` in `apps/rtasks`. It is the GPUI experim
 
 ## rDictate: voice typing
 
-Windows types with WisprFlow, a cloud subscription; Linux with the `dictate` script (`pw-record`, `whisper-cli`,
-`wtype`), which loads the model again on every press. One resident program keeps the model in memory, so text
-arrives sooner after the key is released, and works the same on both systems. Name it `rDictate` in
-`apps/rdictate`.
+Linux types with the `dictate` script (`pw-record`, `whisper-cli`, `wtype`), which loads the model again on every
+press. One resident program keeps the model in memory, so text arrives sooner after the key is released. Name it
+`rDictate` in `apps/rdictate`.
 
 - [ ] Record from the default microphone with `cpal` while the push-to-talk key is held (Right Alt), at 16 kHz mono
       as Whisper wants.
@@ -85,38 +84,23 @@ arrives sooner after the key is released, and works the same on both systems. Na
       `ggml-base.en.bin` the script uses, and a `get-model` script that fetches and checks it as `get-pdfium` does.
 - [ ] An initial prompt of expected words from the config, seeded with the medical terms of nvim's
       `medical.utf-8.spl`, for thesis work.
-- [ ] Type the text into the focused window: SendInput on Windows, a Wayland virtual keyboard on Linux. Give the
-      virtual keyboard's keymap a layout name and check whether that makes `noctalia-layout-resync` unnecessary.
+- [ ] Type the text into the focused window through a Wayland virtual keyboard. Give the virtual keyboard's keymap a layout name and check whether that makes `noctalia-layout-resync` unnecessary.
 - [ ] Start and stop through the running copy (`rDictate --start`, `--stop`, `--toggle`), so the dotfiles bind the
-      key on each system; a small cue on screen while recording.
-- [ ] `install.ps1`, `install.sh`, README, root README and CLAUDE.md; then drop WisprFlow and the `dictate` script.
+      key; a small cue on screen while recording.
+- [ ] `install.sh`, README, root README and CLAUDE.md; then drop the `dictate` script.
 
 ## rAgents: Claude Code's sessions and usage
 
-The same logic is written many times: `claude-chime` (Node), `claude-tmux-state` and `claude.luau` on Linux, a
-third-party Noctalia plugin for usage (leader `a u`), `claude-state.mjs`, `claude-usage.js`, `claude-activity.js`
-and `claude-panel.js` in Zebar on Windows, and `context-bar.mjs` in both dotfiles repos. One program reads the
-hook events and the limits, and the bars only show its answer.
+The same logic is written several times: `claude-chime` (Node), `claude-tmux-state`, `claude.luau`, a
+third-party Noctalia plugin for usage (leader `a u`) and `context-bar.mjs`. One program reads the hook events and
+the limits, and the bar only shows its answer.
 
 - [ ] Take Claude Code's hook events (working, waiting, done, tool) through the running copy, keyed by session
       name, as `claude-session` names them.
-- [ ] Read the 5-hour and weekly usage, and write one state file both bars read: Noctalia's `bar-extras` and
-      Zebar.
-- [ ] Play the done and waiting chimes, from the sounds both dotfiles repos already keep.
-- [ ] A popup listing sessions by project, waiting ones on top; Enter goes to the session's tmux window (herdr on
-      Windows).
-- [ ] Replace the scripts and widgets above in both dotfiles repos, one at a time.
-
-## rBar: a status bar for Windows
-
-Zebar 3.3.1 crashes when a USB audio device changes, so `zebar-watchdog.ahk` relaunches it, and its widgets are HTML
-and JS fed by PowerShell scripts that poll. Windows only, since Noctalia stays the shell on Linux, which breaks the
-rule that every app runs on both: build it only if the crashes keep coming.
-
-- [ ] Workspaces from GlazeWM's IPC, the focused app, clock and calendar, media, audio, battery.
-- [ ] The widgets of `glzr/zebar`: repos with unpushed work, the media servers, Claude (from rAgents), pomodoro,
-      keep awake and do not disturb.
-- [ ] The three bar styles and the desktop theme's colours.
+- [ ] Read the 5-hour and weekly usage, and write one state file Noctalia's `bar-extras` reads.
+- [ ] Play the done and waiting chimes, from the sounds the dotfiles already keep.
+- [ ] A popup listing sessions by project, waiting ones on top; Enter goes to the session's tmux window.
+- [ ] Replace the scripts and widgets above in the dotfiles, one at a time.
 
 ## rShelf: the vault's records
 
@@ -153,6 +137,6 @@ than a second copy.
 
 ## Ideas
 
-- GPUI (Zed's UI framework) is being tried on rTasks (gpui 0.3, December 2026). It builds with the GNU toolchain
-  for Windows, given MinGW's `windres`, but needs Rust 1.100 and a GPU (Vulkan on Linux). After living with it,
+- GPUI (Zed's UI framework) is being tried on rTasks (gpui 0.3, December 2026). It needs Rust 1.100 and a GPU
+  (Vulkan). After living with it,
   decide whether rLauncher, rPDF or rView should follow; until then they stay on egui.
