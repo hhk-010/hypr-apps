@@ -214,11 +214,17 @@ Type a sum and its result is the first row. `Enter` copies it.
 | `2 ^ 10` or `2 ** 10`  | 1,024        |
 | `10 % 3` or `10 mod 3` | 1            |
 | `sqrt(2) * pi`         | 4.4428829382 |
+| `1,250,000 / 4`        | 312,500      |
+| `12k + 7.5k`           | 19,500       |
+| `3 x 4`                | 12           |
+| `5!`                   | 120          |
 
-It knows `+ - * / ^`, brackets, percentages, the constants `pi` and `e`, and the
-functions `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `ln` and
-`log` (base ten). Angles are in radians. A number on its own is not a sum, so
-typing `2024` still only searches.
+It knows `+ - * / ^`, `x` and `×` for times, brackets, percentages, `!` for a
+factorial, the constants `pi` and `e`, and the functions `sqrt`, `abs`,
+`round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `ln` and `log` (base ten). Angles
+are in radians. Commas may set thousands apart, and `k` after a number means
+thousands, as in the expense notes. A number on its own is not a sum, so typing
+`2024` still only searches. It does no unit or currency conversions.
 
 ## Web search
 
@@ -257,17 +263,18 @@ title = "GitHub"
 url = "https://github.com/search?q={query}&type=repositories"
 ```
 
-| Field   | What it is                                                    |
-| ------- | ------------------------------------------------------------- |
-| `key`   | What you type before the space; one word, used by one keyword |
-| `title` | What the chip in the search bar says                          |
-| `url`   | A web address with `{query}` where the words go               |
-| `scope` | `apps`, `files`, `commands` or `power`, searched on their own |
-| `list`  | A command line that prints one item a line                    |
-| `run`   | With `list`: the command line that opens an item, at `{item}` |
+| Field   | What it is                                                                                                 |
+| ------- | ---------------------------------------------------------------------------------------------------------- |
+| `key`   | What you type before the space; one word, used by one keyword                                              |
+| `title` | What the chip in the search bar says                                                                       |
+| `url`   | A web address with `{query}` where the words go                                                            |
+| `scope` | `apps`, `files`, `commands` or `power`, searched on their own                                              |
+| `list`  | A command line that prints one item a line                                                                 |
+| `run`   | With `list`, the command line that opens an item at `{item}`; alone, one handed what you type at `{query}` |
+| `hint`  | Words for the empty search bar, such as an example of what to type                                         |
 
-A keyword has a `url`, a `scope`, or a `list` and a `run`. With nothing typed
-after it, a `scope` lists what it holds: the apps, the commands, or the files
+A keyword has a `url`, a `scope`, a `list` and a `run`, or a `run` alone.
+With nothing typed after it, a `scope` lists what it holds: the apps, the commands, or the files
 you have opened before, most opened first. A `list` lists every line its
 command prints, the ones opened most first.
 
@@ -290,6 +297,21 @@ key = "tmux"
 title = "tmux sessions"
 list = "tmux list-sessions -F '#S'"
 run = "ghostty -e tmux attach -t {item}"
+```
+
+A `run` on its own is handed what you type after the keyword, quoted as one
+word, when you press `Enter`. rLauncher waits for it on a thread and keeps the
+window open: once it has worked, what you typed is cleared and the last line it
+printed shows under the search bar, so the next one can be typed straight
+away; if it fails, what you typed stays and the window shows what it said on
+stderr. This notes an expense in the vault:
+
+```toml
+[[keywords]]
+key = "spend"
+title = "Expenses"
+hint = "12k food lunch, or 5 USD tech cable"
+run = "python3 ~/projects/hhk-vault/.claude/scripts/expenses.py add \"$(date +%F)\" {query}"
 ```
 
 ## Clipboard history

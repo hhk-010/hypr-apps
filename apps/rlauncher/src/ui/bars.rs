@@ -51,6 +51,8 @@ pub fn item_hints(kind: ItemKind) -> &'static [Hint] {
         ItemKind::App => &[SEARCH_WEB, OPEN],
         ItemKind::File | ItemKind::Folder => &[SEARCH_WEB, SHOW_IN_FOLDER, OPEN],
         ItemKind::Command(_) | ItemKind::External => &[SEARCH_WEB, RUN],
+        // What was typed is the command's, not a search.
+        ItemKind::Hand => &[RUN],
         ItemKind::Web => &[OPEN_IN_BROWSER],
         ItemKind::Calculation => &[SEARCH_WEB, COPY_RESULT],
         ItemKind::Keyword => &[SEARCH_WEB, USE_KEYWORD],
@@ -181,12 +183,25 @@ fn hint_width(ui: &Ui, hint: &Hint) -> f32 {
 
 /// Problems the user should know about: a broken config, a taken hotkey, a
 /// file that would not open.
-pub fn messages(ui: &mut Ui, theme: &Theme, lines: &[String]) {
+/// How a message under the search bar reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    /// Something went wrong or needs an answer.
+    Warning,
+    /// What came of something that worked, such as a command's reply.
+    Calm,
+}
+
+pub fn messages(ui: &mut Ui, theme: &Theme, lines: &[(String, Tone)]) {
     Frame::new().inner_margin(MESSAGE_PADDING).show(ui, |ui| {
-        for line in lines {
+        for (line, tone) in lines {
+            let colour = match tone {
+                Tone::Warning => theme.warning,
+                Tone::Calm => theme.muted,
+            };
             ui.horizontal(|ui| {
                 ui.add_space(BAR_INSET - f32::from(MESSAGE_PADDING));
-                ui.label(RichText::new(line).font(Theme::detail_font()).color(theme.warning));
+                ui.label(RichText::new(line).font(Theme::detail_font()).color(colour));
             });
         }
     });
@@ -198,7 +213,7 @@ mod tests {
     use crate::item::Command;
 
     /// Every kind of row that Enter does something with: all but a status.
-    const EVERY_KIND: [ItemKind; 8] = [
+    const EVERY_KIND: [ItemKind; 9] = [
         ItemKind::App,
         ItemKind::Folder,
         ItemKind::File,
@@ -207,6 +222,7 @@ mod tests {
         ItemKind::Web,
         ItemKind::Calculation,
         ItemKind::Keyword,
+        ItemKind::Hand,
     ];
 
     #[test]

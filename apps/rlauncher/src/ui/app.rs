@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Result;
 use eframe::egui::{self, CentralPanel, Frame, Key, Modifiers, Panel, Stroke, Vec2, ViewportCommand, vec2};
 
-use super::bars::{self, Hint, SearchBar};
+use super::bars::{self, Hint, SearchBar, Tone};
 use super::history::HistoryView;
 use super::icon_cache::IconCache;
 use super::launcher::{LauncherView, SearchScope};
@@ -105,6 +105,12 @@ pub struct RLauncherApp {
     notice: Option<String>,
     /// The command whose question is showing, which the next Enter runs.
     armed: Option<Command>,
+    /// What was typed after a hand keyword while its command runs, so a
+    /// second Enter does not send it twice.
+    handing: Option<String>,
+    /// What a command said once it had worked, shown like `notice` but
+    /// not as a warning.
+    told: Option<String>,
     theme: Theme,
     /// What the system last said about colours; `None` when it says nothing
     /// or the config does not follow it.
@@ -141,6 +147,8 @@ impl RLauncherApp {
             hotkey_problems: Vec::new(),
             notice: None,
             armed: None,
+            handing: None,
+            told: None,
             theme: Theme::from(&colours),
             system_theme,
             ui: ui.clone(),
@@ -201,6 +209,7 @@ impl RLauncherApp {
                     self.notice = Some(problem);
                 }
             }
+            UiEvent::HandedOver { text, outcome } => self.handed_over(&text, outcome),
             UiEvent::Icon { key, pixels } => self.icons.store(ctx, key, pixels),
         }
     }
@@ -310,6 +319,7 @@ impl RLauncherApp {
     /// Anything done after a command has asked its question takes it back.
     fn clear_notice(&mut self) {
         self.notice = None;
+        self.told = None;
         self.armed = None;
     }
 
@@ -452,6 +462,7 @@ impl RLauncherApp {
             ItemKind::Calculation => {
                 self.close_if_done(ctx, clipboard::system::write_text(&item.target));
             }
+            ItemKind::Hand => self.hand_over(&item),
             ItemKind::Keyword => {
                 if let Some(keyword) = self.config.keywords.iter().find(|keyword| keyword.key == item.target) {
                     self.launcher.start_keyword(keyword);
@@ -459,6 +470,37 @@ impl RLauncherApp {
                 }
             }
             _ => self.open(ctx, &item, action),
+        }
+    }
+
+    /// Runs a hand keyword's command on a thread, since it may take a
+    /// moment; the window stays open to show what came of it.
+    fn hand_over(&mut self, item: &Item) {
+        if self.handing.is_some() {
+            return;
+        }
+        self.handing = Some(item.title.clone());
+        self.notice = None;
+        self.told = Some(format!("Sending to {}…", item.subtitle));
+        let (ui, text, command_line) = (self.ui.clone(), item.title.clone(), item.target.clone());
+        thread::spawn(move || ui.send(UiEvent::HandedOver { text, outcome: keywords::hand_over(&command_line) }));
+    }
+
+    /// Shows what the command said. Once it has worked, the text it was
+    /// handed is cleared, unless something else has been typed since, so
+    /// the next one can be typed straight away.
+    fn handed_over(&mut self, text: &str, outcome: Result<String, String>) {
+        self.handing = None;
+        self.armed = None;
+        match outcome {
+            Ok(said) => {
+                if self.launcher.query.trim() == text {
+                    self.launcher.query.clear();
+                    self.launcher.query_changed();
+                }
+                (self.notice, self.told) = (None, Some(said));
+            }
+            Err(problem) => (self.notice, self.told) = (Some(problem), None),
         }
     }
 
@@ -544,9 +586,10 @@ impl RLauncherApp {
         }
     }
 
-    fn messages(&self) -> Vec<String> {
+    fn messages(&self) -> Vec<(String, Tone)> {
         let single = self.config_warning.iter().chain(&self.notice);
-        single.chain(&self.hotkey_problems).cloned().collect()
+        let warnings = single.chain(&self.hotkey_problems).map(|line| (line.clone(), Tone::Warning));
+        self.told.iter().map(|line| (line.clone(), Tone::Calm)).chain(warnings).collect()
     }
 
     /// Draws the search bar and any messages under it. Returns how tall the

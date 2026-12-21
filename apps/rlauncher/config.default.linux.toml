@@ -99,6 +99,11 @@ start_at_login = false
 #   run    the command line that opens the chosen one, with {item} where it
 #          goes; rLauncher quotes it. A line that is a full path is shown as
 #          a name and its folder.
+#   run    on its own, a command line for sh that is handed what you type,
+#          with {query} where it goes, quoted as one word. Enter runs it
+#          and waits; the window shows the last line it printed, or what it
+#          said went wrong, and clears what you typed once it has worked.
+# and may have a hint, words for the empty search bar such as an example.
 [[keywords]]
 key = "gg"
 title = "Google"

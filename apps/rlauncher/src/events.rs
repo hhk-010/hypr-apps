@@ -56,6 +56,12 @@ pub enum UiEvent {
         listing: u64,
         lines: Result<Vec<String>, String>,
     },
+    /// What a hand keyword's command made of `text`: the last line it
+    /// printed, or why it failed.
+    HandedOver {
+        text: String,
+        outcome: Result<String, String>,
+    },
     /// `pixels` is `None` when the shell has no icon for `key`.
     Icon {
         key: String,

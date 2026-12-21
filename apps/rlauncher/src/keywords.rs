@@ -12,6 +12,8 @@ use crate::{paths, shell};
 
 /// Where the item goes in a list keyword's `run`.
 const ITEM_PLACEHOLDER: &str = "{item}";
+/// Where the typed text goes in a hand keyword's `run`.
+const QUERY_PLACEHOLDER: &str = "{query}";
 /// More lines than this are left out, so a command that prints a whole disk
 /// cannot fill memory.
 const MAX_LISTED: usize = 10_000;
@@ -22,6 +24,9 @@ pub struct Keyword {
     pub key: String,
     /// What the search bar shows once the keyword is in use.
     pub title: String,
+    /// Words for the empty search bar, such as an example of what to type;
+    /// without one it is "Search" and the title.
+    pub hint: Option<String>,
     pub action: Action,
 }
 
@@ -34,6 +39,14 @@ pub enum Action {
     Scope(Scope),
     /// The lines a command prints, each opened by another command.
     List(List),
+    /// A command that is handed what was typed, such as an expense to note.
+    Hand(Hand),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hand {
+    /// The command line, with `{query}` where the typed text goes.
+    pub run: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +81,7 @@ struct Written {
     scope: Option<Scope>,
     list: Option<String>,
     run: Option<String>,
+    hint: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for Keyword {
@@ -91,31 +105,46 @@ impl TryFrom<Written> for Keyword {
             (None, None, Some(list), Some(run)) if run.contains(ITEM_PLACEHOLDER) => Action::List(List { list, run }),
             (None, None, Some(_), Some(_)) => return Err(format!("the keyword {key} needs {{item}} in its run")),
             (None, None, Some(_), None) => return Err(format!("the keyword {key} needs a run beside its list")),
-            (None, None, None, None) => return Err(format!("the keyword {key} needs a url, a scope or a list")),
+            (None, None, None, Some(run)) if run.contains(QUERY_PLACEHOLDER) => Action::Hand(Hand { run }),
+            (None, None, None, Some(_)) => {
+                return Err(format!("the keyword {key} needs {{query}} in its run, or a list beside it"));
+            }
+            (None, None, None, None) => return Err(format!("the keyword {key} needs a url, a scope, a list or a run")),
             _ => return Err(format!("the keyword {key} takes only one of url, scope and list")),
         };
-        Ok(Self { key, title: written.title.trim().to_owned(), action })
+        let hint = written.hint.map(|hint| hint.trim().to_owned()).filter(|hint| !hint.is_empty());
+        Ok(Self { key, title: written.title.trim().to_owned(), hint, action })
     }
 }
 
 impl Keyword {
     pub fn web(key: &str, title: &str, url: &str) -> Self {
         let url = SearchUrl::parse(url).expect("a built-in search address is valid");
-        Self { key: key.to_owned(), title: title.to_owned(), action: Action::Web(url) }
+        Self { key: key.to_owned(), title: title.to_owned(), hint: None, action: Action::Web(url) }
     }
 
     pub fn scope(key: &str, title: &str, scope: Scope) -> Self {
-        Self { key: key.to_owned(), title: title.to_owned(), action: Action::Scope(scope) }
+        Self { key: key.to_owned(), title: title.to_owned(), hint: None, action: Action::Scope(scope) }
     }
 
     pub fn list(key: &str, title: &str, list: &str, run: &str) -> Self {
         let list = List { list: list.to_owned(), run: run.to_owned() };
-        Self { key: key.to_owned(), title: title.to_owned(), action: Action::List(list) }
+        Self { key: key.to_owned(), title: title.to_owned(), hint: None, action: Action::List(list) }
+    }
+
+    #[cfg(test)]
+    pub fn hand(key: &str, title: &str, run: &str) -> Self {
+        let hand = Hand { run: run.to_owned() };
+        Self { key: key.to_owned(), title: title.to_owned(), hint: None, action: Action::Hand(hand) }
     }
 
     /// Words for the empty search bar while the keyword is in use.
     pub fn placeholder(&self) -> String {
-        format!("Search {}", self.title)
+        match (&self.hint, &self.action) {
+            (Some(hint), _) => hint.clone(),
+            (None, Action::Hand(_)) => format!("Type for {}, then Enter", self.title),
+            (None, _) => format!("Search {}", self.title),
+        }
     }
 }
 
@@ -208,6 +237,39 @@ impl List {
     }
 }
 
+impl Hand {
+    /// The row that hands `text` to the command, or none while nothing is
+    /// typed.
+    pub fn item(&self, title: &str, text: &str) -> Option<Item> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let command_line = self.run.replace(QUERY_PLACEHOLDER, &shell::quoted(text));
+        Some(Item::hand(text, title, &command_line))
+    }
+}
+
+/// Runs a hand keyword's command line and waits for it; called on a thread
+/// of its own. What it printed last comes back to show in the window, such as
+/// a new total; a failure comes back as what it said on stderr, so a mistake
+/// in what was typed can be fixed and sent again.
+pub fn hand_over(command_line: &str) -> Result<String, String> {
+    let output = shell::shell_command(command_line)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|problem| format!("{command_line} could not be started: {problem}"))?;
+    let last_line = |bytes: &[u8]| {
+        String::from_utf8_lossy(bytes).lines().map(str::trim).rfind(|line| !line.is_empty()).map(str::to_owned)
+    };
+    if output.status.success() {
+        return Ok(last_line(&output.stdout).unwrap_or_else(|| "Done".to_owned()));
+    }
+    Err(last_line(&output.stderr)
+        .or_else(|| last_line(&output.stdout))
+        .unwrap_or_else(|| format!("{command_line} ended with {}", output.status)))
+}
+
 /// Each keyword as a row of its own, so searching for its key or title finds
 /// it, and shows the key to type next time.
 pub fn items(keywords: &[Keyword]) -> Vec<Item> {
@@ -239,7 +301,11 @@ mod tests {
         let url = "url = 'https://a.com/?q={query}'";
         assert!(parse(&format!("[[keywords]]\nkey = 'g g'\ntitle = 'G'\n{url}")).unwrap_err().contains("one word"));
         assert!(parse(&format!("[[keywords]]\nkey = ''\ntitle = 'G'\n{url}")).is_err());
-        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'").unwrap_err().contains("needs a url, a scope or a list"));
+        assert!(
+            parse("[[keywords]]\nkey = 'g'\ntitle = 'G'")
+                .unwrap_err()
+                .contains("needs a url, a scope, a list or a run")
+        );
         let both = format!("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'files'\n{url}");
         assert!(parse(&both).unwrap_err().contains("only one"));
         assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'music'").is_err());
@@ -319,6 +385,52 @@ mod tests {
         assert_eq!((rows[1].title.as_str(), rows[1].subtitle.as_str()), ("main", ""));
         assert_eq!(rows[1].target, "ghostty --working-directory=main -e nvim");
         assert_eq!(rows[1].kind, ItemKind::External);
+    }
+
+    #[test]
+    fn a_hand_keyword_needs_a_place_for_the_typed_text() {
+        let hand = "[[keywords]]\nkey = 'spend'\ntitle = 'Expenses'\n";
+        let keywords = parse(&format!("{hand}run = 'note {{query}}'")).unwrap();
+        assert_eq!(keywords, [Keyword::hand("spend", "Expenses", "note {query}")]);
+        assert_eq!(keywords[0].placeholder(), "Type for Expenses, then Enter");
+        assert!(parse(&format!("{hand}run = 'note'")).unwrap_err().contains("{query}"));
+        assert!(parse(&format!("{hand}run = 'note {{query}}'\nurl = 'https://a.com/?q={{query}}'")).is_err());
+    }
+
+    #[test]
+    fn a_hint_takes_the_place_of_the_placeholder() {
+        let keywords =
+            parse("[[keywords]]\nkey = 'spend'\ntitle = 'Expenses'\nrun = 'note {query}'\nhint = ' 12k food lunch '")
+                .unwrap();
+        assert_eq!(keywords[0].hint.as_deref(), Some("12k food lunch"));
+        assert_eq!(keywords[0].placeholder(), "12k food lunch");
+        let blank = parse("[[keywords]]\nkey = 'gg'\ntitle = 'G'\nurl = 'https://a.com/?q={query}'\nhint = ' '");
+        assert_eq!(blank.unwrap()[0].placeholder(), "Search G");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_is_typed_is_handed_over_as_one_quoted_word() {
+        let hand = Hand { run: "add today {query}".to_owned() };
+        assert!(hand.item("Expenses", "  ").is_none());
+        let row = hand.item("Expenses", " 12k food it's lunch ").unwrap();
+        assert_eq!(
+            (row.kind, row.title.as_str(), row.subtitle.as_str()),
+            (ItemKind::Hand, "12k food it's lunch", "Expenses")
+        );
+        assert_eq!(row.target, r"add today '12k food it'\''s lunch'");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn handing_over_brings_back_the_last_line_printed_or_why_it_failed() {
+        assert_eq!(hand_over("printf 'Updated\\nTotal: 12,000 IQD\\n\\n'"), Ok("Total: 12,000 IQD".to_owned()));
+        assert_eq!(hand_over("true"), Ok("Done".to_owned()));
+        assert_eq!(
+            hand_over("echo noise; echo 'Not added, unknown category' >&2; exit 1"),
+            Err("Not added, unknown category".to_owned())
+        );
+        assert!(hand_over("exit 4").unwrap_err().contains("exit status: 4"));
     }
 
     #[test]

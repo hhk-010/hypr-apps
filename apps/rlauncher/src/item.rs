@@ -37,6 +37,9 @@ pub enum ItemKind {
     /// A keyword, whose target is its key; choosing it makes the launcher
     /// search only what the keyword searches (see `keywords`).
     Keyword,
+    /// What was typed after a hand keyword, whose target is the command line
+    /// it is handed to; run and waited for, unlike `External`.
+    Hand,
 }
 
 #[cfg(windows)]
@@ -196,6 +199,17 @@ impl Item {
 
     /// `subtitle` says where the command belongs, such as its group, and
     /// `keys` run it outside the launcher.
+    /// `text` as typed after a hand keyword titled `keyword`.
+    pub fn hand(text: &str, keyword: &str, command_line: &str) -> Self {
+        Self {
+            kind: ItemKind::Hand,
+            title: text.to_owned(),
+            subtitle: keyword.to_owned(),
+            target: command_line.to_owned(),
+            keys: Vec::new(),
+        }
+    }
+
     pub fn external(title: &str, subtitle: &str, keys: Vec<String>, command_line: &str) -> Self {
         Self {
             kind: ItemKind::External,
@@ -231,7 +245,7 @@ impl Item {
             ItemKind::App => "Application",
             ItemKind::Folder => "Folder",
             ItemKind::File => "File",
-            ItemKind::Command(_) | ItemKind::External => "Command",
+            ItemKind::Command(_) | ItemKind::External | ItemKind::Hand => "Command",
             ItemKind::Web => "Web",
             ItemKind::Calculation => "Calculator",
             ItemKind::Status => "Status",
@@ -242,7 +256,10 @@ impl Item {
     /// Whether opening it should count towards listing it first. Searches and
     /// calculations are different every time, so they are not counted.
     pub fn is_counted(&self) -> bool {
-        !matches!(self.kind, ItemKind::Web | ItemKind::Calculation | ItemKind::Status | ItemKind::Keyword)
+        !matches!(
+            self.kind,
+            ItemKind::Web | ItemKind::Calculation | ItemKind::Status | ItemKind::Keyword | ItemKind::Hand
+        )
     }
 
     /// Whether it has a folder it can be shown in.

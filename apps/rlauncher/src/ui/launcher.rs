@@ -187,6 +187,7 @@ impl LauncherView {
                     self.searcher.search_in(Some(*part), scope.catalog, scope.usage, &self.query, scope.limit)
                 }
                 Action::List(_) => self.searcher.search_items(&self.listed, scope.usage, &self.query, scope.limit),
+                Action::Hand(hand) => hand.item(&keyword.title, &self.query).into_iter().collect(),
             };
         }
         if self.query.trim() == LIST_KEYWORDS {
@@ -277,7 +278,7 @@ fn symbol(kind: ItemKind) -> Symbol {
         ItemKind::File => Symbol::File,
         ItemKind::Command(command) if command.is_power() => Symbol::Power,
         ItemKind::Command(Command::EmptyRecycleBin) => Symbol::Bin,
-        ItemKind::Command(_) | ItemKind::External => Symbol::Command,
+        ItemKind::Command(_) | ItemKind::External | ItemKind::Hand => Symbol::Command,
         ItemKind::Web => Symbol::Web,
         ItemKind::Calculation => Symbol::Calculator,
         ItemKind::Status => Symbol::Battery,

@@ -33,7 +33,8 @@ pub fn source_for_item(item: &Item) -> Option<IconSource> {
         | ItemKind::Web
         | ItemKind::Calculation
         | ItemKind::Status
-        | ItemKind::Keyword => None,
+        | ItemKind::Keyword
+        | ItemKind::Hand => None,
     }
 }
 

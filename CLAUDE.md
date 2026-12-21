@@ -104,8 +104,11 @@ The parts that span several files:
   `LauncherView` keeps beside the query and shows as a chip; Backspace on an empty query leaves it. A keyword
   has a `url` (one site), a `scope` (`Searcher::search_in` over part of the `Catalog`, or `power`, which puts
   `battery.rs`'s rows above the power commands), or a `list` and a `run`: the list command runs on a thread
-  and its lines come back as `UiEvent::Listed` with a number, so an older list's late answer is dropped. Each
-  keyword is also a `Keyword` row in the catalog, and `?` lists them all.
+  and its lines come back as `UiEvent::Listed` with a number, so an older list's late answer is dropped. A
+  `run` alone is a hand keyword: the typed text is one `ItemKind::Hand` row, Enter runs it on a thread
+  (`keywords::hand_over`) and `UiEvent::HandedOver` brings back the last line printed, shown in the calm
+  `told` message, or stderr as a warning. Each keyword is also a `Keyword` row in the catalog, and `?` lists
+  them all.
 - **Colours follow the system** unless `theme.follow_system` is off. `system_theme::read` runs at start and on
   a thread each time the window opens, and its answer arrives as `UiEvent::SystemTheme`;
   `system_theme::colours` decides between it and the config. Noctalia publishes no palette file, so rLauncher

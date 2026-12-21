@@ -118,8 +118,8 @@ Obsidian popup. A grid with Vim keys is quicker for the everyday changes.
 
 Jobs too small for an app of their own.
 
-- [ ] A keyword that hands the typed text to a command: `spend 12k lunch` runs the vault's `expenses.py add`.
-- [ ] Check that rLauncher's sums cover the calculator popup (leader `a =`), then drop GNOME Calculator.
+- [x] A keyword that hands the typed text to a command: `spend 12k lunch` runs the vault's `expenses.py add`.
+- [x] Check that rLauncher's sums cover the calculator popup (leader `a =`), then drop GNOME Calculator.
 
 ## rLauncher: Todoist and the Bitwarden vault, later
 

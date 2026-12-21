@@ -1,6 +1,6 @@
 //! Arithmetic typed into the launcher, such as `2 + 2`, `120 - 15%`,
-//! `18% of 250` or `sqrt(2) * 3`. The result is the first row, and Enter
-//! copies it.
+//! `18% of 250`, `sqrt(2) * 3` or `1,250,000 / 4 + 12k`. The result is the
+//! first row, and Enter copies it.
 
 use crate::item::Item;
 
@@ -13,6 +13,8 @@ const MAX_DECIMALS: i32 = 10;
 /// Outside this range a result is written like `1.5e20`.
 const PLAIN_RANGE: std::ops::Range<f64> = 1e-9..1e15;
 const GROUP_SIZE: usize = 3;
+/// 170! is the largest an f64 holds.
+const MAX_FACTORIAL: f64 = 170.0;
 
 /// The row for `query` when it is a calculation.
 pub fn item_for(query: &str) -> Option<Item> {
@@ -80,7 +82,7 @@ impl Parser<'_> {
     }
 
     fn take_product_operator(&mut self) -> Option<ProductOperator> {
-        if self.take('*') || self.take('×') || self.take_word("of") {
+        if self.take('*') || self.take('×') || self.take_word("x") || self.take_word("of") {
             Some(ProductOperator::Times)
         } else if self.take('/') || self.take('÷') {
             Some(ProductOperator::Divide)
@@ -133,12 +135,24 @@ impl Parser<'_> {
     }
 
     fn percentage(&mut self) -> Option<Operand> {
-        let value = self.primary()?;
+        let value = self.factorial()?;
         if self.percent_sign_is_remainder() || !self.take('%') {
             return Some(Operand::plain(value));
         }
         self.operations += 1;
         Some(Operand { value: value / 100.0, is_percentage: true })
+    }
+
+    /// `5!`, for whole numbers small enough that the answer is exact
+    /// enough to be worth showing.
+    fn factorial(&mut self) -> Option<f64> {
+        let value = self.primary()?;
+        if !self.take('!') {
+            return Some(value);
+        }
+        self.operations += 1;
+        let whole = value >= 0.0 && value.fract() == 0.0 && value <= MAX_FACTORIAL;
+        whole.then(|| (2..=value as u32).map(f64::from).product())
     }
 
     fn primary(&mut self) -> Option<f64> {
@@ -154,11 +168,21 @@ impl Parser<'_> {
         }
     }
 
+    /// A number, which may set its thousands apart with commas as a
+    /// receipt does and end in `k` for thousands as the expense notes do.
     fn number(&mut self) -> Option<f64> {
         let length = number_length(self.rest);
         let (digits, rest) = self.rest.split_at(length);
         self.rest = rest;
-        digits.parse().ok()
+        let value: f64 = digits.replace(',', "").parse().ok()?;
+        let thousands = rest.strip_prefix(['k', 'K']).filter(|after| !after.starts_with(char::is_alphanumeric));
+        match thousands {
+            Some(after) => {
+                self.rest = after;
+                Some(value * 1000.0)
+            }
+            None => Some(value),
+        }
     }
 
     /// A constant, or a function applied to what is in its brackets.
@@ -229,11 +253,17 @@ fn starts_a_value(text: &str) -> bool {
     is_named_value || text.starts_with(|first: char| first.is_ascii_digit() || first == '(' || first == '.')
 }
 
-/// How many bytes at the start of `text` are one number: digits, an optional
-/// fraction and an optional exponent.
+/// How many bytes at the start of `text` are one number: digits, with
+/// commas only between groups of three, an optional fraction and an optional
+/// exponent.
 fn number_length(text: &str) -> usize {
     let digits = |from: usize| text[from..].bytes().take_while(u8::is_ascii_digit).count();
     let mut length = digits(0);
+    if (1..=GROUP_SIZE).contains(&length) {
+        while text[length..].starts_with(',') && digits(length + 1) == GROUP_SIZE {
+            length += 1 + GROUP_SIZE;
+        }
+    }
     if text[length..].starts_with('.') {
         length += 1 + digits(length + 1);
     }
@@ -375,6 +405,30 @@ mod tests {
         assert_eq!(result("2E-2 * 100"), "2");
         assert_eq!(result("0.1 + 0.2"), "0.3");
         assert_eq!(result("1 / 3"), "0.3333333333");
+    }
+
+    #[test]
+    fn amounts_may_be_written_as_on_a_receipt_or_in_the_expense_notes() {
+        assert_eq!(result("1,250,000 / 4"), "312500");
+        assert_eq!(result("12k + 7.5k"), "19500");
+        assert_eq!(result("3K * 2"), "6000");
+        assert_eq!(result("1,000.5 + 1"), "1001.5");
+        // A comma that does not set three digits apart is not part of a number.
+        for text in ["1,25 + 1", "1,2345 + 1", "1234,567 + 1", "12kg + 1", "12k", "1,000"] {
+            assert_eq!(evaluate(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn x_multiplies_and_an_exclamation_mark_is_a_factorial() {
+        assert_eq!(result("3 x 4"), "12");
+        assert_eq!(result("3x4"), "12");
+        assert_eq!(result("5!"), "120");
+        assert_eq!(result("0! + 3! * 2"), "13");
+        assert_eq!(result("2 ^ 3!"), "64");
+        for text in ["2.5!", "(-3)!", "171!", "x 3", "3 xy 4"] {
+            assert_eq!(evaluate(text), None, "{text:?}");
+        }
     }
 
     #[test]

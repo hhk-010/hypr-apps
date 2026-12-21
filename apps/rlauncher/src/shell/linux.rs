@@ -28,7 +28,7 @@ pub fn open(item: &Item) -> Result<()> {
         ItemKind::File | ItemKind::Folder => open_path(Path::new(&item.target)),
         ItemKind::Web => launch(&format!("xdg-open {}", shell_quote(&item.target))),
         ItemKind::External => run(&item.target),
-        ItemKind::Command(_) | ItemKind::Calculation | ItemKind::Status | ItemKind::Keyword => Ok(()),
+        ItemKind::Command(_) | ItemKind::Calculation | ItemKind::Status | ItemKind::Keyword | ItemKind::Hand => Ok(()),
     }
 }
 
