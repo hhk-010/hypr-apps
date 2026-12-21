@@ -15,7 +15,8 @@ Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Proj
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces
-browsing the vault's records in Obsidian Bases). The `[[bin]]` name keeps that spelling; the folder
+browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
+usage plugin). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -47,6 +48,8 @@ cargo run -p rpdf -- some.pdf
 RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and cache; --add for the add window
 ./apps/rshelf/install.sh                        # Linux: install to ~/.local, a desktop entry
 RSHELF_HOME=/tmp/rshelf cargo run -p rshelf     # a copy with its own config and covers
+./apps/ragents/install.sh                       # Linux: install to ~/.local, stop the running copy
+RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, state file and running copy
 cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
@@ -235,6 +238,27 @@ The parts that span several files:
   and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.
 - **Covers** come through `covers.rs`, a thread like rView's loader: the window sends the covers on screen first, a
   newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rShelf/covers`.
+
+## rAgents architecture
+
+- **Two halves.** `rAgents --hook` and `--status-line` are short-lived: each sends one JSON message
+  (`client::Message`) on `$XDG_RUNTIME_DIR/rAgents.sock` and exits, and nothing comes back. The first to find no
+  running copy starts `rAgents --serve` in its own process group; a lock beside the socket keeps a second from
+  starting. The running copy (`server.rs`) takes the messages in the order they came, and each change sets the tmux
+  mark (`tmux.rs`) and plays a chime through the `Effects` trait, which the tests replace with a recorder.
+- **`sessions.rs` and `board.rs` are pure.** `sessions.rs` is claude-chime's rules (a late `PostToolUse` doesn't
+  restart a finished turn, another agent's tool doesn't clear an open question, `PermissionRequest` only notes the
+  asker); sessions are keyed by name (`titles.rs` reads the transcript's last `customTitle`, then only what was
+  added), so the session `/clear` starts takes the old one's row. `board.rs` is the state file, and decides every
+  time-based rule, so Noctalia's `claude.luau` does no sums.
+- **Usage comes from the status line**: Claude Code's statusLine input carries `rate_limits.five_hour` and
+  `seven_day` (`used_percentage`, `resets_at` in Unix seconds) for subscribers. `--status-line` writes its input
+  back out, so it sits in front of `context-bar.mjs` in a pipe.
+- **The popup** (`app.rs`) reads the state file twice a second and asks the running copy only to forget a session.
+  Enter selects the pane in tmux, runs the config's `open` (`tmux-project open`), and focuses the terminal through
+  `hyprctl`.
+- **Linux only**: on other systems it builds as a stub, and its dependencies are `cfg(unix)`, so the workspace still
+  builds for Windows.
 
 ## crates/viewer
 

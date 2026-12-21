@@ -95,12 +95,12 @@ The same logic is written several times: `claude-chime` (Node), `claude-tmux-sta
 third-party Noctalia plugin for usage (leader `a u`) and `context-bar.mjs`. One program reads the hook events and
 the limits, and the bar only shows its answer.
 
-- [ ] Take Claude Code's hook events (working, waiting, done, tool) through the running copy, keyed by session
+- [x] Take Claude Code's hook events (working, waiting, done, tool) through the running copy, keyed by session
       name, as `claude-session` names them.
-- [ ] Read the 5-hour and weekly usage, and write one state file Noctalia's `bar-extras` reads.
-- [ ] Play the done and waiting chimes, from the sounds the dotfiles already keep.
-- [ ] A popup listing sessions by project, waiting ones on top; Enter goes to the session's tmux window.
-- [ ] Replace the scripts and widgets above in the dotfiles, one at a time.
+- [x] Read the 5-hour and weekly usage, and write one state file Noctalia's `bar-extras` reads.
+- [x] Play the done and waiting chimes, from the sounds the dotfiles already keep.
+- [x] A popup listing sessions by project, waiting ones on top; Enter goes to the session's tmux window.
+- [x] Replace the scripts and widgets above in the dotfiles, one at a time.
 
 ## rShelf: the vault's records
 

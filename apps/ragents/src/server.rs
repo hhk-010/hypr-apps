@@ -1,0 +1,363 @@
+//! The running copy (`rAgents --serve`): it takes in the messages on the
+//! socket one at a time, in the order they came, so a session's hooks are
+//! applied in the order Claude sent them. Each change of state sets the tmux
+//! mark and plays its chime, and every change is written into the state file.
+//!
+//! One copy runs per home: a lock beside the socket keeps a second from
+//! starting when two hooks find none at once.
+
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::board::{Board, Usage};
+use crate::client::{LONGEST, Message};
+use crate::config::{self, Config};
+use crate::sessions::{Change, Pane, Sessions, State};
+use crate::titles::Titles;
+use crate::tmux;
+
+/// How often the state file is brought up to date when no message comes: a
+/// finished session stops showing as done, a quiet one turns idle.
+const TICK: Duration = Duration::from_secs(1);
+
+/// What a change does outside rAgents, apart for the tests.
+pub trait Effects {
+    fn chime(&mut self, sound: &Path);
+    fn mark(&mut self, pane: &Pane, state: Option<State>);
+}
+
+/// The real ones: pw-play and tmux.
+pub struct System;
+
+impl Effects for System {
+    fn chime(&mut self, sound: &Path) {
+        let sound = sound.to_owned();
+        // On a thread of its own, so a long chime never holds up the next hook.
+        thread::spawn(move || {
+            let _ = Command::new("pw-play")
+                .arg(sound)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        });
+    }
+
+    fn mark(&mut self, pane: &Pane, state: Option<State>) {
+        tmux::mark(pane, state);
+    }
+}
+
+pub struct Server<E> {
+    config: Config,
+    problem: Option<String>,
+    sessions: Sessions,
+    usage: Usage,
+    titles: Titles,
+    effects: E,
+    state_file: PathBuf,
+    written: String,
+}
+
+impl<E: Effects> Server<E> {
+    /// Carries on from the state file the last copy wrote, if any.
+    pub fn new(state_file: PathBuf, config: Config, problem: Option<String>, effects: E) -> Self {
+        let last: Board =
+            fs::read_to_string(&state_file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        Self {
+            config,
+            problem,
+            sessions: last.sessions,
+            usage: last.usage,
+            titles: Titles::default(),
+            effects,
+            state_file,
+            written: String::new(),
+        }
+    }
+
+    pub fn configure(&mut self, config: Config, problem: Option<String>) {
+        self.config = config;
+        self.problem = problem;
+    }
+
+    /// Takes in one message; false once asked to stop.
+    pub fn take(&mut self, message: Message, now: u64) -> bool {
+        match message {
+            Message::Hook { event, place } => {
+                let name = event.transcript_path.as_deref().and_then(|path| self.titles.of(Path::new(path)));
+                if let Some(change) = self.sessions.apply(&event, &place, name, now) {
+                    self.follow(&change);
+                }
+            }
+            Message::Usage { usage } => {
+                if usage.at >= self.usage.at {
+                    self.usage = usage;
+                }
+            }
+            Message::Forget { key } => {
+                if let Some(change) = self.sessions.forget(&key) {
+                    self.follow(&change);
+                }
+            }
+            Message::Stop => return false,
+        }
+        true
+    }
+
+    fn follow(&mut self, change: &Change) {
+        if let Some(left) = &change.left {
+            self.effects.mark(left, None);
+        }
+        if change.from == change.to {
+            return;
+        }
+        if let Some(pane) = &change.pane {
+            self.effects.mark(pane, change.to);
+        }
+        let chimes = &self.config.chimes;
+        let sound = match change.to {
+            Some(State::Done) => Some(chimes.done_file()),
+            Some(State::Waiting) => Some(chimes.waiting_file()),
+            _ => None,
+        };
+        if let Some(sound) = sound.filter(|_| chimes.play) {
+            self.effects.chime(&sound);
+        }
+    }
+
+    /// Forgets the sessions gone quiet and writes the state file if what it
+    /// says changed.
+    pub fn settle(&mut self, now: u64) {
+        let after = self.config.sessions.forget_after_hours * 3_600_000;
+        for change in self.sessions.forget_quiet(now, after) {
+            self.follow(&change);
+        }
+        let board = Board::of(&self.sessions, &self.usage, self.problem.clone(), now, &self.config.sessions);
+        let Ok(text) = serde_json::to_string(&board) else { return };
+        if text != self.written && write_atomically(&self.state_file, &text).is_ok() {
+            self.written = text;
+        }
+    }
+}
+
+/// Written beside the file and renamed onto it, so the bar never reads half.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("json.new");
+    fs::write(&temporary, text)?;
+    fs::rename(&temporary, path)
+}
+
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+}
+
+/// Runs the copy for this home until `--stop`. Returns at once, with nothing
+/// to say, when another copy already runs.
+pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(), String> {
+    if let Some(folder) = socket.parent() {
+        fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    }
+    let lock = File::create(socket.with_extension("lock")).map_err(|error| error.to_string())?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => return Ok(()),
+        Err(fs::TryLockError::Error(error)) => return Err(error.to_string()),
+    }
+    // Held, so no copy is listening: a socket left here is a crashed one's.
+    match fs::remove_file(socket) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.to_string()),
+        _ => {}
+    }
+    let listener = UnixListener::bind(socket).map_err(|error| format!("{}: {error}", socket.display()))?;
+    let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
+
+    let (sender, messages) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut text = Vec::new();
+            if stream.take(LONGEST).read_to_end(&mut text).is_ok()
+                && let Ok(message) = serde_json::from_slice::<Message>(&text)
+                && sender.send(message).is_err()
+            {
+                break;
+            }
+        }
+    });
+
+    let (config, problem) = config::load(config_file);
+    let mut config_changed = modified(config_file);
+    let mut server = Server::new(state_file, config, problem, System);
+    server.settle(now());
+    loop {
+        match messages.recv_timeout(TICK) {
+            Ok(message) => {
+                if !server.take(message, now()) {
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        let changed = modified(config_file);
+        if changed != config_changed {
+            config_changed = changed;
+            let (config, problem) = config::load(config_file);
+            server.configure(config, problem);
+        }
+        server.settle(now());
+    }
+    let _ = fs::remove_file(socket);
+    drop(lock);
+    Ok(())
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::Mode;
+    use crate::sessions::{HookEvent, Place};
+
+    #[derive(Default)]
+    struct Recorded {
+        chimes: Vec<String>,
+        marks: Vec<(String, Option<State>)>,
+    }
+
+    impl Effects for Recorded {
+        fn chime(&mut self, sound: &Path) {
+            self.chimes.push(sound.file_name().unwrap().to_string_lossy().into_owned());
+        }
+
+        fn mark(&mut self, pane: &Pane, state: Option<State>) {
+            self.marks.push((pane.pane.clone(), state));
+        }
+    }
+
+    fn hook(name: &str, notification: Option<&str>) -> Message {
+        Message::Hook {
+            event: Box::new(HookEvent {
+                session_id: "s1".to_owned(),
+                hook_event_name: name.to_owned(),
+                notification_type: notification.map(str::to_owned),
+                cwd: Some("/p/personal-apps".to_owned()),
+                ..HookEvent::default()
+            }),
+            place: Place {
+                tmux: Some("/tmp/tmux-1000/default,1,0".to_owned()),
+                pane: Some("%4".to_owned()),
+                project_dir: None,
+            },
+        }
+    }
+
+    fn board(path: &Path) -> Board {
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_change_marks_the_pane_and_chimes_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = Server::new(folder.path().join("state.json"), Config::default(), None, Recorded::default());
+        for message in [
+            hook("UserPromptSubmit", None),
+            hook("PostToolUse", None),
+            hook("Notification", Some("permission_prompt")),
+            hook("Notification", Some("permission_prompt")),
+            hook("PostToolUse", None),
+            hook("Stop", None),
+            hook("SessionEnd", None),
+        ] {
+            assert!(server.take(message, 1));
+        }
+        assert_eq!(server.effects.chimes, ["claude-waiting.wav", "claude-done.wav"]);
+        let marks: Vec<Option<State>> = server.effects.marks.iter().map(|(_, state)| *state).collect();
+        assert_eq!(marks, [Some(State::Working), Some(State::Waiting), Some(State::Working), Some(State::Done), None]);
+        assert!(server.effects.marks.iter().all(|(pane, _)| pane == "%4"));
+    }
+
+    #[test]
+    fn chimes_can_be_turned_off() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        config.chimes.play = false;
+        let mut server = Server::new(folder.path().join("state.json"), config, None, Recorded::default());
+        server.take(hook("Stop", None), 1);
+        assert!(server.effects.chimes.is_empty());
+        assert_eq!(server.effects.marks.len(), 1);
+    }
+
+    #[test]
+    fn the_state_file_follows_and_a_new_copy_carries_on_from_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("state").join("state.json");
+        let mut server = Server::new(path.clone(), Config::default(), None, Recorded::default());
+        server.take(hook("UserPromptSubmit", None), 1_000);
+        let usage = r#"{"rate_limits":{"five_hour":{"used_percentage":12.5,"resets_at":9999999999}}}"#;
+        server.take(crate::client::usage_message(usage.as_bytes(), 1_000).unwrap(), 1_000);
+        server.settle(2_000);
+        let written = board(&path);
+        assert_eq!((written.mode, written.rows.len()), (Some(Mode::Working), 1));
+        assert_eq!(written.usage.five_hour.unwrap().used_percentage, 12.5);
+        drop(server);
+
+        let mut server = Server::new(path.clone(), Config::default(), None, Recorded::default());
+        server.take(hook("Stop", None), 3_000);
+        assert_eq!(server.effects.chimes, ["claude-done.wav"], "it knew the session was working");
+        server.settle(3_000);
+        assert_eq!(board(&path).mode, Some(Mode::Done));
+        server.settle(60_000);
+        assert_eq!(board(&path).mode, Some(Mode::Idle));
+    }
+
+    #[test]
+    fn a_forgotten_session_loses_its_mark() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = Server::new(folder.path().join("state.json"), Config::default(), None, Recorded::default());
+        server.take(hook("UserPromptSubmit", None), 1);
+        server.take(Message::Forget { key: "s1".to_owned() }, 2);
+        server.take(Message::Forget { key: "s1".to_owned() }, 3);
+        assert_eq!(server.effects.marks.last(), Some(&("%4".to_owned(), None)));
+        assert_eq!(server.effects.marks.len(), 2);
+        assert!(!server.take(Message::Stop, 4));
+    }
+
+    #[test]
+    fn the_running_copy_answers_on_its_socket_and_stops() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("rAgents.sock");
+        let state = folder.path().join("state.json");
+        let config = folder.path().join("config.toml");
+        fs::write(&config, "[chimes]\nplay = false\n").unwrap();
+        let running = {
+            let (socket, state, config) = (socket.clone(), state.clone(), config.clone());
+            thread::spawn(move || serve(&socket, state, &config))
+        };
+        let mut tries = 0;
+        while crate::client::send(&socket, &hook("Stop", None)).is_err() {
+            tries += 1;
+            assert!(tries < 100, "the copy never answered");
+            thread::sleep(Duration::from_millis(20));
+        }
+        // A second copy finds the lock held and leaves at once.
+        assert_eq!(serve(&socket, state.clone(), &config), Ok(()));
+        crate::client::send(&socket, &Message::Stop).unwrap();
+        running.join().unwrap().unwrap();
+        assert_eq!(board(&state).rows[0].state, crate::board::Shown::Done);
+        assert!(!socket.exists());
+    }
+}

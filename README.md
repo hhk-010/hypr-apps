@@ -5,16 +5,17 @@ Linux under Hyprland on Wayland. Each one does only the part that gets used,
 follows the same keys as the rest of the desktop, and is built for this PC
 rather than for sharing.
 
-| App                          | Replaces           | What it does                                        |
-| ---------------------------- | ------------------ | --------------------------------------------------- |
-| [rLauncher](apps/rlauncher/) | Raycast            | Apps, files, sums, web search, keywords, clipboard  |
-| [rPDF](apps/rpdf/)           | MuPDF              | Read PDFs with Vim keys                             |
-| [rView](apps/rview/)         | mpv, image viewers | Pictures and videos with the same keys              |
-| [rTasks](apps/rtasks/)       | Todoist's app      | Todoist's lists, search and quick add with Vim keys |
-| [rShelf](apps/rshelf/)       | Obsidian Bases     | The vault's anime, books, games and movies          |
+| App                          | Replaces            | What it does                                        |
+| ---------------------------- | ------------------- | --------------------------------------------------- |
+| [rLauncher](apps/rlauncher/) | Raycast             | Apps, files, sums, web search, keywords, clipboard  |
+| [rPDF](apps/rpdf/)           | MuPDF               | Read PDFs with Vim keys                             |
+| [rView](apps/rview/)         | mpv, image viewers  | Pictures and videos with the same keys              |
+| [rTasks](apps/rtasks/)       | Todoist's app       | Todoist's lists, search and quick add with Vim keys |
+| [rShelf](apps/rshelf/)       | Obsidian Bases      | The vault's anime, books, games and movies          |
+| [rAgents](apps/ragents/)     | Claude Code scripts | What each Claude Code session does, and the limits  |
 
-Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`. The
-program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
+Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`,
+`rAgents`. The program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 ## Layout
