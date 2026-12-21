@@ -37,6 +37,95 @@ finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.tom
       state on top: `power`.
 - [x] `?` lists every keyword; README and CLAUDE.md.
 
+## rTasks: Todoist in one window
+
+Todoist is used through three things today: the Electron app as a popup (`SUPER + T`) on both systems, the
+`todoist-edge` Noctalia panel (Luau) on Linux and `todoist-dropdown.ahk` on Windows. Todoist's own Quick Add
+shortcut cannot reach the app on Wayland, so leader `n` works around it. One app replaces all three, with the keys
+the panel already has. Name it `rTasks` in `apps/rtasks`. A good candidate for the GPUI experiment below.
+
+- [ ] Read the API token from Bitwarden through `bw serve`, as the panel does, never from a file; show an Unlock
+      button while the vault is locked.
+- [ ] Fetch with Todoist's sync API on a thread, as rPDF's document thread works: requests in, replies out, and a
+      copy kept on disk so the window opens at once and shows the last state while offline.
+- [ ] Inbox, projects, labels and saved filters with their counts; `h` / `l` and `1`–`9` switch lists, `j` / `k`,
+      `g` / `G`, `Ctrl+d` / `Ctrl+u` move, `x` ticks the task off, `r` refreshes, `/` searches every task by name,
+      description, project, section and label.
+- [ ] Each task shows its project, section and due date (Today, Tomorrow, red when overdue, ↻ when it repeats);
+      label chips add or remove a label.
+- [ ] Quick add: `rTasks --add` opens a small box with Todoist's natural dates (`tomorrow 5pm #Dev @Review`),
+      handed to the running copy as rLauncher hands over a second start.
+- [ ] One instance per home and hide to a `special:` workspace on Hyprland, with rLauncher's code moved into a crate
+      under `crates/` now that a second app needs it.
+- [ ] `install.ps1`, `install.sh`, README, a row in the root README and a section in CLAUDE.md; then point the
+      dotfiles' `SUPER + T` and leader `n` at it and drop the Todoist app and the panel.
+
+## rDictate: voice typing
+
+Windows types with WisprFlow, a cloud subscription; Linux with the `dictate` script (`pw-record`, `whisper-cli`,
+`wtype`), which loads the model again on every press. One resident program keeps the model in memory, so text
+arrives sooner after the key is released, and works the same on both systems. Name it `rDictate` in
+`apps/rdictate`.
+
+- [ ] Record from the default microphone with `cpal` while the push-to-talk key is held (Right Alt), at 16 kHz mono
+      as Whisper wants.
+- [ ] Transcribe with `whisper-rs` (whisper.cpp), the model loaded once at start from the same
+      `ggml-base.en.bin` the script uses, and a `get-model` script that fetches and checks it as `get-pdfium` does.
+- [ ] An initial prompt of expected words from the config, seeded with the medical terms of nvim's
+      `medical.utf-8.spl`, for thesis work.
+- [ ] Type the text into the focused window: SendInput on Windows, a Wayland virtual keyboard on Linux. Give the
+      virtual keyboard's keymap a layout name and check whether that makes `noctalia-layout-resync` unnecessary.
+- [ ] Start and stop through the running copy (`rDictate --start`, `--stop`, `--toggle`), so the dotfiles bind the
+      key on each system; a small cue on screen while recording.
+- [ ] `install.ps1`, `install.sh`, README, root README and CLAUDE.md; then drop WisprFlow and the `dictate` script.
+
+## rAgents: Claude Code's sessions and usage
+
+The same logic is written many times: `claude-chime` (Node), `claude-tmux-state` and `claude.luau` on Linux, a
+third-party Noctalia plugin for usage (leader `a u`), `claude-state.mjs`, `claude-usage.js`, `claude-activity.js`
+and `claude-panel.js` in Zebar on Windows, and `context-bar.mjs` in both dotfiles repos. One program reads the
+hook events and the limits, and the bars only show its answer.
+
+- [ ] Take Claude Code's hook events (working, waiting, done, tool) through the running copy, keyed by session
+      name, as `claude-session` names them.
+- [ ] Read the 5-hour and weekly usage, and write one state file both bars read: Noctalia's `bar-extras` and
+      Zebar.
+- [ ] Play the done and waiting chimes, from the sounds both dotfiles repos already keep.
+- [ ] A popup listing sessions by project, waiting ones on top; Enter goes to the session's tmux window (herdr on
+      Windows).
+- [ ] Replace the scripts and widgets above in both dotfiles repos, one at a time.
+
+## rBar: a status bar for Windows
+
+Zebar 3.3.1 crashes when a USB audio device changes, so `zebar-watchdog.ahk` relaunches it, and its widgets are HTML
+and JS fed by PowerShell scripts that poll. Windows only, since Noctalia stays the shell on Linux, which breaks the
+rule that every app runs on both: build it only if the crashes keep coming.
+
+- [ ] Workspaces from GlazeWM's IPC, the focused app, clock and calendar, media, audio, battery.
+- [ ] The widgets of `glzr/zebar`: repos with unpushed work, the media servers, Claude (from rAgents), pomodoro,
+      keep awake and do not disturb.
+- [ ] The three bar styles and the desktop theme's colours.
+
+## rShelf: the vault's records
+
+The vault keeps 565 anime records and the books, games and movies, browsed today through Obsidian Bases in the
+Obsidian popup. A grid with Vim keys is quicker for the everyday changes.
+
+- [ ] Read the records' frontmatter from `03 Library/`, following the vault's `.claude/schema.md` exactly, and never
+      touch a note's body.
+- [ ] A cover grid with Vim keys; filter by type and status, sort by score, date or title, `/` searches titles and
+      aliases.
+- [ ] Change status and score, `+` for one more episode or chapter, with dates set as the schema says.
+- [ ] Anime: sync with AniList in Rust, as `anilist_sync.py` does, since AniList is their source.
+
+## rLauncher: more keywords
+
+Jobs too small for an app of their own.
+
+- [ ] A keyword that hands the typed text to a command: `spend 12k lunch` runs the vault's `expenses.py add`.
+- [ ] `pw`: a list keyword over Bitwarden's items through `bw`, copying the chosen one's password.
+- [ ] Check that rLauncher's sums cover the calculator popup (leader `a =`), then drop GNOME Calculator.
+
 ## Ideas
 
 - Try GPUI (Zed's UI framework) on a later new app, as an experiment, before moving anything else to it. Check
