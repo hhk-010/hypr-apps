@@ -1,0 +1,24 @@
+# rKeys' settings. rKeys writes this file on its first run and reads it again
+# each time it starts; a line it cannot read leaves the defaults in place and
+# says so in the status line.
+
+# The places the sheet lists, in this order: "hyprland" (the global binds),
+# "leader" (the keys after a tap on Super) and "tmux".
+places = ["hyprland", "leader", "tmux"]
+
+[hyprland]
+# The bind files whose "-- N. Name" headings group Hyprland's binds into
+# sections, read in this order; a missing one is skipped. The keys themselves
+# come from the running Hyprland.
+files = [
+    "~/.config/hypr/config/binds.lua",
+    "~/.config/hypr/host.lua",
+    "~/.config/hypr/config/leader.lua",
+]
+
+[tmux]
+# The tmux configs whose noted binds (bind -N "...") are listed, in order; a
+# missing one is skipped.
+files = ["~/.tmux.conf", "~/.config/tmux/host.conf"]
+# The tmux program, asked for its prefix and keys when a server is running.
+program = "tmux"

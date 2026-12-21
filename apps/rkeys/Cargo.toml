@@ -1,0 +1,33 @@
+[package]
+name = "rkeys"
+version = "0.1.0"
+edition = "2024"
+description = "A searchable sheet of every key: Hyprland's binds, the leader keys and tmux's, with Vim keys."
+
+# The program keeps the capital K of its name; the package follows Cargo's lowercase rule.
+[[bin]]
+name = "rKeys"
+path = "src/main.rs"
+
+# Only on Linux: the keys it lists are Hyprland's and tmux's. Elsewhere it builds as a stub, so the workspace still
+# builds for the older apps' Windows copies.
+[target.'cfg(target_os = "linux")'.dependencies]
+# The loader thread's wake-ups, which the window awaits on its own thread.
+async-channel = "2.5.0"
+# The window, drawn with GPUI as rTasks' is, on Wayland.
+gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
+# GPUI's Wayland platform, named directly as rTasks does: gpui_platform also pulls in its web platform, whose pinned
+# unicode-properties clashes with egui's in the workspace's one lockfile.
+gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
+# Hyprland's binds, from its request socket: what is really bound, descriptions included.
+hyprland = { path = "../../crates/hyprland" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+# The key reader, the typed line, the palette and the crash message, shared with the other apps; not their egui window.
+viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A stand-in for Hyprland's request socket.
+hyprland = { path = "../../crates/hyprland", features = ["fake"] }
+tempfile = "3.27.0"
