@@ -19,7 +19,8 @@ pub struct IconSource {
 }
 
 /// Commands have no icon. Files of one type share an icon, so a folder full
-/// of PDFs costs a single request.
+/// of PDFs costs a single request. A file without an extension has no type
+/// until it is read (a script or a program), so it is asked about on its own.
 pub fn source_for_item(item: &Item) -> Option<IconSource> {
     match item.kind {
         ItemKind::App => {
@@ -44,7 +45,7 @@ pub fn source_for_file(path: &Path) -> IconSource {
             format!("file:{}", shell_name.to_lowercase())
         }
         Some(extension) => format!("type:{extension}"),
-        None => "type:".to_owned(),
+        None => format!("file:{}", shell_name.to_lowercase()),
     };
     IconSource { key, shell_name }
 }
@@ -133,8 +134,10 @@ mod tests {
     }
 
     #[test]
-    fn files_without_an_extension_share_one_key() {
-        assert_eq!(source_for_file(&path(r"D:\a\LICENSE")).key, "type:");
+    fn files_without_an_extension_are_each_asked_about() {
+        let license = source_for_file(&path(r"D:\a\LICENSE"));
+        assert_eq!(license.key, format!("file:{}", native(r"D:\a\LICENSE").to_lowercase()));
+        assert_ne!(license.key, source_for_file(&path(r"D:\a\build")).key);
     }
 
     #[test]

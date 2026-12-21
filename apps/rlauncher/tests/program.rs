@@ -13,6 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,11 @@ enabled = false
 [window]
 close_on_focus_loss = false
 "#;
+
+/// The two tests that run on the default config bind its hotkeys in a running
+/// Hyprland. They take turns, so that neither finds the other's bind on the
+/// keys, leaves the key alone, and so has nothing to show when it quits.
+static DEFAULT_HOTKEYS: Mutex<()> = Mutex::new(());
 
 /// The home folder of one test copy of rLauncher.
 struct Home {
@@ -139,6 +145,25 @@ impl Home {
 
     fn log(&self) -> String {
         fs::read_to_string(self.log_file()).unwrap_or_default()
+    }
+
+    /// The binds this copy left in Hyprland, which should be none once it has
+    /// quit: its home is about to go. Outside Hyprland there are none.
+    #[cfg(target_os = "linux")]
+    fn binds_left(&self) -> Vec<String> {
+        if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+            return Vec::new();
+        }
+        let listed = Command::new("hyprctl").args(["binds", "-j"]).output().unwrap();
+        let binds: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+        let owner = format!("rLauncher at {}: ", self.path().display());
+        let descriptions = binds.as_array().unwrap().iter().filter_map(|bind| bind["description"].as_str());
+        descriptions.filter(|description| description.starts_with(&owner)).map(str::to_owned).collect()
+    }
+
+    #[cfg(windows)]
+    fn binds_left(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -234,6 +259,7 @@ fn first_run_writes_the_documented_config() {
     if !has_display() {
         return;
     }
+    let _turn = DEFAULT_HOTKEYS.lock().unwrap_or_else(PoisonError::into_inner);
     let home = Home::empty();
     let copy = home.start();
     #[cfg(windows)]
@@ -242,6 +268,7 @@ fn first_run_writes_the_documented_config() {
     let documented = include_str!("../config.default.linux.toml");
     assert_eq!(fs::read_to_string(home.config_file()).unwrap(), documented);
     home.quit(copy);
+    assert_eq!(home.binds_left(), Vec::<String>::new());
 }
 
 #[test]
@@ -294,11 +321,13 @@ fn a_broken_config_is_left_alone_and_does_not_stop_it() {
     if !has_display() {
         return;
     }
+    let _turn = DEFAULT_HOTKEYS.lock().unwrap_or_else(PoisonError::into_inner);
     let broken = "[window\nwidth = ";
     let home = Home::with_config(broken);
     let copy = home.start();
     assert_eq!(fs::read_to_string(home.config_file()).unwrap(), broken);
     home.quit(copy);
+    assert_eq!(home.binds_left(), Vec::<String>::new());
 }
 
 #[cfg(windows)]

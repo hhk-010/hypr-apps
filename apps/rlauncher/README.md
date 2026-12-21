@@ -349,6 +349,8 @@ first run writes the config, a second start hands over to the running copy,
 its config, history or messages. Most also get a config with the hotkeys,
 folders and clipboard switched off; the two that test the first run and a broken
 config run on the defaults for the second they are up. The copies stay hidden.
+Under Hyprland those two bind the default hotkeys while they run, one at a time,
+and check that no bind of theirs is left once they have quit.
 
 On Linux the program tests need a Wayland session to open the window in and
 pass without one, saying so; the ignored one there copies with `wl-copy`.
@@ -436,7 +438,12 @@ needs adding to Hyprland's config for it to work:
   which hands over to the running copy through a socket in
   `$XDG_RUNTIME_DIR`. A reload of Hyprland's config drops such binds, so
   rLauncher listens for reloads and binds them again. The binds outlive
-  rLauncher, so after Quit the hotkey starts it again. To bind the keys
+  rLauncher, so after Quit the hotkey starts it again. Each bind is described
+  as rLauncher's, so a restart replaces the binds it made before instead of
+  adding a second set, which would toggle the window twice per key press. A key
+  that something else has bound, in `hyprland.lua` or by another copy, is left
+  alone and named in a banner, as on Windows. A copy with its own
+  `RLAUNCHER_HOME` takes its binds away when it quits. To bind the keys
   yourself, set both hotkeys to `""` and add to `hyprland.lua`:
 
   ```lua
@@ -461,9 +468,15 @@ needs adding to Hyprland's config for it to work:
   manager over D-Bus.
 - **Pasting** sends Ctrl+V to the window you came from, or Ctrl+Shift+V when
   it is a terminal.
-- **Icons** come from your icon theme: the one GNOME's settings, GTK, KDE or
-  qt6ct name, then Adwaita, breeze and hicolor. The font is the one fontconfig
-  gives for `sans-serif`.
+- **Icons** come from your icon theme: each one GNOME's settings, GTK, KDE and
+  qt6ct name, in that order, passing over any that is not installed (off GNOME
+  its setting often names one), then Adwaita, breeze and hicolor. A file shows
+  the icon of its MIME type, which its extension gives; a type the theme has no
+  icon for shows the icon of the type it is a kind of (Quarto's shows
+  Markdown's), and a file whose extension no type claims is read, to show a
+  text icon or a data one. To give an extension a type, describe it in a file
+  in `~/.local/share/mime/packages` and run `update-mime-database
+  ~/.local/share/mime`. The font is the one fontconfig gives for `sans-serif`.
 - **Colours** come from Noctalia's palette, wallpaper colours included. Noctalia
   keeps no file of its palette for other programs; it fills in templates
   instead, each time the palette or the light or dark mode changes. The install
