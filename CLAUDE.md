@@ -16,7 +16,9 @@ Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Proj
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
-usage plugin), `rDictate` (replaces the dotfiles' `dictate` script). The `[[bin]]` name keeps that spelling; the folder
+usage plugin), `rDictate` (replaces the dotfiles' `dictate` script), `rServers` (replaces `media-stack status` and the bar's
+`servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rKeys` (replaces the Noctalia
+keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -52,6 +54,11 @@ RSHELF_HOME=/tmp/rshelf cargo run -p rshelf     # a copy with its own config and
 RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, state file and running copy
 ./apps/rdictate/install.sh                      # Linux: install to ~/.local, fetch the model, stop the running copy
 RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle   # a copy with its own config and running copy
+./apps/rservers/install.sh                      # Linux: install to ~/.local, a desktop entry (same for rprojects, rkeys, rwalls)
+RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config and running copy; --status for the bar
+RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
+RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
+RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
 cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
@@ -211,8 +218,8 @@ The parts that span several files:
   made the same calls first.
 - **`board.rs`, `keys.rs` and `footer.rs` are pure**: the lists and their order, a project's tasks by section with
   subtasks under their parent, search, a task's place and due date; the keys (a digit jumps to a list, so there
-  are no counts; `t` waits for a label's number; `input_of` sorts GPUI's `Keystroke`s into keys, typed text and
-  paste); and the hints. `app.rs` is the glue and paints.
+  are no counts; `t` waits for a label's number; `viewer::gpui::input_of` sorts GPUI's `Keystroke`s into keys,
+  typed text and paste); and the hints. `app.rs` is the glue and paints.
 - **HTTPS is rustls on ring**, installed as the process default in `main.rs`, because ureq's default provider,
   aws-lc-rs, needs CMake and NASM on Windows. Roots are webpki-roots.
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
@@ -288,16 +295,48 @@ The parts that span several files:
   microphone through PipeWire, with WirePlumber and a `pw-loopback` virtual source fed by `pw-play`, for the
   ignored test and a `--start`/`--stop` run.
 
+## The GPUI popups: rServers, rProjects, rKeys, rWalls
+
+Linux-only popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
+dotfiles' `popup()` by its app id (the bin name), takes its status line, hints and key reader from `viewer::gpui`,
+keeps its logic in pure modules (`board.rs` or `sheet.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
+every network call and process on a thread. Their real windows are tested as rTasks' are: a headless sway of the
+test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
+
+- **rServers** (`apps/rservers`): `servers.rs` asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
+  CLI, Jellyfin and its clients, Sunshine's game-stream port and its user unit, Gluetun's control server,
+  qBittorrent's web API, `/ping` and the queues of Sonarr and Radarr, whose API keys come from their `config.xml`).
+  `rServers --status` prints `servers.py`'s line byte for byte (`status.rs` writes as Python's `json.dumps`), so the
+  bar runs it; a test pins it and an ignored one runs `servers.py` beside it. Keys run `media-stack` and Sunshine's
+  unit commands on a thread (`jobs.rs`, `worker.rs`), showing their lines; closing the window during one gives up the
+  socket and waits for it to finish, since `media-stack` writes into a pipe only rServers reads. One copy per home.
+- **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`projects.rs`), each read through the
+  git CLI on a pool of threads (`pool.rs`, `git.rs`) with a time limit, `--no-optional-locks` and
+  `GIT_TERMINAL_PROMPT=0`; reads carry generations and a newer one replaces an older. Enter runs `tmux-project open`;
+  `agents.rs` reads rAgents' state file for the sessions per project. `rProjects --status` is `repos.py`'s JSON. One
+  copy per home. Tests make real repositories with a bare remote.
+- **rKeys** (`apps/rkeys`): `loader.rs` reads Hyprland's `j/binds`, the bind files' `-- N. Name` headings and the leader
+  submaps (`hypr.rs`, as `hypr-keybind-index`'s list mode), and tmux's noted keys from the running server
+  (`list-keys -F`, else `-N` table by table) or the config (`tmux.rs`); `merge.rs` folds runs (Super 1–9) into one
+  row. `sheet.rs`'s search ranks a description's first word above the rest, so `/sc` finds "Screenshot region". The
+  tests read `fixtures/`, copies of parts of the dotfiles' files.
+- **rWalls** (`apps/rwalls`): the wallpaper folder and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
+  key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rShelf's covers, cached by FNV-1a
+  hash. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
+  `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
+
 ## crates/viewer
 
-What rPDF, rView and rTasks share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
+What rPDF, rView and the GPUI apps share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
 a waiting prefix such as `g`, the key) and holds the typed line, but each app's own `keys.rs` decides what a
 press does; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
 palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. The palette is in
 `palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. The `egui` feature (the window, the painting, the
-egui key events) and `file-dialog` (rfd) are on by default; rTasks turns both off and keeps the key reader, the
-typed line, `bars::fitting`, the palette and the crash message. A change here changes every app that uses it, so
-run their tests, and `cargo clippy -p viewer --all-targets --no-default-features` too.
+egui key events) and `file-dialog` (rfd) are on by default; the GPUI apps turn both off and keep the key reader, the
+typed line, `bars::fitting`, the palette and the crash message, and turn on `gpui`, which gives them
+`viewer::gpui`: `input_of` (GPUI's `Keystroke`s into keys, typed text and paste), the status line, the hints row,
+`note`, `ring` and `faded`. A change here changes every app that uses it, so
+run their tests, and `cargo clippy -p viewer --all-targets --no-default-features` (and `--features gpui`) too.
 
 ## Conventions
 

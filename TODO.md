@@ -139,54 +139,71 @@ than a second copy.
 
 ## rServers: the media stack and the servers
 
-The download stack and the servers are spread over the `media-stack` script (`status`, `check`, `start`, `stop`),
+The download stack and the servers were spread over the `media-stack` script (`status`, `check`, `start`, `stop`),
 the bar's server icons (`servers.py`, `server.luau`) and each server's own web page. One popup shows them together
-and runs the commands. Name it by its job, e.g. `rServers` in `apps/rservers`. Do it first: it saves the most
-switching between places every day.
+and runs the commands: `rServers` in `apps/rservers`.
 
-- [ ] One thread asks every server, as `servers.py` does and on its schedule: Tailscale through its CLI, Jellyfin's
+- [x] One thread asks every server, as `servers.py` does and on its schedule: Tailscale through its CLI, Jellyfin's
       public info and its clients, Sunshine's stream port, Gluetun's control server for the tunnel, its address and
       forwarded port, qBittorrent's web API, and `/ping` for Sonarr, Radarr and Prowlarr.
-- [ ] A row per server with its state, and under qBittorrent the downloads with their progress and speed; the
+- [x] A row per server with its state, and under qBittorrent the downloads with their progress and speed; the
       Sonarr and Radarr queues under theirs.
-- [ ] Keys for `media-stack`'s commands (start, stop, restart, `check` that traffic really leaves through the VPN),
-      run on a thread with the last line shown, as rLauncher's hand keywords do; Enter opens a server's web page as
-      `open-server` does.
-- [ ] Then write the state file the bar reads, so `servers.py` goes, as rAgents' did for `claude.luau`.
-- [ ] `install.sh`, README, a row in the root README and a section in CLAUDE.md; point the dotfiles' server icons
-      and a leader key at it.
+- [x] Sunshine's game streaming: whether its user unit is wanted and running, whether a stream is on now, its web
+      page, and keys to start, stop and restart it.
+- [x] Keys for `media-stack`'s commands (start, stop, restart, `check` that traffic really leaves through the VPN),
+      run on a thread with their lines shown; Enter opens a server's web page as `open-server` does. Closing the
+      window during a command waits for it, since `media-stack` writes into a pipe only rServers reads.
+- [x] `rServers --status` prints `servers.py`'s line byte for byte, and the bar runs it; `servers.py` is gone.
+- [x] `install.sh`, README, a row in the root README and a section in CLAUDE.md; leader `a d d` in the dotfiles.
+- [ ] Try it on the PC: real Tailscale, Jellyfin, Sunshine, Gluetun, qBittorrent, Sonarr and Radarr, and
+      `media-stack` itself under the wait on close. The cloud session it was written in had only stand-ins.
 
 ## rProjects: the projects and their git state
 
-Projects are opened through `tmux-sessionizer` and `tmux-project`, and the bar's `repos.py` counts the ones with
-work left. One popup lists every project with what git says about it. Name it e.g. `rProjects`.
+Projects were opened through `tmux-sessionizer` and `tmux-project`, and the bar's `repos.py` counted the ones with
+work left. One popup lists every project with what git says about it: `rProjects` in `apps/rprojects`.
 
-- [ ] Every git repository under `~/Projects`, as `tmux-sessionizer` finds them, with uncommitted, unpushed and
-      behind counts, read on a thread so a slow repository never holds the list.
-- [ ] Vim keys and `/` to search; Enter opens the project in tmux as `tmux-project open` does, another key fetches.
-- [ ] Mark the projects that have a Claude Code session, from rAgents' state file, and jump to its window.
-- [ ] Replace `repos.py` on the bar with the same state file approach, then drop `tmux-sessionizer`.
-- [ ] `install.sh`, README, root README and CLAUDE.md; point the dotfiles' keys at it.
+- [x] Every git repository `tmux-sessionizer` offers, with uncommitted, unpushed and behind counts, read on a pool of
+      threads so a slow repository never holds the list.
+- [x] Vim keys and `/` to search; Enter opens the project in tmux as `tmux-project open` does, `f` and `F` fetch.
+- [x] Mark the projects that have a Claude Code session, from rAgents' state file, and `a` goes to its window.
+- [x] `rProjects --status` prints `repos.py`'s JSON, and the bar runs it; `repos.py` is gone. `tmux-sessionizer`
+      stays on leader `s ?` and tmux's `prefix f`, for zoxide's folders that are not repositories.
+- [x] `install.sh`, README, root README and CLAUDE.md; leader `s /` in the dotfiles.
+- [ ] Try it on the PC: Enter from the popup into the Code window, and a second start showing the running copy.
 
 ## rKeys: a sheet of every key
 
-The Noctalia `keybinds` plugin and `hypr-keybind-index` list Hyprland's binds. One searchable window lists those,
-the leader keys and tmux's. Name it e.g. `rKeys`.
+The Noctalia `keybinds` plugin and `hypr-keybind-index` listed Hyprland's binds. One searchable window lists those,
+the leader keys and tmux's: `rKeys` in `apps/rkeys`.
 
-- [ ] Read the binds as `hypr-keybind-index` does, with their descriptions, and the leader table; tmux's from
-      `tmux list-keys -N`.
-- [ ] Group by place (Hyprland, leader, tmux), Vim keys, `/` searching key and description, so "screenshot" is two
-      keystrokes away.
-- [ ] Replace the `keybinds` plugin and `hypr-keybind-index`; `install.sh`, README, root README and CLAUDE.md.
+- [x] Read the binds as `hypr-keybind-index` does, with their descriptions, and the leader table; tmux's from the
+      running server (`list-keys -F`, or `-N` table by table) or the config.
+- [x] Group by place (Hyprland, leader, tmux), Vim keys, `/` searching key and description, so "screenshot" is two
+      keystrokes away (`/sc`).
+- [x] Replace the `keybinds` plugin and `hypr-keybind-index`'s list mode (its `--keyboard` and `--focus` stay, for
+      the keymap); `install.sh`, README, root README and CLAUDE.md.
+- [ ] Try it on the PC against the real Hyprland's `j/binds` (it was tested on the bind files run under a stub).
 
 ## rWalls: the wallpaper picker
 
-The forked `wallhaven` Noctalia plugin and its `crop_stream.py` pick and crop wallpapers. Name it e.g. `rWalls`.
+The forked `wallhaven` Noctalia plugin and its `crop_stream.py` picked and cropped wallpapers: `rWalls` in
+`apps/rwalls` replaces them.
 
-- [ ] A cover grid like rShelf's, from `~/Pictures/Wallpapers` and from Wallhaven's search, thumbnails cached as
-      rShelf's covers are.
-- [ ] Crop to the monitor's size as `crop_stream.py` does, then set the wallpaper through Noctalia.
-- [ ] Replace the plugin; `install.sh`, README, root README and CLAUDE.md.
+- [x] A grid like rShelf's, from `~/Pictures/Wallpapers` and from Wallhaven's search, thumbnails cached as rShelf's
+      covers are.
+- [x] Crop to the monitor's size as `crop_stream.py` does, then set the wallpaper through Noctalia.
+- [x] Replace the plugin; `install.sh`, README, root README and CLAUDE.md. Copy the plugin's API key, if it had
+      one, from `~/.local/state/noctalia/settings.toml` into `~/.config/rWalls/config.toml` by hand.
+- [ ] Try it on the PC: the real wallhaven.cc (unreachable from the cloud session), `noctalia msg wallpaper-set`,
+      rotated monitors, and the speed of a release build on a 5K picture.
+
+## The GPUI apps
+
+- [x] Move the status line, hints and GPUI key reader the five GPUI apps had copied into `crates/viewer`'s `gpui`
+      feature.
+- [ ] Clicks in all five: the headless sway they were tested under has no pointer.
+- [ ] Perhaps also share `instance.rs` (rTasks, rServers, rProjects) and the FNV-1a cover cache (rShelf, rWalls).
 
 ## Later: system updates in a window
 

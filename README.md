@@ -5,18 +5,22 @@ Linux under Hyprland on Wayland. Each one does only the part that gets used,
 follows the same keys as the rest of the desktop, and is built for this PC
 rather than for sharing.
 
-| App                          | Replaces            | What it does                                        |
-| ---------------------------- | ------------------- | --------------------------------------------------- |
-| [rLauncher](apps/rlauncher/) | Raycast             | Apps, files, sums, web search, keywords, clipboard  |
-| [rPDF](apps/rpdf/)           | MuPDF               | Read PDFs with Vim keys                             |
-| [rView](apps/rview/)         | mpv, image viewers  | Pictures and videos with the same keys              |
-| [rTasks](apps/rtasks/)       | Todoist's app       | Todoist's lists, search and quick add with Vim keys |
-| [rShelf](apps/rshelf/)       | Obsidian Bases      | The vault's anime, books, games and movies          |
-| [rAgents](apps/ragents/)     | Claude Code scripts | What each Claude Code session does, and the limits  |
-| [rDictate](apps/rdictate/)   | The dictate script  | Hold a key, talk, and it is typed                   |
+| App                          | Replaces             | What it does                                        |
+| ---------------------------- | -------------------- | --------------------------------------------------- |
+| [rLauncher](apps/rlauncher/) | Raycast              | Apps, files, sums, web search, keywords, clipboard  |
+| [rPDF](apps/rpdf/)           | MuPDF                | Read PDFs with Vim keys                             |
+| [rView](apps/rview/)         | mpv, image viewers   | Pictures and videos with the same keys              |
+| [rTasks](apps/rtasks/)       | Todoist's app        | Todoist's lists, search and quick add with Vim keys |
+| [rShelf](apps/rshelf/)       | Obsidian Bases       | The vault's anime, books, games and movies          |
+| [rAgents](apps/ragents/)     | Claude Code scripts  | What each Claude Code session does, and the limits  |
+| [rDictate](apps/rdictate/)   | The dictate script   | Hold a key, talk, and it is typed                   |
+| [rServers](apps/rservers/)   | media-stack's status | The servers, Sunshine and the download stack        |
+| [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state, opened in tmux           |
+| [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
+| [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`,
-`rAgents`, `rDictate`. The program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
+`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`. The program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 ## Layout
@@ -28,14 +32,16 @@ apply to all of them.
 
 Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
-status line, dialogs and window that rPDF and rView share.
+status line, dialogs and window that rPDF and rView share, and behind its
+`gpui` feature the status line, hints and key reader of the apps drawn with
+GPUI (rTasks, rServers, rProjects, rKeys, rWalls).
 [crates/bitwarden](crates/bitwarden/) and [crates/todoist](crates/todoist/) are
 rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
 keywords use too; [crates/fake-server](crates/fake-server/) stands in for both
 in their tests. [crates/resident](crates/resident/) is the socket to the one
-running copy that rAgents, rDictate and rTasks each keep, and
-[crates/hyprland](crates/hyprland/) is Hyprland's sockets, for rLauncher and
-rTasks.
+running copy that rAgents, rDictate, rTasks, rServers and rProjects each keep,
+and [crates/hyprland](crates/hyprland/) is Hyprland's sockets, for rLauncher,
+rTasks, rServers, rProjects, rKeys and rWalls.
 
 ## Build and test
 
