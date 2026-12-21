@@ -67,6 +67,15 @@ mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 
+# The desktop entry quotes the program only when its path needs it. Outside a
+# desktop environment that opens files itself, as under Hyprland, xdg-open takes
+# the first word of Exec as it stands, finds no program named with the quotes,
+# and gives the file to the browser instead.
+case "$program" in
+    *[!A-Za-z0-9/._+-]*) exec_program="\"$program\"" ;;
+    *) exec_program="$program" ;;
+esac
+
 # StartupWMClass matches the app id the window is given, so the dock groups
 # an open rView under this entry.
 cat >"$entry" <<ENTRY
@@ -75,7 +84,7 @@ Type=Application
 Name=$name
 GenericName=Picture and Video Viewer
 Comment=Picture and video viewer with Vim keys
-Exec="$program" %f
+Exec=$exec_program %f
 Terminal=false
 MimeType=$types
 Categories=Graphics;Viewer;
