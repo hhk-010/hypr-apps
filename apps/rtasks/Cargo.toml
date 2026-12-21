@@ -30,7 +30,7 @@ serde_json = "1.0.154"
 toml = "1.2.3"
 # The key reader, the typed line, the palette and the crash message, shared
 # with rPDF and rView; not their egui window.
-viewer = { path = "../../crates/viewer", default-features = false }
+viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }
 
 # Each system's GPUI platform, named directly: gpui_platform, which picks one,
 # also pulls in its web platform, whose pinned unicode-properties clashes

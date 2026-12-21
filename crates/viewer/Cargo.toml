@@ -2,19 +2,23 @@
 name = "viewer"
 version = "0.1.0"
 edition = "2024"
-description = "What rPDF, rView and rTasks share: Vim keys, the status line and key hints, dialogs, the window."
+description = "What the viewers and the GPUI apps share: Vim keys, the status line and key hints, dialogs, the window."
 
-# rTasks draws with GPUI, not egui, so it takes the parts with no window in
-# them: the key reader, the typed line, the palette and the crash message.
+# rTasks and the popups draw with GPUI, not egui, so they take the parts with
+# no window in them (the key reader, the typed line, the palette and the crash
+# message) and the `gpui` feature's status line, hints and GPUI key reader.
 [features]
 default = ["egui", "file-dialog"]
 # The window, and the status line and hints painted with egui.
 egui = ["dep:eframe", "dep:winit"]
 # The file dialog, which on Linux is rfd asking the desktop portal.
 file-dialog = ["dep:rfd"]
+# The status line, key hints and key reader drawn and read with GPUI.
+gpui = ["dep:gpui"]
 
 [dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"], optional = true }
+gpui = { version = "0.3.0", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"

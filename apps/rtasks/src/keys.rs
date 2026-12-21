@@ -6,60 +6,8 @@
 //! GPUI hands the window one `Keystroke` per key pressed, typed characters
 //! included, so `input_of` sorts them into keys, text and paste first.
 
-use gpui::Keystroke;
+pub use viewer::gpui::{Input, input_of};
 use viewer::keys::{Key, Pending};
-
-/// One key press on the window, as rTasks reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Input {
-    /// A named key or Ctrl+letter, or a character read as a key.
-    Key(Key),
-    /// What the key types, which goes into an open line; outside one each
-    /// character is a `Key::Char`.
-    Text(String),
-    /// Ctrl+V or Shift+Insert: the clipboard, into an open line.
-    Paste,
-}
-
-/// What `keystroke` is, or `None` for a key rTasks leaves alone, such as one
-/// held with Super, which belongs to the desktop.
-pub fn input_of(keystroke: &Keystroke) -> Option<Input> {
-    let modifiers = &keystroke.modifiers;
-    if modifiers.platform {
-        return None;
-    }
-    let key = keystroke.key.as_str();
-    if modifiers.control && !modifiers.alt {
-        let mut letters = key.chars();
-        return match (letters.next(), letters.next()) {
-            (Some('v'), None) => Some(Input::Paste),
-            (Some(letter @ 'a'..='z'), None) => Some(Input::Key(Key::Ctrl(letter))),
-            _ => None,
-        };
-    }
-    let named = match key {
-        "up" => Key::Up,
-        "down" => Key::Down,
-        "left" => Key::Left,
-        "right" => Key::Right,
-        "pageup" => Key::PageUp,
-        "pagedown" => Key::PageDown,
-        "home" => Key::Home,
-        "end" => Key::End,
-        "space" if modifiers.shift => Key::ShiftSpace,
-        "space" => Key::Space,
-        "enter" => Key::Enter,
-        "backspace" => Key::Backspace,
-        "escape" => Key::Escape,
-        "f11" => Key::F11,
-        "insert" if modifiers.shift => return Some(Input::Paste),
-        _ => {
-            let text = keystroke.key_char.as_deref().filter(|text| !text.is_empty())?;
-            return Some(Input::Text(text.to_owned()));
-        }
-    };
-    Some(Input::Key(named))
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -145,55 +93,8 @@ impl Keys {
 
 #[cfg(test)]
 mod tests {
-    use gpui::Modifiers;
 
     use super::*;
-
-    fn stroke(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Keystroke {
-        Keystroke { modifiers, key: key.to_owned(), key_char: key_char.map(str::to_owned) }
-    }
-
-    fn plain() -> Modifiers {
-        Modifiers::default()
-    }
-
-    fn ctrl() -> Modifiers {
-        Modifiers { control: true, ..Modifiers::default() }
-    }
-
-    fn shift() -> Modifiers {
-        Modifiers { shift: true, ..Modifiers::default() }
-    }
-
-    #[test]
-    fn a_typed_character_is_text_and_shift_gives_its_capital() {
-        assert_eq!(input_of(&stroke("j", Some("j"), plain())), Some(Input::Text("j".into())));
-        assert_eq!(input_of(&stroke("g", Some("G"), shift())), Some(Input::Text("G".into())));
-        assert_eq!(input_of(&stroke("/", Some("/"), plain())), Some(Input::Text("/".into())));
-    }
-
-    #[test]
-    fn named_keys_and_ctrl_letters_are_keys() {
-        assert_eq!(input_of(&stroke("d", None, ctrl())), Some(Input::Key(Key::Ctrl('d'))));
-        assert_eq!(input_of(&stroke("pagedown", None, plain())), Some(Input::Key(Key::PageDown)));
-        assert_eq!(input_of(&stroke("enter", None, plain())), Some(Input::Key(Key::Enter)));
-        assert_eq!(input_of(&stroke("space", Some(" "), plain())), Some(Input::Key(Key::Space)));
-        assert_eq!(input_of(&stroke("space", Some(" "), shift())), Some(Input::Key(Key::ShiftSpace)));
-        assert_eq!(input_of(&stroke("f5", None, ctrl())), None);
-    }
-
-    #[test]
-    fn ctrl_v_and_shift_insert_paste() {
-        assert_eq!(input_of(&stroke("v", None, ctrl())), Some(Input::Paste));
-        assert_eq!(input_of(&stroke("insert", None, shift())), Some(Input::Paste));
-    }
-
-    #[test]
-    fn super_keys_and_keys_that_type_nothing_are_left_alone() {
-        let super_key = Modifiers { platform: true, ..Modifiers::default() };
-        assert_eq!(input_of(&stroke("t", Some("t"), super_key)), None);
-        assert_eq!(input_of(&stroke("tab", None, plain())), None);
-    }
 
     fn actions(text: &str) -> Vec<Action> {
         let mut keys = Keys::default();

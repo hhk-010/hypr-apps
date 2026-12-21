@@ -5285,6 +5285,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rkeys"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "gpui",
+ "gpui_platform_linux",
+ "hyprland",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "viewer",
+]
+
+[[package]]
 name = "rlauncher"
 version = "0.1.0"
 dependencies = [
@@ -5329,6 +5344,42 @@ dependencies = [
  "eframe",
  "pdfium-render",
  "tempfile",
+ "viewer",
+]
+
+[[package]]
+name = "rprojects"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "gpui",
+ "gpui_platform_linux",
+ "hyprland",
+ "resident",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "viewer",
+]
+
+[[package]]
+name = "rservers"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "chrono",
+ "fake_server",
+ "gpui",
+ "gpui_platform_linux",
+ "hyprland",
+ "resident",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ureq",
  "viewer",
 ]
 
@@ -5477,6 +5528,25 @@ dependencies = [
  "raw-window-handle",
  "resvg 0.51.0",
  "tempfile",
+ "viewer",
+]
+
+[[package]]
+name = "rwalls"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "fake_server",
+ "gpui",
+ "gpui_platform_linux",
+ "hyprland",
+ "image",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ureq",
  "viewer",
 ]
 
@@ -6627,6 +6697,7 @@ name = "viewer"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "gpui",
  "rfd",
  "windows",
  "winit",

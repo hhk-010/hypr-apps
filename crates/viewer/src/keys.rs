@@ -21,6 +21,8 @@ pub enum Key {
     End,
     Space,
     ShiftSpace,
+    Tab,
+    ShiftTab,
     Enter,
     Backspace,
     Escape,

@@ -14,10 +14,11 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AbsoluteLength, AnyElement, ClickEvent, Context, Div, EdgesRefinement, FocusHandle, KeyDownEvent, Rgba,
-    ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div, px, rgb, uniform_list,
+    AnyElement, ClickEvent, Context, Div, FocusHandle, KeyDownEvent, Rgba, ScrollStrategy, Stateful,
+    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
 };
-use viewer::bars::{FOOTER_GAP, FOOTER_HEIGHT, Hint, PADDING, STATUS_HEIGHT, fitting};
+use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
+use viewer::gpui::{Status, faded, hint_row, note, ring, status_line};
 use viewer::keys::{Key, LineOutcome};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
@@ -76,16 +77,6 @@ struct Shown {
     depth: usize,
     place: String,
     due: Option<(String, bool)>,
-}
-
-/// What the status line shows: on the left a message, the list or the line
-/// being typed, and on the right where the cursor is and whether it syncs.
-struct Status {
-    left: String,
-    colour: u32,
-    /// Draws a cursor after the left text, while a line is being typed.
-    typing: bool,
-    right: String,
 }
 
 /// The worker thread's two ends, and its wake-ups.
@@ -875,93 +866,8 @@ impl Render for TaskWindow {
     }
 }
 
-/// Text in the middle of an area, for when there are no rows to show.
-fn note(text: impl Into<SharedString>, colour: u32) -> AnyElement {
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .px(px(20.0))
-        .child(div().text_center().text_size(px(14.0)).text_color(rgb(colour)).child(text.into()))
-        .into_any_element()
-}
-
-fn status_line(status: Status) -> Div {
-    let left = div().min_w_0().whitespace_nowrap().overflow_hidden().text_color(rgb(status.colour));
-    // While typing, the end of a long line is what matters.
-    let left = if status.typing { left.text_ellipsis_start() } else { left.text_ellipsis() };
-    div()
-        .flex_none()
-        .h(px(STATUS_HEIGHT))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(12.0))
-        .px(px(PADDING))
-        .bg(rgb(BAR))
-        .text_size(px(13.5))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .child(left.child(status.left))
-                .when(status.typing, |line| {
-                    line.child(div().flex_none().w(px(1.0)).h(px(16.0)).ml(px(1.0)).bg(rgb(TEXT)))
-                }),
-        )
-        .child(div().flex_none().text_color(rgb(MUTED)).child(status.right))
-}
-
-/// The key hints, each key bright and what it does dimmer, as many as fit.
-fn hint_row(hints: &[Hint], window: &mut Window) -> Div {
-    let size = px(12.0);
-    let style = window.text_style();
-    let width = |text: &'static str| {
-        window.text_system().shape_line(text.into(), size, &[style.to_run(text.len())], None).width.as_f32()
-    };
-    let widths: Vec<f32> = hints.iter().map(|(key, does)| width(key) + 6.0 + width(does)).collect();
-    let shown = fitting(&widths, FOOTER_GAP, window.viewport_size().width.as_f32() - 2.0 * PADDING);
-    div()
-        .flex_none()
-        .h(px(FOOTER_HEIGHT))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(FOOTER_GAP))
-        .px(px(PADDING))
-        .overflow_hidden()
-        .text_size(size)
-        .children(hints.iter().take(shown).map(|(key, does)| {
-            div()
-                .flex_none()
-                .flex()
-                .flex_row()
-                .gap(px(6.0))
-                .child(div().text_color(rgb(TEXT)).child(*key))
-                .child(div().text_color(rgb(MUTED)).child(*does))
-        }))
-}
-
-/// A circle's or a box's edge, thinner than GPUI's two-pixel border and
-/// thicker than its one.
-fn ring<E: Styled>(mut element: E, colour: Rgba) -> E {
-    let width = AbsoluteLength::from(px(1.5));
-    element.style().border_widths =
-        EdgesRefinement { top: Some(width), right: Some(width), bottom: Some(width), left: Some(width) };
-    element.border_color(colour)
-}
-
 fn colour_of([red, green, blue]: [u8; 3]) -> Rgba {
     rgb(u32::from_be_bytes([0, red, green, blue]))
-}
-
-/// A palette colour seen through to the background by `opacity`.
-fn faded(colour: u32, opacity: f32) -> Rgba {
-    Rgba { a: opacity, ..rgb(colour) }
 }
 
 /// Todoist's priority colours: p1 red, p2 orange, p3 blue, none grey.
