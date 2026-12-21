@@ -1,28 +1,30 @@
 //! The window: the lists down the side, the chosen list's tasks, and the
-//! viewers' status line and key hints along the bottom. It owns all state;
-//! the worker thread does every network call and answers through `Reply`.
+//! viewers' status line and key hints along the bottom, drawn with GPUI. It
+//! owns all state; the worker thread does every network call and answers
+//! through `Reply`, waking the window through a channel it awaits.
 //!
 //! The same window, started with `--add`, is only a line to type a new task
 //! into: it adds the task and closes.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{
-    self, Align2, Color32, Context, CornerRadius, Event, FontId, Galley, Rect, ScrollArea, Sense, Stroke, Ui,
-    UiBuilder, ViewportCommand, pos2, vec2,
+use gpui::prelude::*;
+use gpui::{
+    AbsoluteLength, AnyElement, ClickEvent, Context, Div, EdgesRefinement, FocusHandle, KeyDownEvent, Rgba,
+    ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div, px, rgb, uniform_list,
 };
-use viewer::bars::{self, ACCENT, Areas, BACKGROUND, EDGE, MUTED, PROBLEM, SELECTED, Status, TEXT};
-use viewer::keys::{Key, LineOutcome, key_from, keys_in};
+use viewer::bars::{FOOTER_GAP, FOOTER_HEIGHT, Hint, PADDING, STATUS_HEIGHT, fitting};
+use viewer::keys::{Key, LineOutcome};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{Board, Kind, ListKey, due_text};
 use crate::config::Config;
 use crate::footer::{self, Context as Hints};
-use crate::keys::{Action, Keys};
+use crate::keys::{Action, Input, Keys, input_of};
 use crate::todoist::{Task, task_address};
 use crate::worker::{Reply, Request, Trouble};
 
@@ -34,7 +36,9 @@ const SIDEBAR_WIDTH: f32 = 220.0;
 const LIST_ROW: f32 = 26.0;
 const TASK_ROW: f32 = 48.0;
 const INDENT: f32 = 20.0;
-const PADDING: f32 = 12.0;
+const ROW_PADDING: f32 = 12.0;
+/// Above and below the task list, inside the view.
+const LIST_MARGIN: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -65,6 +69,7 @@ enum AfterUnlock {
 }
 
 /// A task as one row shows it.
+#[derive(Clone)]
 struct Shown {
     task: Task,
     depth: usize,
@@ -72,7 +77,24 @@ struct Shown {
     due: Option<(String, bool)>,
 }
 
-pub struct App {
+/// What the status line shows: on the left a message, the list or the line
+/// being typed, and on the right where the cursor is and whether it syncs.
+struct Status {
+    left: String,
+    colour: u32,
+    /// Draws a cursor after the left text, while a line is being typed.
+    typing: bool,
+    right: String,
+}
+
+/// The worker thread's two ends, and its wake-ups.
+pub struct Worker {
+    pub requests: Sender<Request>,
+    pub replies: Receiver<Reply>,
+    pub woken: async_channel::Receiver<()>,
+}
+
+pub struct TaskWindow {
     mode: Mode,
     config: Config,
     requests: Sender<Request>,
@@ -80,6 +102,7 @@ pub struct App {
     board: Board,
     selected: Option<ListKey>,
     cursor: usize,
+    scroll: UniformListScrollHandle,
     scroll_to_cursor: bool,
     /// The search kept after Enter; the list shows its results until Escape.
     query: String,
@@ -96,29 +119,45 @@ pub struct App {
     /// back if it refuses.
     labels_before: HashMap<String, Vec<String>>,
     after_unlock: Option<AfterUnlock>,
-    focused: bool,
     rows_on_screen: usize,
+    focus: FocusHandle,
 }
 
-impl App {
+impl TaskWindow {
     pub fn new(
-        cc: &eframe::CreationContext<'_>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
         mode: Mode,
-        config: Config,
-        config_problem: Option<String>,
+        (config, config_problem): (Config, Option<String>),
         board: Board,
-        (requests, replies): (Sender<Request>, Receiver<Reply>),
+        worker: Worker,
     ) -> Self {
-        // Ctrl with + and - would scale the whole interface.
-        cc.egui_ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        let mut app = Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.refresh_if_stale(cx);
+            }
+        })
+        .detach();
+        let woken = worker.woken;
+        cx.spawn_in(window, async move |this, cx| {
+            while woken.recv().await.is_ok() {
+                if this.update_in(cx, |this, window, cx| this.take_replies(window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let mut this = Self {
             mode,
             config,
-            requests,
-            replies,
+            requests: worker.requests,
+            replies: worker.replies,
             selected: board.lists.first().map(|list| list.key.clone()),
             board,
             cursor: 0,
+            scroll: UniformListScrollHandle::new(),
             scroll_to_cursor: true,
             query: String::new(),
             line: None,
@@ -130,14 +169,14 @@ impl App {
             done: HashSet::new(),
             labels_before: HashMap::new(),
             after_unlock: None,
-            focused: true,
             rows_on_screen: 10,
+            focus,
         };
         match mode {
-            Mode::Full => app.load(),
-            Mode::AddOnly => app.line = Some(TypedLine::new(LineKind::Add)),
+            Mode::Full => this.load(),
+            Mode::AddOnly => this.line = Some(TypedLine::new(LineKind::Add)),
         }
-        app
+        this
     }
 
     fn load(&mut self) {
@@ -152,13 +191,14 @@ impl App {
 
     // ── Replies ──────────────────────────────────────────────────────────
 
-    fn take_replies(&mut self, ctx: &Context) {
+    fn take_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Ok(reply) = self.replies.try_recv() {
-            self.take_reply(reply, ctx);
+            self.take_reply(reply, window);
         }
+        cx.notify();
     }
 
-    fn take_reply(&mut self, reply: Reply, ctx: &Context) {
+    fn take_reply(&mut self, reply: Reply, window: &mut Window) {
         match reply {
             Reply::Resources(resources) => {
                 self.board.take_resources(resources, &self.config.lists.hidden_projects);
@@ -204,7 +244,7 @@ impl App {
                 self.after_unlock = None;
                 self.message = Some(Message::Note(format!("Added: {}", task.content)));
                 match self.mode {
-                    Mode::AddOnly => ctx.send_viewport_cmd(ViewportCommand::Close),
+                    Mode::AddOnly => window.remove_window(),
                     Mode::Full => self.load(),
                 }
             }
@@ -251,6 +291,15 @@ impl App {
         self.message = Some(Message::Note("Adding…".to_owned()));
         self.after_unlock = Some(AfterUnlock::Add(text.clone()));
         self.send(Request::Add { text });
+    }
+
+    /// The window came back into view: a stale load is redone.
+    fn refresh_if_stale(&mut self, cx: &mut Context<Self>) {
+        let stale = self.loaded_at.is_none_or(|at| at.elapsed() > STALE);
+        if stale && !self.loading && self.mode == Mode::Full && self.line.is_none() {
+            self.load();
+            cx.notify();
+        }
     }
 
     // ── What is on screen ────────────────────────────────────────────────
@@ -302,6 +351,10 @@ impl App {
         ))
     }
 
+    fn rows(&self) -> Vec<Shown> {
+        self.shown().ok().flatten().unwrap_or_default()
+    }
+
     fn list_index(&self) -> usize {
         self.selected.as_ref().and_then(|key| self.board.lists.iter().position(|list| &list.key == key)).unwrap_or(0)
     }
@@ -318,42 +371,68 @@ impl App {
 
     // ── Keys ─────────────────────────────────────────────────────────────
 
-    fn read_keys(&mut self, ctx: &Context, shown: &[Shown]) {
-        let events = ctx.input(|input| input.events.clone());
-        for event in &events {
-            if self.line.is_some() {
-                self.type_into_line(event, ctx, shown);
-                continue;
-            }
-            for key in keys_in(event) {
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = input_of(&event.keystroke) else { return };
+        cx.stop_propagation();
+        let shown = self.rows();
+        if self.line.is_some() {
+            self.type_into_line(input, &shown, window, cx);
+        } else {
+            let keys: Vec<Key> = match input {
+                Input::Key(key) => vec![key],
+                // Space is a key of its own, where Shift+Space can be told apart.
+                Input::Text(text) => text.chars().filter(|character| *character != ' ').map(Key::Char).collect(),
+                Input::Paste => Vec::new(),
+            };
+            for key in keys {
                 if let Some(action) = self.keys.press(key) {
-                    self.act(action, ctx, shown);
+                    self.act(action, &shown, window);
                 }
             }
         }
+        cx.notify();
     }
 
-    fn type_into_line(&mut self, event: &Event, ctx: &Context, shown: &[Shown]) {
-        let Some(line) = &mut self.line else { return };
+    fn type_into_line(&mut self, input: Input, shown: &[Shown], window: &mut Window, cx: &mut Context<Self>) {
         // While searching, the list still moves under the line.
-        if line.kind == LineKind::Search
-            && let Event::Key { key, pressed: true, modifiers, .. } = event
-            && let Some(Key::Ctrl(letter @ ('j' | 'k' | 'n' | 'p'))) = key_from(*key, *modifiers)
-        {
+        let searching = self.line.as_ref().is_some_and(|line| line.kind == LineKind::Search);
+        if searching && let Input::Key(Key::Ctrl(letter @ ('j' | 'k' | 'n' | 'p'))) = input {
             let step = if matches!(letter, 'j' | 'n') { 1 } else { -1 };
-            return self.act(Action::Move(step), ctx, shown);
+            return self.act(Action::Move(step), shown, window);
         }
-        match line.take(event) {
+        let pasted = match input {
+            Input::Paste => cx.read_from_clipboard().and_then(|item| item.text()),
+            _ => None,
+        };
+        let Some(line) = &mut self.line else { return };
+        let outcome = match input {
+            Input::Text(text) => {
+                line.type_text(&text);
+                LineOutcome::Typing
+            }
+            Input::Key(Key::Space | Key::ShiftSpace) => {
+                line.type_text(" ");
+                LineOutcome::Typing
+            }
+            Input::Paste => {
+                // A line break would end up as nothing, gluing two words.
+                line.type_text(&pasted.unwrap_or_default().replace(['\r', '\n'], " "));
+                LineOutcome::Typing
+            }
+            Input::Key(key) => line.press(key),
+        };
+        match outcome {
             LineOutcome::Typing => {
                 if line.kind == LineKind::Search {
                     self.cursor = 0;
+                    self.scroll_to_cursor = true;
                 }
             }
             LineOutcome::Cancelled => {
                 let line = self.line.take().expect("a line is open");
                 match line.kind {
                     LineKind::Search => self.query.clear(),
-                    LineKind::Add if self.mode == Mode::AddOnly => ctx.send_viewport_cmd(ViewportCommand::Close),
+                    LineKind::Add if self.mode == Mode::AddOnly => window.remove_window(),
                     LineKind::Add => {}
                     LineKind::Password => self.after_unlock = None,
                 }
@@ -373,11 +452,11 @@ impl App {
         }
     }
 
-    fn act(&mut self, action: Action, ctx: &Context, shown: &[Shown]) {
+    fn act(&mut self, action: Action, shown: &[Shown], window: &mut Window) {
         let last = shown.len().saturating_sub(1);
-        let move_to = |app: &mut Self, index: usize| {
-            app.cursor = index.min(last);
-            app.scroll_to_cursor = true;
+        let move_to = |this: &mut Self, index: usize| {
+            this.cursor = index.min(last);
+            this.scroll_to_cursor = true;
         };
         let selected = shown.get(self.cursor).map(|row| &row.task);
         match action {
@@ -393,8 +472,8 @@ impl App {
                 self.select_list((self.list_index() as isize + step as isize).rem_euclid(count) as usize);
             }
             Action::GoToList(number) => self.select_list(number - 1),
-            Action::Search => self.line = Some(TypedLine { kind: LineKind::Search, text: self.query.clone() }),
-            Action::Add => self.line = Some(TypedLine::new(LineKind::Add)),
+            Action::Search => self.open_line(TypedLine { kind: LineKind::Search, text: self.query.clone() }),
+            Action::Add => self.open_line(TypedLine::new(LineKind::Add)),
             Action::Done => {
                 if let Some(task) = selected
                     && self.done.insert(task.id.clone())
@@ -425,7 +504,7 @@ impl App {
                     self.load();
                 }
             }
-            Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Action::Quit => window.remove_window(),
             Action::Clear => {
                 self.query.clear();
                 self.message = None;
@@ -433,184 +512,183 @@ impl App {
         }
     }
 
+    /// A line opened by a key starts afresh, without an older line's problem.
+    fn open_line(&mut self, line: TypedLine) {
+        self.message = None;
+        self.line = Some(line);
+    }
+
     // ── Drawing ──────────────────────────────────────────────────────────
 
-    fn paint_lists(&mut self, ui: &mut Ui, area: Rect) {
-        ui.painter().rect_filled(area, 0.0, bars::BAR);
-        ui.painter().vline(area.right(), area.y_range(), Stroke::new(1.0, EDGE));
-        let mut child = ui.new_child(UiBuilder::new().max_rect(area.shrink2(vec2(6.0, 8.0))));
-        let mut clicked = None;
-        ScrollArea::vertical().id_salt("lists").auto_shrink(false).show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut last_kind = None;
-            let active = self.searching().is_none().then_some(self.selected.as_ref()).flatten();
-            for (index, list) in self.board.lists.iter().enumerate() {
-                let heading = match list.key.kind {
-                    Kind::Project => "Projects",
-                    Kind::Label => "Labels",
-                    Kind::Filter => "Filters",
-                    Kind::Inbox => "",
-                };
-                if !heading.is_empty() && last_kind != Some(list.key.kind) {
-                    ui.add_space(10.0);
-                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-                    ui.painter().text(
-                        rect.left_center() + vec2(8.0, 0.0),
-                        Align2::LEFT_CENTER,
-                        heading,
-                        FontId::proportional(11.0),
-                        MUTED,
-                    );
-                }
-                last_kind = Some(list.key.kind);
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW), Sense::click());
-                let is_active = active == Some(&list.key);
-                if is_active {
-                    ui.painter().rect_filled(rect, CornerRadius::same(6), SELECTED);
-                } else if response.hovered() {
-                    ui.painter().rect_filled(rect, CornerRadius::same(6), SELECTED.gamma_multiply(0.5));
-                }
-                let painter = ui.painter();
-                if index < 9 {
-                    let number = (index + 1).to_string();
-                    painter.text(
-                        rect.left_center() + vec2(8.0, 0.0),
-                        Align2::LEFT_CENTER,
-                        number,
-                        FontId::proportional(11.0),
-                        MUTED,
-                    );
-                }
-                let colour = list.colour.map_or(ACCENT, |[r, g, b]| Color32::from_rgb(r, g, b));
-                let mark = rect.left_center() + vec2(28.0, 0.0);
-                match list.key.kind {
-                    Kind::Label => {
-                        _ = painter.text(mark, Align2::CENTER_CENTER, "@", FontId::proportional(13.0), colour)
-                    }
-                    Kind::Filter => _ = painter.circle_stroke(mark, 4.0, Stroke::new(1.5, colour)),
-                    _ => _ = painter.circle_filled(mark, 4.0, colour),
-                }
-                let count = match self.board.tasks_of(list) {
-                    Ok(Some(tasks)) => tasks.iter().filter(|task| !self.done.contains(&task.id)).count().to_string(),
-                    Ok(None) => "…".to_owned(),
-                    Err(_) => "!".to_owned(),
-                };
-                let count = painter.text(
-                    rect.right_center() - vec2(8.0, 0.0),
-                    Align2::RIGHT_CENTER,
-                    count,
-                    FontId::proportional(12.0),
-                    MUTED,
+    fn lists(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut column = div()
+            .id("lists")
+            .flex_none()
+            .w(px(SIDEBAR_WIDTH))
+            .h_full()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .px(px(6.0))
+            .py(px(8.0))
+            .bg(rgb(BAR))
+            .border_r_1()
+            .border_color(rgb(EDGE));
+        let mut last_kind = None;
+        let active = self.searching().is_none().then_some(self.selected.as_ref()).flatten();
+        for (index, list) in self.board.lists.iter().enumerate() {
+            let heading = match list.key.kind {
+                Kind::Project => "Projects",
+                Kind::Label => "Labels",
+                Kind::Filter => "Filters",
+                Kind::Inbox => "",
+            };
+            if !heading.is_empty() && last_kind != Some(list.key.kind) {
+                column = column.child(
+                    div()
+                        .flex_none()
+                        .h(px(18.0))
+                        .mt(px(10.0))
+                        .pl(px(8.0))
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.0))
+                        .text_color(rgb(MUTED))
+                        .child(heading),
                 );
-                let name_left = rect.left() + 42.0;
-                let colour = if is_active { TEXT } else { TEXT.gamma_multiply(0.85) };
-                let name = elided(ui, &list.name, FontId::proportional(13.5), colour, count.left() - 8.0 - name_left);
-                ui.painter().galley(pos2(name_left, rect.center().y - name.size().y / 2.0), name, colour);
-                if response.clicked() {
-                    clicked = Some(index);
-                }
             }
-        });
-        if let Some(index) = clicked {
-            self.select_list(index);
+            last_kind = Some(list.key.kind);
+            let is_active = active == Some(&list.key);
+            let colour = list.colour.map_or(rgb(ACCENT), colour_of);
+            let mark = match list.key.kind {
+                Kind::Label => div().text_size(px(13.0)).text_color(colour).child("@"),
+                Kind::Filter => ring(div().size(px(9.0)).rounded_full(), colour),
+                _ => div().size(px(8.0)).rounded_full().bg(colour),
+            };
+            let count = match self.board.tasks_of(list) {
+                Ok(Some(tasks)) => tasks.iter().filter(|task| !self.done.contains(&task.id)).count().to_string(),
+                Ok(None) => "…".to_owned(),
+                Err(_) => "!".to_owned(),
+            };
+            let number = if index < 9 { (index + 1).to_string() } else { String::new() };
+            let name_colour = if is_active { rgb(TEXT) } else { faded(TEXT, 0.85) };
+            column = column.child(
+                div()
+                    .id(("list", index))
+                    .flex_none()
+                    .h(px(LIST_ROW))
+                    .flex()
+                    .items_center()
+                    .px(px(8.0))
+                    .rounded(px(6.0))
+                    .when(is_active, |row| row.bg(rgb(SELECTED)))
+                    .when(!is_active, |row| row.hover(|style| style.bg(faded(SELECTED, 0.5))))
+                    .child(div().flex_none().w(px(12.0)).text_size(px(11.0)).text_color(rgb(MUTED)).child(number))
+                    .child(div().flex_none().w(px(16.0)).flex().justify_center().child(mark))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .ml(px(6.0))
+                            .truncate()
+                            .text_size(px(13.5))
+                            .text_color(name_colour)
+                            .child(list.name.clone()),
+                    )
+                    .child(div().flex_none().ml(px(8.0)).text_size(px(12.0)).text_color(rgb(MUTED)).child(count))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.select_list(index);
+                        cx.notify();
+                    })),
+            );
         }
+        column
     }
 
-    fn paint_tasks(&mut self, ui: &mut Ui, area: Rect, shown: &[Shown]) {
-        self.rows_on_screen = (area.height() / TASK_ROW).floor().max(1.0) as usize;
-        let mut child = ui.new_child(UiBuilder::new().max_rect(area.shrink2(vec2(8.0, 6.0))));
-        let mut clicked = None;
-        let mut ticked = None;
-        let id_salt = format!("tasks-{:?}-{}", self.selected, self.searching().is_some());
-        ScrollArea::vertical().id_salt(id_salt).auto_shrink(false).show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (index, row) in shown.iter().enumerate() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), TASK_ROW), Sense::click());
-                if index == self.cursor && self.scroll_to_cursor {
-                    response.scroll_to_me(None);
-                }
-                if !ui.is_rect_visible(rect) {
-                    continue;
-                }
-                let circle = self.paint_task(ui, rect, row, index == self.cursor, response.hovered());
-                if response.clicked() {
-                    let on_circle = response.interact_pointer_pos().is_some_and(|at| circle.contains(at));
-                    if on_circle { ticked = Some(index) } else { clicked = Some(index) }
-                }
-                if response.double_clicked() {
-                    open_address(&task_address(&row.task.id));
-                }
-            }
-        });
-        self.scroll_to_cursor = false;
-        if let Some(index) = clicked.or(ticked) {
-            self.cursor = index;
-        }
-        if ticked.is_some() {
-            self.act(Action::Done, ui.ctx(), shown);
-        }
+    fn tasks(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        uniform_list(
+            "tasks",
+            count,
+            cx.processor(|this, range: Range<usize>, _, cx| {
+                let rows = this.rows();
+                range.filter_map(|index| Some(this.task_row(index, rows.get(index)?, cx))).collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full()
+        .px(px(8.0))
+        .py(px(LIST_MARGIN))
     }
 
-    /// Draws one task and gives back where its tick-off circle is.
-    fn paint_task(&self, ui: &Ui, rect: Rect, row: &Shown, selected: bool, hovered: bool) -> Rect {
-        let painter = ui.painter();
-        if selected {
-            painter.rect_filled(rect, CornerRadius::same(6), SELECTED);
-        } else if hovered {
-            painter.rect_filled(rect, CornerRadius::same(6), SELECTED.gamma_multiply(0.5));
-        }
+    /// One task: the circle that ticks it off, its title, and under them when
+    /// it is due, its labels and where it is.
+    fn task_row(&self, index: usize, row: &Shown, cx: &mut Context<Self>) -> Stateful<Div> {
+        let selected = index == self.cursor;
         let done = self.done.contains(&row.task.id);
-        let fade = |colour: Color32| if done { colour.gamma_multiply(0.4) } else { colour };
-        let left = rect.left() + PADDING + row.depth as f32 * INDENT;
-        let centre = pos2(left + 8.0, rect.top() + 16.0);
-        let colour = fade(priority_colour(row.task.priority));
-        if done {
-            painter.circle_filled(centre, 7.5, colour);
-        } else {
-            painter.circle_stroke(centre, 7.5, Stroke::new(1.5, colour));
-        }
-        let text_left = left + 26.0;
-        let room = rect.right() - PADDING - text_left;
-        let title = elided(ui, &row.task.content, FontId::proportional(14.5), fade(TEXT), room);
-        painter.galley(pos2(text_left, centre.y - title.size().y / 2.0), title, TEXT);
-
-        // The second line: where it is, when it is due, its labels.
-        let font = FontId::proportional(11.5);
-        let mut x = text_left;
-        let y = rect.top() + 34.0;
+        let colour = priority_colour(row.task.priority);
+        let circle = ring(div().id(("tick", index)).flex_none().size(px(15.0)).rounded_full(), colour)
+            .when(done, |circle| circle.bg(colour))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.cursor = index;
+                let shown = this.rows();
+                this.act(Action::Done, &shown, window);
+                cx.notify();
+            }));
+        let mut second = div().flex().flex_row().items_center().gap(px(12.0)).pl(px(26.0)).overflow_hidden();
         if let Some((due, overdue)) = &row.due {
-            let colour = fade(if *overdue { PROBLEM } else { ACCENT });
-            x = painter.text(pos2(x, y), Align2::LEFT_CENTER, due, font.clone(), colour).right() + 12.0;
+            let colour = if *overdue { PROBLEM } else { ACCENT };
+            second = second.child(div().flex_none().text_color(rgb(colour)).child(due.clone()));
         }
         for label in &row.task.labels {
             let colour =
                 self.board.list(&ListKey { kind: Kind::Label, id: label.clone() }).and_then(|list| list.colour);
-            let colour = colour.map_or(MUTED, |[r, g, b]| Color32::from_rgb(r, g, b));
-            let galley = painter.layout_no_wrap(format!("@{label}"), font.clone(), fade(colour));
-            if x + galley.size().x > rect.right() - PADDING {
-                break;
-            }
-            let chip = Rect::from_min_size(pos2(x, y - galley.size().y / 2.0), galley.size()).expand2(vec2(5.0, 1.0));
-            painter.rect_filled(chip.translate(vec2(5.0, 0.0)), CornerRadius::same(4), EDGE);
-            painter.galley(pos2(x + 5.0, y - galley.size().y / 2.0), galley, colour);
-            x = chip.right() + 12.0;
+            second = second.child(
+                div()
+                    .flex_none()
+                    .px(px(5.0))
+                    .rounded(px(4.0))
+                    .bg(rgb(EDGE))
+                    .text_color(colour.map_or(rgb(MUTED), colour_of))
+                    .child(format!("@{label}")),
+            );
         }
-        if !row.place.is_empty() && x < rect.right() - PADDING - 40.0 {
-            let place = elided(ui, &row.place, font, fade(MUTED), rect.right() - PADDING - x);
-            painter.galley(pos2(x, y - place.size().y / 2.0), place, MUTED);
+        if !row.place.is_empty() {
+            second = second.child(div().flex_1().min_w_0().truncate().text_color(rgb(MUTED)).child(row.place.clone()));
         }
-        Rect::from_center_size(centre, vec2(24.0, 24.0))
-    }
-
-    fn paint_note(&self, ui: &Ui, area: Rect, text: &str, colour: Color32) {
-        let job = {
-            let mut job =
-                LayoutJob::simple(text.to_owned(), FontId::proportional(14.0), colour, (area.width() - 40.0).max(80.0));
-            job.halign = egui::Align::Center;
-            job
-        };
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(area.center() - vec2(0.0, galley.size().y / 2.0), galley, colour);
+        div()
+            .id(("task", index))
+            .h(px(TASK_ROW))
+            .w_full()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(3.0))
+            .pl(px(ROW_PADDING + row.depth as f32 * INDENT))
+            .pr(px(ROW_PADDING))
+            .rounded(px(6.0))
+            .when(selected, |task| task.bg(rgb(SELECTED)))
+            .when(!selected, |task| task.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .when(done, |task| task.opacity(0.4))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(11.0))
+                    .child(circle)
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(14.5)).child(row.task.content.clone())),
+            )
+            .child(second.text_size(px(11.5)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                this.cursor = index;
+                if event.click_count() >= 2
+                    && let Some(row) = this.rows().get(index)
+                {
+                    open_address(&task_address(&row.task.id));
+                }
+                cx.notify();
+            }))
     }
 
     fn status(&self, shown: Option<&[Shown]>) -> Status {
@@ -620,14 +698,21 @@ impl App {
         };
         let right = if self.loading { format!("{right}  syncing…") } else { right };
         if let Some(line) = &self.line {
+            // A failed add or a wrong password reopens the line; say why in front of it.
+            let problem = match &self.message {
+                Some(Message::Problem(problem)) => Some(problem),
+                _ => None,
+            };
             let left = match line.kind {
                 LineKind::Search => format!("/{}", line.text),
-                LineKind::Add => format!("New task: {}", line.text),
+                LineKind::Add => match problem {
+                    Some(problem) => format!("{problem} New task: {}", line.text),
+                    None => format!("New task: {}", line.text),
+                },
                 LineKind::Password => {
-                    // A wrong password reopens the line; say so in front of it.
-                    let again = match &self.message {
-                        Some(Message::Problem(problem)) => format!("{problem} Try again: "),
-                        _ => "Bitwarden master password: ".to_owned(),
+                    let again = match problem {
+                        Some(problem) => format!("{problem} Try again: "),
+                        None => "Bitwarden master password: ".to_owned(),
                     };
                     format!("{again}{}", "•".repeat(line.text.chars().count()))
                 }
@@ -677,37 +762,12 @@ impl App {
         }
     }
 
-    /// The window came back into view: a stale load is redone.
-    fn refresh_on_focus(&mut self, ctx: &Context) {
-        let focused = ctx.input(|input| input.focused);
-        let returned = focused && !self.focused;
-        self.focused = focused;
-        let stale = self.loaded_at.is_none_or(|at| at.elapsed() > STALE);
-        if returned && stale && !self.loading && self.mode == Mode::Full && self.line.is_none() {
-            self.load();
-        }
-    }
-}
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.take_replies(&ctx);
-        self.refresh_on_focus(&ctx);
-        let shown = self.shown();
-        let rows = shown.as_ref().ok().and_then(|rows| rows.as_deref()).unwrap_or_default();
-        self.read_keys(&ctx, rows);
-        // Keys may have changed the list or the search.
-        let shown = self.shown();
-        let rows = shown.as_ref().ok().and_then(|rows| rows.as_deref());
-        if let Some(rows) = rows {
-            self.cursor = self.cursor.min(rows.len().saturating_sub(1));
-        }
-
-        let areas = Areas::of(ctx.content_rect());
+    /// The middle of the window, under which the bars sit.
+    fn view(&self, shown: &Result<Option<Vec<Shown>>, String>, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         if self.mode == Mode::AddOnly {
-            self.paint_note(ui, areas.view, "A new task for Todoist, in Quick Add's words", MUTED);
-        } else if self.board.lists.is_empty() {
+            return note("A new task for Todoist, in Quick Add's words", MUTED);
+        }
+        if self.board.lists.is_empty() {
             let (text, colour) = match (&self.trouble, self.loading) {
                 (Some(trouble), _) if trouble.is_locked() => {
                     ("Bitwarden is locked: type its master password below to read the Todoist token.".to_owned(), TEXT)
@@ -716,52 +776,153 @@ impl eframe::App for App {
                 (None, true) => ("Loading…".to_owned(), MUTED),
                 (None, false) => ("No projects, labels or filters".to_owned(), MUTED),
             };
-            self.paint_note(ui, areas.view, &text, colour);
-        } else {
-            let mut tasks = areas.view;
-            if areas.view.width() >= SIDEBAR_FROM_WIDTH {
-                let lists =
-                    Rect::from_min_max(areas.view.min, pos2(areas.view.left() + SIDEBAR_WIDTH, areas.view.bottom()));
-                self.paint_lists(ui, lists);
-                tasks.min.x = lists.right();
-            }
-            match &shown {
-                Ok(Some(rows)) if !rows.is_empty() => self.paint_tasks(ui, tasks, rows),
-                Ok(Some(_)) if self.searching().is_some() => self.paint_note(ui, tasks, "No tasks found", MUTED),
-                Ok(Some(_)) => self.paint_note(ui, tasks, "No tasks", MUTED),
-                Ok(None) => self.paint_note(ui, tasks, "Loading…", MUTED),
-                Err(problem) => self.paint_note(ui, tasks, problem, PROBLEM),
-            }
+            return note(text, colour);
         }
-        bars::paint_status(ui, areas.status, self.status(rows));
-        bars::paint_hints(ui, areas.footer, &footer::hints(self.hints(rows.is_some_and(|rows| !rows.is_empty()))));
+        let tasks = match shown {
+            Ok(Some(rows)) if !rows.is_empty() => self.tasks(rows.len(), cx).into_any_element(),
+            Ok(Some(_)) if self.searching().is_some() => note("No tasks found", MUTED),
+            Ok(Some(_)) => note("No tasks", MUTED),
+            Ok(None) => note("Loading…", MUTED),
+            Err(problem) => note(problem.clone(), PROBLEM),
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .when(wide, |view| view.child(self.lists(cx)))
+            .child(div().flex_1().min_w_0().h_full().child(tasks))
+            .into_any_element()
     }
+}
 
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BACKGROUND.to_normalized_gamma_f32()
+impl Render for TaskWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = self.shown();
+        let rows = shown.as_ref().ok().and_then(|rows| rows.as_deref());
+        if let Some(rows) = rows {
+            self.cursor = self.cursor.min(rows.len().saturating_sub(1));
+        }
+        let size = window.viewport_size();
+        let view_height = size.height.as_f32() - STATUS_HEIGHT - FOOTER_HEIGHT - 2.0 * LIST_MARGIN;
+        self.rows_on_screen = (view_height / TASK_ROW).floor().max(1.0) as usize;
+        if self.scroll_to_cursor {
+            self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+            self.scroll_to_cursor = false;
+        }
+        let status = self.status(rows);
+        let hints = footer::hints(self.hints(rows.is_some_and(|rows| !rows.is_empty())));
+        let view = self.view(&shown, size.width.as_f32() >= SIDEBAR_FROM_WIDTH, cx);
+        div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(TEXT))
+            .child(div().flex_1().min_h_0().child(view))
+            .child(status_line(status))
+            .child(hint_row(&hints, window))
     }
+}
+
+/// Text in the middle of an area, for when there are no rows to show.
+fn note(text: impl Into<SharedString>, colour: u32) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .px(px(20.0))
+        .child(div().text_center().text_size(px(14.0)).text_color(rgb(colour)).child(text.into()))
+        .into_any_element()
+}
+
+fn status_line(status: Status) -> Div {
+    let left = div().min_w_0().whitespace_nowrap().overflow_hidden().text_color(rgb(status.colour));
+    // While typing, the end of a long line is what matters.
+    let left = if status.typing { left.text_ellipsis_start() } else { left.text_ellipsis() };
+    div()
+        .flex_none()
+        .h(px(STATUS_HEIGHT))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .px(px(PADDING))
+        .bg(rgb(BAR))
+        .text_size(px(13.5))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .child(left.child(status.left))
+                .when(status.typing, |line| {
+                    line.child(div().flex_none().w(px(1.0)).h(px(16.0)).ml(px(1.0)).bg(rgb(TEXT)))
+                }),
+        )
+        .child(div().flex_none().text_color(rgb(MUTED)).child(status.right))
+}
+
+/// The key hints, each key bright and what it does dimmer, as many as fit.
+fn hint_row(hints: &[Hint], window: &mut Window) -> Div {
+    let size = px(12.0);
+    let style = window.text_style();
+    let width = |text: &'static str| {
+        window.text_system().shape_line(text.into(), size, &[style.to_run(text.len())], None).width.as_f32()
+    };
+    let widths: Vec<f32> = hints.iter().map(|(key, does)| width(key) + 6.0 + width(does)).collect();
+    let shown = fitting(&widths, FOOTER_GAP, window.viewport_size().width.as_f32() - 2.0 * PADDING);
+    div()
+        .flex_none()
+        .h(px(FOOTER_HEIGHT))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(FOOTER_GAP))
+        .px(px(PADDING))
+        .overflow_hidden()
+        .text_size(size)
+        .children(hints.iter().take(shown).map(|(key, does)| {
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .gap(px(6.0))
+                .child(div().text_color(rgb(TEXT)).child(*key))
+                .child(div().text_color(rgb(MUTED)).child(*does))
+        }))
+}
+
+/// A circle's or a box's edge, thinner than GPUI's two-pixel border and
+/// thicker than its one.
+fn ring<E: Styled>(mut element: E, colour: Rgba) -> E {
+    let width = AbsoluteLength::from(px(1.5));
+    element.style().border_widths =
+        EdgesRefinement { top: Some(width), right: Some(width), bottom: Some(width), left: Some(width) };
+    element.border_color(colour)
+}
+
+fn colour_of([red, green, blue]: [u8; 3]) -> Rgba {
+    rgb(u32::from_be_bytes([0, red, green, blue]))
+}
+
+/// A palette colour seen through to the background by `opacity`.
+fn faded(colour: u32, opacity: f32) -> Rgba {
+    Rgba { a: opacity, ..rgb(colour) }
 }
 
 /// Todoist's priority colours: p1 red, p2 orange, p3 blue, none grey.
-fn priority_colour(priority: u8) -> Color32 {
+fn priority_colour(priority: u8) -> Rgba {
     match priority {
-        4 => Color32::from_rgb(0xd1, 0x45, 0x3b),
-        3 => Color32::from_rgb(0xeb, 0x89, 0x09),
-        2 => Color32::from_rgb(0x24, 0x6f, 0xe0),
-        _ => MUTED,
+        4 => rgb(0xd1453b),
+        3 => rgb(0xeb8909),
+        2 => rgb(0x246fe0),
+        _ => rgb(MUTED),
     }
-}
-
-/// One line of text cut to `max_width`, ending in an ellipsis when cut.
-fn elided(ui: &Ui, text: &str, font: FontId, colour: Color32, max_width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, colour);
-    job.wrap = TextWrapping {
-        max_width: max_width.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    ui.painter().layout_job(job)
 }
 
 /// Opens a web address in the default browser, or in the Todoist app where it

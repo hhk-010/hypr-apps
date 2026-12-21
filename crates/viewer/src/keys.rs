@@ -3,6 +3,7 @@
 //! open a line at the bottom of the window to type into. What each key does is
 //! up to the viewer; this is only how keys are gathered into presses.
 
+#[cfg(feature = "egui")]
 use eframe::egui::{self, Event, Modifiers};
 
 /// A key as a viewer sees it: a typed character, a Ctrl+letter, or a named key.
@@ -28,6 +29,7 @@ pub enum Key {
 
 /// The keys of this frame's `event`, outside the typed line. Typed characters
 /// arrive as text; named keys and Ctrl+letters as key presses.
+#[cfg(feature = "egui")]
 pub fn keys_in(event: &Event) -> Vec<Key> {
     match event {
         // Space arrives as a key too, where Shift+Space can be told apart.
@@ -38,6 +40,7 @@ pub fn keys_in(event: &Event) -> Vec<Key> {
 }
 
 /// The keys a viewer knows besides typed characters, which arrive as text.
+#[cfg(feature = "egui")]
 pub fn key_from(key: egui::Key, modifiers: Modifiers) -> Option<Key> {
     use egui::Key as K;
     if modifiers.ctrl && !modifiers.alt {
@@ -151,6 +154,7 @@ impl<K> TypedLine<K> {
     }
 
     /// Takes in one of this frame's events.
+    #[cfg(feature = "egui")]
     pub fn take(&mut self, event: &Event) -> LineOutcome {
         match event {
             Event::Text(text) | Event::Paste(text) => {
@@ -236,6 +240,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "egui")]
     fn named_keys_and_ctrl_letters_are_known() {
         assert_eq!(key_from(egui::Key::D, Modifiers::CTRL), Some(Key::Ctrl('d')));
         assert_eq!(key_from(egui::Key::X, Modifiers::CTRL), Some(Key::Ctrl('x')));
@@ -246,6 +251,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "egui")]
     fn text_is_read_as_characters_without_its_spaces() {
         assert_eq!(keys_in(&Event::Text("a b".into())), [Key::Char('a'), Key::Char('b')]);
     }
@@ -255,12 +261,20 @@ mod tests {
         let mut line = TypedLine::new('/');
         line.type_text("needle\u{7}");
         assert_eq!(line.press(Key::Space), LineOutcome::Typing, "the space itself comes as text");
-        line.take(&Event::Paste(" x".into()));
+        line.type_text(" x");
         assert_eq!(line.text, "needle x");
         assert_eq!(line.press(Key::Backspace), LineOutcome::Typing);
         assert_eq!(line.text, "needle ");
         assert_eq!(line.press(Key::Enter), LineOutcome::Entered);
         assert_eq!(line.press(Key::Escape), LineOutcome::Cancelled);
+    }
+
+    #[test]
+    #[cfg(feature = "egui")]
+    fn a_typed_line_takes_pasted_text_from_egui() {
+        let mut line = TypedLine::new('/');
+        assert_eq!(line.take(&Event::Paste("a b".into())), LineOutcome::Typing);
+        assert_eq!(line.text, "a b");
     }
 
     #[test]

@@ -13,10 +13,16 @@ the task is added. It is its own window, so a hotkey can open it over anything.
 
 ## Install
 
-rTasks is a Rust program, so it needs [Rust](https://rustup.rs). It reads the
-Todoist token from Bitwarden, so it also needs Bitwarden's command line tool,
-`bw`, logged in once with `bw login` (the vault may be locked; rTasks asks for
-the master password).
+rTasks is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or
+newer (`rustup update`): its window is drawn with GPUI, Zed's UI framework,
+which an older Rust cannot build. It reads the Todoist token from Bitwarden, so
+it also needs Bitwarden's command line tool, `bw`, logged in once with
+`bw login` (the vault may be locked; rTasks asks for the master password).
+
+GPUI draws on the graphics card: through Direct3D 11 on Windows, and through
+Vulkan on Linux, which any Mesa or NVIDIA driver provides. On Windows, building
+also needs MinGW's `windres` on `PATH` (it comes with the gcc that ring already
+needs), to embed the manifest that keeps the window sharp on a scaled screen.
 
 ### Windows
 
@@ -155,4 +161,9 @@ for both on a local port and keeps what it was sent. They cover the API calls
 (paging, the token header, a turned-down token), reading the token from
 Bitwarden (a missing item, a locked vault, unlocking), the worker thread's
 order of replies and its cache, and, without a window, the lists, their order,
-subtasks, search, due dates and the keys.
+subtasks, search, due dates, the keys and how GPUI's key presses are read.
+
+The window itself runs under a headless sway, as rView's does, with `grim` for
+screenshots and `wtype` for keys. With no graphics card, Mesa's software Vulkan
+(lavapipe, in Debian's and Ubuntu's `mesa-vulkan-drivers`) draws it. sway's
+headless seat has no pointer, so the mouse is not tested that way.

@@ -49,8 +49,7 @@ impl FakeServer {
         thread::spawn(move || {
             for reply in replies {
                 let Ok((stream, _)) = listener.accept() else { return };
-                let request = answer(stream, &reply);
-                log.lock().unwrap().push(request);
+                answer(stream, &reply, &log);
             }
         });
         Self { port, seen }
@@ -79,7 +78,9 @@ impl FakeServer {
     }
 }
 
-fn answer(stream: TcpStream, reply: &Reply) -> Request {
+/// Reads one request into `log`, then answers it with `reply`. The request is
+/// logged first, so a test that has its answer can always find it there.
+fn answer(stream: TcpStream, reply: &Reply, log: &Mutex<Vec<Request>>) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader.read_line(&mut line).unwrap();
@@ -102,6 +103,7 @@ fn answer(stream: TcpStream, reply: &Reply) -> Request {
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
     request.body = String::from_utf8_lossy(&body).into_owned();
+    log.lock().unwrap().push(request);
     let mut stream = reader.into_inner();
     let head = format!(
         "HTTP/1.1 {} Fake\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
@@ -110,5 +112,4 @@ fn answer(stream: TcpStream, reply: &Reply) -> Request {
     );
     stream.write_all(head.as_bytes()).unwrap();
     stream.write_all(reply.body.as_bytes()).unwrap();
-    request
 }

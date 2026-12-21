@@ -7,10 +7,14 @@ mod linux;
 #[cfg(windows)]
 mod win32;
 
+#[cfg(all(target_os = "linux", feature = "file-dialog"))]
+pub use linux::pick_file;
 #[cfg(target_os = "linux")]
-pub use linux::{pick_file, show_error};
+pub use linux::show_error;
+#[cfg(all(windows, feature = "file-dialog"))]
+pub use win32::pick_file;
 #[cfg(windows)]
-pub use win32::{pick_file, show_error};
+pub use win32::show_error;
 
 /// The kind of file a dialog asks for.
 #[derive(Debug, Clone, Copy)]

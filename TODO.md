@@ -47,7 +47,7 @@ finds YouTube's and teaches its key. Configured as `[[keywords]]` in `config.tom
 Todoist is used through three things today: the Electron app as a popup (`SUPER + T`) on both systems, the
 `todoist-edge` Noctalia panel (Luau) on Linux and `todoist-dropdown.ahk` on Windows. Todoist's own Quick Add
 shortcut cannot reach the app on Wayland, so leader `n` works around it. One app replaces all three, with the keys
-the panel already has. Name it `rTasks` in `apps/rtasks`. A good candidate for the GPUI experiment below.
+the panel already has. Name it `rTasks` in `apps/rtasks`. It is the GPUI experiment below.
 
 - [x] Read the API token from Bitwarden through `bw serve`, as the panel does, never from a file; ask for the
       master password while the vault is locked, and start `bw serve` where nothing runs it.
@@ -64,6 +64,10 @@ the panel already has. Name it `rTasks` in `apps/rtasks`. A good candidate for t
       under `crates/` now that a second app needs it. Not needed while the dotfiles' `popup()` shows and hides the
       window by its class, as it does rPDF's.
 - [ ] Try it against the real Todoist and Bitwarden: the cloud sessions it was written in could not reach Todoist.
+- [x] Move the window from egui to GPUI, as the experiment in Ideas.
+- [ ] Run the GPUI build on Windows: it builds and passes clippy for `x86_64-pc-windows-gnu` from Linux, but has
+      not been started there. Check that `windres` is found, the window is sharp at 150%, and typing works.
+- [ ] Click the lists, a task and its circle: the headless sway it was tested under has no pointer.
 - [x] `install.ps1`, `install.sh`, README, a row in the root README and a section in CLAUDE.md.
 - [x] Point the dotfiles' `SUPER + T` and leader `n` (`rTasks --add`, floating) at it, and drop the Todoist app and
       the panel.
@@ -149,5 +153,6 @@ than a second copy.
 
 ## Ideas
 
-- Try GPUI (Zed's UI framework) on a later new app, as an experiment, before moving anything else to it. Check
-  first that it builds with the GNU toolchain on Windows. rLauncher, rPDF and rView stay on egui.
+- GPUI (Zed's UI framework) is being tried on rTasks (gpui 0.3, December 2026). It builds with the GNU toolchain
+  for Windows, given MinGW's `windres`, but needs Rust 1.100 and a GPU (Vulkan on Linux). After living with it,
+  decide whether rLauncher, rPDF or rView should follow; until then they stay on egui.

@@ -1,18 +1,23 @@
-//! What rPDF and rView share, so the two viewers look and answer keys the same
+//! What rPDF, rView and rTasks share, so they look and answer keys the same
 //! way: Vim keys with counts and a typed line, the status line and the row of
-//! key hints under it, the file dialog and the crash message, and the window.
+//! key hints under it, the palette, the file dialog and the crash message, and
+//! the window. Without the `egui` feature only the parts that draw nothing are
+//! here, for rTasks, which draws with GPUI.
 
 pub mod bars;
 pub mod dialog;
 pub mod keys;
+pub mod palette;
 
 use std::path::Path;
 
+#[cfg(feature = "egui")]
 use eframe::egui::ViewportBuilder;
 
 /// Opens the window `name`, the size given in points, and runs `app` in it
 /// until it closes. A crash, or a window that cannot open, is reported in a
 /// dialog, since a viewer started from a file manager has no console.
+#[cfg(feature = "egui")]
 pub fn run(
     name: &'static str,
     size: [f32; 2],

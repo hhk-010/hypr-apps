@@ -7,13 +7,16 @@
 //! to zenity. A problem is shown as a notification, which the shell (Noctalia)
 //! draws, since a message box would be one more window for the tiler to place.
 
+#[cfg(feature = "file-dialog")]
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+#[cfg(feature = "file-dialog")]
 use super::Filter;
 
 /// Asks for a file. Blocks until the dialog closes, so call it off the window's thread.
 /// Gives `None` when the dialog was cancelled or neither a portal nor zenity is there.
+#[cfg(feature = "file-dialog")]
 pub fn pick_file(filter: &Filter) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(filter.title)

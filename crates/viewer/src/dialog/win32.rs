@@ -1,20 +1,30 @@
 //! The dialogs on Windows, from Win32 itself.
 
+#[cfg(feature = "file-dialog")]
 use std::ffi::OsString;
+#[cfg(feature = "file-dialog")]
 use std::os::windows::ffi::OsStringExt;
+#[cfg(feature = "file-dialog")]
 use std::path::PathBuf;
 
+#[cfg(feature = "file-dialog")]
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+#[cfg(feature = "file-dialog")]
 use windows::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW};
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::HSTRING;
+#[cfg(feature = "file-dialog")]
+use windows::core::{PCWSTR, PWSTR};
 
+#[cfg(feature = "file-dialog")]
 use super::Filter;
 
 /// Room for a long path in the file box.
+#[cfg(feature = "file-dialog")]
 const PATH_ROOM: usize = 32_768;
 
 /// Asks for a file. Blocks until the dialog closes, so call it off the window's thread.
+#[cfg(feature = "file-dialog")]
 pub fn pick_file(filter: &Filter) -> Option<PathBuf> {
     unsafe {
         // The dialog shows shell folders, which need COM on this thread.
@@ -39,6 +49,7 @@ pub fn pick_file(filter: &Filter) -> Option<PathBuf> {
 
 /// The dialog's list of types: pairs of a name and its patterns, each ended
 /// by a nul, and the list ended by one more. Windows matches without case.
+#[cfg(feature = "file-dialog")]
 fn filter_text(filter: &Filter) -> String {
     let patterns: Vec<String> = filter.extensions.iter().map(|extension| format!("*.{extension}")).collect();
     format!("{}\0{}\0All files\0*.*\0\0", filter.name, patterns.join(";"))
@@ -51,7 +62,7 @@ pub fn show_error(app: &str, text: &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "file-dialog"))]
 mod tests {
     use super::*;
 

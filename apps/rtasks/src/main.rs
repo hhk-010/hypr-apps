@@ -19,10 +19,11 @@ mod todoist;
 mod worker;
 
 use std::env;
+use std::rc::Rc;
 
-use eframe::egui::ViewportBuilder;
+use gpui::{AppContext, Bounds, Platform, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
-use crate::app::{App, Mode};
+use crate::app::{Mode, TaskWindow, Worker};
 use crate::board::Board;
 use crate::worker::Setup;
 
@@ -31,6 +32,8 @@ use crate::worker::Setup;
 const ADD_APP_ID: &str = "rTasks-add";
 
 fn main() {
+    // Without a console a crash would close the window without a word.
+    viewer::dialog::report_panics("rTasks");
     // HTTPS through rustls needs its cryptography chosen once, before any call.
     // rustls marks ring's provider as old for lacking post-quantum key exchange;
     // the provider that has it, aws-lc-rs, would need CMake and NASM to build on Windows.
@@ -50,27 +53,49 @@ fn main() {
         bitwarden_item: config.bitwarden.item.clone(),
         cache: paths::cache_file(),
     };
-    let start = move |cc: &eframe::CreationContext<'_>| -> Box<dyn eframe::App> {
-        let wake = cc.egui_ctx.clone();
-        let worker = worker::spawn(setup, move || wake.request_repaint());
-        Box::new(App::new(cc, mode, config, config_problem, board, worker))
+    // One wake-up waiting is enough: the window takes every reply when it wakes.
+    let (wake, woken) = async_channel::bounded(1);
+    let (requests, replies) = worker::spawn(setup, move || _ = wake.try_send(()));
+    let worker = Worker { requests, replies, woken };
+    let (title, app_id, [width, height], [least_width, least_height]) = match mode {
+        Mode::Full => ("rTasks", "rTasks", [900.0, 700.0], [320.0, 240.0]),
+        // The add window: one line, under the main window's name in its title.
+        Mode::AddOnly => ("New task — rTasks", ADD_APP_ID, [640.0, 130.0], [320.0, 100.0]),
     };
-    match mode {
-        Mode::Full => viewer::run("rTasks", [900.0, 700.0], start),
-        Mode::AddOnly => run_add_window(start),
-    }
+    gpui::Application::with_platform(platform()).run(move |cx| {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx))),
+            titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
+            app_id: Some(app_id.to_owned()),
+            window_min_size: Some(size(px(least_width), px(least_height))),
+            ..Default::default()
+        };
+        let opening = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| TaskWindow::new(window, cx, mode, (config, config_problem), board, worker))
+        });
+        cx.spawn(async move |cx| {
+            if let Err(problem) = opening.await {
+                viewer::dialog::show_error("rTasks", &format!("rTasks could not open its window: {problem}"));
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+    });
 }
 
-/// The add window: one line, under the main window's name in its title.
-fn run_add_window(start: impl FnOnce(&eframe::CreationContext<'_>) -> Box<dyn eframe::App> + 'static) {
-    viewer::dialog::report_panics("rTasks");
-    let viewport = ViewportBuilder::default()
-        .with_title("New task — rTasks")
-        .with_app_id(ADD_APP_ID)
-        .with_inner_size([640.0, 130.0])
-        .with_min_inner_size([320.0, 100.0]);
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
-    if let Err(problem) = eframe::run_native("rTasks", options, Box::new(move |cc| Ok(start(cc)))) {
-        viewer::dialog::show_error("rTasks", &format!("rTasks could not open its window: {problem}"));
+/// This system's GPUI platform: Wayland on Linux, Direct3D 11 on Windows.
+#[cfg(target_os = "linux")]
+fn platform() -> Rc<dyn Platform> {
+    gpui_platform_linux::current_platform(false)
+}
+
+#[cfg(windows)]
+fn platform() -> Rc<dyn Platform> {
+    match gpui_platform_windows::WindowsPlatform::new(false) {
+        Ok(platform) => Rc::new(platform),
+        Err(problem) => {
+            viewer::dialog::show_error("rTasks", &format!("rTasks could not start its window: {problem}"));
+            std::process::exit(1);
+        }
     }
 }

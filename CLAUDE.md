@@ -18,7 +18,8 @@ Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast),
 ## Commands
 
 The toolchain is `stable-x86_64-pc-windows-gnu`, because this PC has no MSVC Build Tools. Edition 2024; rustfmt
-uses `max_width = 120`.
+uses `max_width = 120`. rTasks' GPUI needs Rust 1.100 or newer (1.97 fails on an unstable `trim_prefix`), and on
+Windows MinGW's `windres` on `PATH` for its manifest.
 
 ```powershell
 cargo test                                      # every app: unit tests and program tests
@@ -163,8 +164,15 @@ The parts that span several files:
 
 ## rTasks architecture
 
+- **Drawn with GPUI** (Zed's UI framework, gpui 0.3), the one app here not on egui, as a try of it. `app.rs`'s
+  `TaskWindow` is a GPUI entity whose `render` builds the view from its state each frame; the task list is a
+  `uniform_list` of 48-pixel rows. The platform comes from `gpui_platform_linux` (Wayland only) or
+  `gpui_platform_windows` (Direct3D 11) named directly, because `gpui_platform` also pulls in its web platform,
+  whose pinned `unicode-properties` clashes with egui's in the one lockfile. It takes only `viewer`'s egui-free
+  parts (`default-features = false`).
 - **One thread does every network call** (`worker.rs`), as rPDF's document thread: the window sends `Request`s
-  (`Load`, `Close`, `SetLabels`, `Add`, `Unlock`) and drains `Reply`s each frame. A load answers in steps,
+  (`Load`, `Close`, `SetLabels`, `Add`, `Unlock`) and takes `Reply`s whenever the worker wakes it: the worker's
+  wake sends on an `async-channel` that a task spawned on the window awaits. A load answers in steps,
   `Resources`, `Tasks`, a `Filter` per saved filter, then `Loaded`, so the lists show before the tasks. Loads
   waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
   it again once when Todoist answers 401 or 403.
@@ -178,22 +186,28 @@ The parts that span several files:
   made the same calls first.
 - **`board.rs`, `keys.rs` and `footer.rs` are pure**: the lists and their order, a project's tasks by section with
   subtasks under their parent, search, a task's place and due date; the keys (a digit jumps to a list, so there
-  are no counts; `t` waits for a label's number); and the hints. `app.rs` is the glue and paints.
+  are no counts; `t` waits for a label's number; `input_of` sorts GPUI's `Keystroke`s into keys, typed text and
+  paste); and the hints. `app.rs` is the glue and paints.
 - **HTTPS is rustls on ring**, installed as the process default in `main.rs`, because ureq's default provider,
   aws-lc-rs, needs CMake and NASM on Windows. Roots are webpki-roots.
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
   rPDF; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
   full load) gives a fresh start something to show.
 - **Testing:** `fake_server.rs` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
-  real window runs under a headless sway like rView's; with no `bw` it shows the cache and says `bw` is missing.
+  real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,
+  lavapipe) where there is no GPU, since GPUI draws through Vulkan; with no `bw` it shows the cache and says `bw`
+  is missing. sway's headless seat has no pointer, so clicks cannot be tested there.
 
 ## crates/viewer
 
 What rPDF, rView and rTasks share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
 a waiting prefix such as `g`, the key) and holds the typed line, but each app's own `keys.rs` decides what a
 press does; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
-palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. A change here
-changes every app that uses it, so run their tests.
+palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. The palette is in
+`palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. The `egui` feature (the window, the painting, the
+egui key events) and `file-dialog` (rfd) are on by default; rTasks turns both off and keeps the key reader, the
+typed line, `bars::fitting`, the palette and the crash message. A change here changes every app that uses it, so
+run their tests, and `cargo clippy -p viewer --all-targets --no-default-features` too.
 
 ## Conventions
 

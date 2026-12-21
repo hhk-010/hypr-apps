@@ -10,9 +10,14 @@ name = "rTasks"
 path = "src/main.rs"
 
 [dependencies]
+# The worker thread's wake-ups, which the window awaits on its own thread.
+async-channel = "2.5.0"
 # Today's date in local time, which decides "Today", "Tomorrow" and overdue.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+# The window, drawn with GPUI (Zed's UI framework) rather than egui, as a try
+# of it on a new app. Wayland only on Linux, as the other apps; on Windows the
+# manifest makes it sharp on a scaled screen, and is built with MinGW's windres.
+gpui = { version = "0.3.0", default-features = false, features = ["wayland", "windows-manifest"] }
 # HTTPS with rustls on ring, whose C builds with the GNU toolchain; ureq's
 # default provider, aws-lc-rs, would also need CMake and NASM on Windows.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
@@ -25,15 +30,18 @@ ureq = { version = "3.6.0", default-features = false, features = [
     "rustls-no-provider",
     "rustls-webpki-roots",
 ] }
-# The keys, the bars, the dialogs and the window, shared with rPDF and rView.
-viewer = { path = "../../crates/viewer" }
+# The key reader, the typed line, the palette and the crash message, shared
+# with rPDF and rView; not their egui window.
+viewer = { path = "../../crates/viewer", default-features = false }
 
-# On Linux rTasks is a Wayland program, for Hyprland.
+# Each system's GPUI platform, named directly: gpui_platform, which picks one,
+# also pulls in its web platform, whose pinned unicode-properties clashes
+# with egui's in the workspace's one lockfile.
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
-# Never used directly; it only switches on `wayland-dlopen`, which loads the
-# Wayland library at run time, so building needs no Wayland headers.
-winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
+gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
+
+[target.'cfg(windows)'.dependencies]
+gpui_platform_windows = { version = "0.3.0", default-features = false, features = ["d3d11"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
