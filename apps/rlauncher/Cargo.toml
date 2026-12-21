@@ -11,12 +11,21 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
+# The pw and todo keywords: the vault through bw serve, and Todoist, with
+# rTasks' clients.
+bitwarden = { path = "../../crates/bitwarden" }
+# Today's date in local time, which decides the tasks due today or overdue.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "system_fonts"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "bmp"] }
 nucleo-matcher = "0.3.1"
 raw-window-handle = "0.6.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# HTTPS for Todoist with rustls on ring, installed as the process default in
+# main.rs; ring's C builds with the GNU toolchain, unlike aws-lc-rs.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+todoist = { path = "../../crates/todoist" }
 toml = "1.2.3"
 walkdir = "2.5.1"
 
@@ -59,4 +68,5 @@ wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
 winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
 
 [dev-dependencies]
+fake_server = { path = "../../crates/fake-server" }
 tempfile = "3.27.0"

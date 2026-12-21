@@ -25,6 +25,10 @@ pub enum Symbol {
     Power,
     Bin,
     Battery,
+    /// A login in the vault.
+    Key,
+    /// A task, as an empty box to tick.
+    Task,
 }
 
 /// Draws `symbol` to fill `rect`. Shapes are described in a unit square, so
@@ -44,6 +48,8 @@ pub fn paint(painter: &Painter, symbol: Symbol, rect: Rect, colour: Color32) {
         Symbol::Power => pen.power(),
         Symbol::Bin => pen.bin(),
         Symbol::Battery => pen.battery(),
+        Symbol::Key => pen.key(),
+        Symbol::Task => pen.task(),
     }
 }
 
@@ -141,6 +147,19 @@ impl Pen<'_> {
         self.path(&[(0.38, 0.42), (0.38, 0.58)]);
     }
 
+    /// A ring with a shaft and two teeth.
+    fn key(&self) {
+        self.painter.circle_stroke(self.at(0.32, 0.5), 0.16 * self.rect.width(), self.stroke);
+        self.path(&[(0.48, 0.5), (0.86, 0.5)]);
+        self.path(&[(0.72, 0.5), (0.72, 0.64)]);
+        self.path(&[(0.84, 0.5), (0.84, 0.66)]);
+    }
+
+    /// A round box to tick, as Todoist draws one.
+    fn task(&self) {
+        self.painter.circle_stroke(self.at(0.5, 0.5), 0.3 * self.rect.width(), self.stroke);
+    }
+
     fn bin(&self) {
         self.path(&[(0.16, 0.26), (0.84, 0.26)]);
         self.path(&[(0.4, 0.26), (0.4, 0.15), (0.6, 0.15), (0.6, 0.26)]);
@@ -171,6 +190,9 @@ mod tests {
             Symbol::Calculator,
             Symbol::Power,
             Symbol::Bin,
+            Symbol::Battery,
+            Symbol::Key,
+            Symbol::Task,
         ];
         let mut counts = Vec::new();
         let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
@@ -191,7 +213,7 @@ mod tests {
     #[test]
     fn every_symbol_draws_something() {
         let counts = shape_counts();
-        assert_eq!(counts.len(), 11);
+        assert_eq!(counts.len(), 14);
         assert!(counts.iter().all(|count| *count >= 1), "{counts:?}");
     }
 

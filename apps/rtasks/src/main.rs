@@ -35,7 +35,11 @@ fn main() {
     // the provider that has it, aws-lc-rs, would need CMake and NASM to build on Windows.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let mode = if env::args().skip(1).any(|argument| argument == "--add") { Mode::AddOnly } else { Mode::Full };
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let mode = if arguments.iter().any(|argument| argument == "--add") { Mode::AddOnly } else { Mode::Full };
+    // `--task <id>`, as rLauncher's todo keyword opens a task.
+    let wanted_task =
+        arguments.iter().position(|argument| argument == "--task").and_then(|at| arguments.get(at + 1)).cloned();
     let (config, config_problem) = config::load(&paths::config_file());
     let board = match mode {
         Mode::Full => cache::load(&paths::cache_file())
@@ -67,7 +71,7 @@ fn main() {
             ..Default::default()
         };
         let opening = cx.open_window(options, move |window, cx| {
-            cx.new(|cx| TaskWindow::new(window, cx, mode, (config, config_problem), board, worker))
+            cx.new(|cx| TaskWindow::new(window, cx, mode, (config, config_problem), board, worker, wanted_task))
         });
         cx.spawn(async move |cx| {
             if let Err(problem) = opening.await {

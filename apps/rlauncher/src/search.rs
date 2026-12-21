@@ -55,6 +55,7 @@ impl Catalog {
             Some(Scope::Files) => Box::new(self.files.iter()),
             Some(Scope::Commands) => Box::new(self.commands.iter().chain(&self.external)),
             Some(Scope::Power) => Box::new(self.commands.iter().filter(|item| is_power(item))),
+            Some(Scope::Passwords | Scope::Tasks) => Box::new(std::iter::empty()),
         }
     }
 }
@@ -182,6 +183,7 @@ fn searched_text(item: &Item) -> Cow<'_, str> {
     match item.kind {
         ItemKind::External if !item.subtitle.is_empty() => Cow::Owned(format!("{} {}", item.title, item.subtitle)),
         ItemKind::Keyword => Cow::Owned(format!("{} {}", item.title, item.target)),
+        ItemKind::Login | ItemKind::Task => Cow::Owned(format!("{} {}", item.title, item.subtitle)),
         _ => Cow::Borrowed(&item.title),
     }
 }
@@ -191,7 +193,14 @@ fn bonus(item: &Item, usage: &Usage) -> u32 {
         ItemKind::App => APP_BONUS,
         ItemKind::Command(_) | ItemKind::External | ItemKind::Keyword => COMMAND_BONUS,
         ItemKind::Folder => FOLDER_BONUS,
-        ItemKind::File | ItemKind::Web | ItemKind::Calculation | ItemKind::Status | ItemKind::Hand => 0,
+        ItemKind::File
+        | ItemKind::Web
+        | ItemKind::Calculation
+        | ItemKind::Status
+        | ItemKind::Hand
+        | ItemKind::Login
+        | ItemKind::Task
+        | ItemKind::NewTask => 0,
     };
     kind_bonus + usage_bonus(item, usage)
 }
@@ -217,7 +226,7 @@ fn suggestions(scope: Option<Scope>, catalog: &Catalog, usage: &Usage, limit: us
         None => most_opened_first(&catalog.apps, usage).into_iter().chain(&catalog.commands).collect(),
         Some(Scope::Apps) => most_opened_first(&catalog.apps, usage),
         Some(Scope::Commands) => catalog.commands.iter().chain(&catalog.external).collect(),
-        Some(Scope::Power) => catalog.parts(scope).collect(),
+        Some(Scope::Power | Scope::Passwords | Scope::Tasks) => catalog.parts(scope).collect(),
         Some(Scope::Files) => {
             let opened = catalog.files.iter().filter(|item| usage.count(&item.usage_key()) > 0);
             most_opened_first(opened, usage)

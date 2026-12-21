@@ -125,6 +125,15 @@ impl Board {
         }
     }
 
+    /// The project list task `id` is in, once the tasks have loaded and if
+    /// its project is one of the lists shown.
+    pub fn list_of_task(&self, id: &str) -> Option<ListKey> {
+        let task = self.tasks.as_ref()?.iter().find(|task| task.id == id)?;
+        let project =
+            |list: &&List| matches!(list.key.kind, Kind::Inbox | Kind::Project) && list.key.id == task.project_id;
+        self.lists.iter().find(project).map(|list| list.key.clone())
+    }
+
     pub fn list(&self, key: &ListKey) -> Option<&List> {
         self.lists.iter().find(|list| &list.key == key)
     }
@@ -338,6 +347,17 @@ pub mod tests {
 
     fn ids(tasks: &[&Task]) -> Vec<String> {
         tasks.iter().map(|task| task.id.clone()).collect()
+    }
+
+    #[test]
+    fn a_task_is_found_in_its_projects_list_unless_the_project_is_hidden() {
+        let mut board = board();
+        assert_eq!(board.list_of_task("1"), None, "no tasks yet");
+        board.take_tasks(vec![task("1", "dev"), task("2", "in"), task("3", "jmr")]);
+        assert_eq!(board.list_of_task("1"), Some(ListKey { kind: Kind::Project, id: "dev".into() }));
+        assert_eq!(board.list_of_task("2"), Some(ListKey { kind: Kind::Inbox, id: "in".into() }));
+        assert_eq!(board.list_of_task("3"), None);
+        assert_eq!(board.list_of_task("9"), None);
     }
 
     #[test]

@@ -121,19 +121,19 @@ Jobs too small for an app of their own.
 - [x] A keyword that hands the typed text to a command: `spend 12k lunch` runs the vault's `expenses.py add`.
 - [x] Check that rLauncher's sums cover the calculator popup (leader `a =`), then drop GNOME Calculator.
 
-## rLauncher: Todoist and the Bitwarden vault, later
+## rLauncher: Todoist and the Bitwarden vault
 
 Searching tasks and passwords from the launcher saves opening an app for one quick look. Later, once rTasks
 exists: its Todoist client and its `bw serve` code move into crates under `crates/`, and rLauncher uses them rather
 than a second copy.
 
-- [ ] Bitwarden through `bw serve`: a `pw` keyword searches the vault's items by name, URL and username; Enter copies
+- [x] Bitwarden through `bw serve`: a `pw` keyword searches the vault's items by name, URL and username; Enter copies
       the password, other keys the username and the TOTP code. The copy is left out of the clipboard history and
       cleared after a while. While the vault is locked, the row asks for the master password and unlocks it.
-- [ ] Todoist: a `todo` keyword searches every task, with its project and due date; Enter ticks it off, another key
+- [x] Todoist: a `todo` keyword searches every task, with its project and due date; Enter ticks it off, another key
       opens it in rTasks. Typing a new task and a key adds it with Todoist's natural dates, as `rTasks --add` does.
-- [ ] Today's and overdue tasks as rows when `todo` is typed with nothing after it.
-- [ ] README and CLAUDE.md for both keywords.
+- [x] Today's and overdue tasks as rows when `todo` is typed with nothing after it.
+- [x] README and CLAUDE.md for both keywords.
 
 ## Ideas
 

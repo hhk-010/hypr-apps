@@ -119,6 +119,8 @@ pub struct TaskWindow {
     /// back if it refuses.
     labels_before: HashMap<String, Vec<String>>,
     after_unlock: Option<AfterUnlock>,
+    /// `--task`: the task to show selected once it is among the tasks.
+    wanted_task: Option<String>,
     rows_on_screen: usize,
     focus: FocusHandle,
 }
@@ -131,6 +133,7 @@ impl TaskWindow {
         (config, config_problem): (Config, Option<String>),
         board: Board,
         worker: Worker,
+        wanted_task: Option<String>,
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -169,9 +172,11 @@ impl TaskWindow {
             done: HashSet::new(),
             labels_before: HashMap::new(),
             after_unlock: None,
+            wanted_task,
             rows_on_screen: 10,
             focus,
         };
+        this.go_to_wanted_task();
         match mode {
             Mode::Full => this.load(),
             Mode::AddOnly => this.line = Some(TypedLine::new(LineKind::Add)),
@@ -211,11 +216,15 @@ impl TaskWindow {
             Reply::Tasks(tasks) => {
                 self.board.take_tasks(tasks);
                 self.done.clear();
+                self.go_to_wanted_task();
             }
             Reply::Filter { id, found } => self.board.take_filter(&id, found),
             Reply::Loaded => {
                 self.loading = false;
                 self.loaded_at = Some(Instant::now());
+                if self.wanted_task.take().is_some() {
+                    self.message = Some(Message::Problem("That task isn't in any list shown here".to_owned()));
+                }
             }
             Reply::LoadFailed(trouble) => {
                 self.loading = false;
@@ -353,6 +362,21 @@ impl TaskWindow {
 
     fn rows(&self) -> Vec<Shown> {
         self.shown().ok().flatten().unwrap_or_default()
+    }
+
+    /// Opens the list of the task `--task` asked for, with the task
+    /// selected, once the cache or a load has brought it.
+    fn go_to_wanted_task(&mut self) {
+        let Some(id) = self.wanted_task.clone() else { return };
+        let Some(key) = self.board.list_of_task(&id) else { return };
+        self.selected = Some(key);
+        self.query.clear();
+        self.line = None;
+        if let Some(index) = self.rows().iter().position(|row| row.task.id == id) {
+            self.cursor = index;
+            self.scroll_to_cursor = true;
+            self.wanted_task = None;
+        }
     }
 
     fn list_index(&self) -> usize {

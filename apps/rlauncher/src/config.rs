@@ -32,6 +32,7 @@ pub struct Config {
     pub web: WebConfig,
     pub theme: ThemeConfig,
     pub general: GeneralConfig,
+    pub bitwarden: BitwardenConfig,
     /// Written as `[[keywords]]`, one table per keyword. A file that lists
     /// any replaces the default ones.
     pub keywords: Vec<Keyword>,
@@ -48,6 +49,7 @@ impl Default for Config {
             web: WebConfig::default(),
             theme: ThemeConfig::default(),
             general: GeneralConfig::default(),
+            bitwarden: BitwardenConfig::default(),
             keywords: keywords::defaults(),
         }
     }
@@ -86,6 +88,16 @@ pub struct ClipboardConfig {
     pub max_text_kb: usize,
     pub max_image_megapixels: usize,
     pub paste_on_select: bool,
+}
+
+/// The vault behind the pw keyword, and the item in it that holds the
+/// Todoist token for the todo keyword, the same one rTasks reads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BitwardenConfig {
+    pub port: u16,
+    pub todoist_item: String,
+    pub clear_after_seconds: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -199,6 +211,12 @@ impl Default for CommandsConfig {
 impl Default for ClipboardConfig {
     fn default() -> Self {
         Self { enabled: true, max_entries: 300, max_text_kb: 512, max_image_megapixels: 40, paste_on_select: true }
+    }
+}
+
+impl Default for BitwardenConfig {
+    fn default() -> Self {
+        Self { port: 8087, todoist_item: "Todoist API token".to_owned(), clear_after_seconds: 30 }
     }
 }
 

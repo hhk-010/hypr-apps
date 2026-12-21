@@ -11,6 +11,9 @@ Noctalia panel and the Windows drop-down, which did the same job three times.
 Quick Add reads it (`Pay rent tomorrow 5pm #Home @Bills p1`), and closes once
 the task is added. It is its own window, so a hotkey can open it over anything.
 
+`rTasks --task <id>` opens on the task with that Todoist id, selected in the
+first list that holds it; rLauncher's `todo` keyword opens a task this way.
+
 ## Install
 
 rTasks is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or

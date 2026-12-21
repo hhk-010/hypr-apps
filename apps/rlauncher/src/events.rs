@@ -62,6 +62,8 @@ pub enum UiEvent {
         text: String,
         outcome: Result<String, String>,
     },
+    /// What the Bitwarden and Todoist thread answered.
+    Accounts(crate::accounts::Reply),
     /// `pixels` is `None` when the shell has no icon for `key`.
     Icon {
         key: String,

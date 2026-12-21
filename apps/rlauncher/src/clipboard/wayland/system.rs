@@ -6,8 +6,9 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use image::RgbaImage;
@@ -20,7 +21,7 @@ use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_manager_v
 use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_offer_v1::ZwlrDataControlOfferV1;
 use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_source_v1::{self, ZwlrDataControlSourceV1};
 
-use super::{ENTRY_TYPE_PREFIX, GNOME_FILES, PNG, TEXT_TYPES, URI_LIST, connect};
+use super::{ENTRY_TYPE_PREFIX, GNOME_FILES, PNG, PRIVATE_HINT, TEXT_TYPES, URI_LIST, connect};
 use crate::log;
 use crate::paths::file_uri;
 
@@ -64,7 +65,34 @@ pub fn history_entry_block(id: u64) -> Block {
 
 /// Makes `blocks` the clipboard. Text is offered under each of its names.
 pub fn write(blocks: &[Block]) -> Result<()> {
+    offer(owner()?, blocks).map(|_| ())
+}
+
+/// The secret copy still on the clipboard, until another copy takes its
+/// place or it is cleared.
+static SECRET: Mutex<Option<ZwlrDataControlSourceV1>> = Mutex::new(None);
+
+/// Puts a password or a code on the clipboard, marked as one so that
+/// clipboard histories, rLauncher's own included, leave it out, and takes it
+/// off again after `keep_for` unless something else was copied since.
+pub fn write_secret(text: &str, keep_for: Duration) -> Result<()> {
     let owner = owner()?;
+    let source = offer(owner, &[text_block(text), (PRIVATE_HINT.to_owned(), b"secret".to_vec())])?;
+    *SECRET.lock().unwrap() = Some(source.clone());
+    thread::spawn(move || {
+        thread::sleep(keep_for);
+        let mut secret = SECRET.lock().unwrap();
+        if secret.as_ref() == Some(&source) {
+            *secret = None;
+            owner.device.set_selection(None);
+            source.destroy();
+            let _ = owner.connection.flush();
+        }
+    });
+    Ok(())
+}
+
+fn offer(owner: &Owner, blocks: &[Block]) -> Result<ZwlrDataControlSourceV1> {
     let offers: Offers = Arc::new(with_text_names(blocks));
     let source = owner.manager.create_data_source(&owner.handle, Arc::clone(&offers));
     for (mime, _) in offers.iter() {
@@ -72,7 +100,7 @@ pub fn write(blocks: &[Block]) -> Result<()> {
     }
     owner.device.set_selection(Some(&source));
     owner.connection.flush()?;
-    Ok(())
+    Ok(source)
 }
 
 fn with_text_names(blocks: &[Block]) -> Vec<(String, Arc<Vec<u8>>)> {
@@ -142,7 +170,13 @@ impl Dispatch<ZwlrDataControlSourceV1, Offers> for OwnerState {
                 });
             }
             // Another copy took over; the data goes with the source.
-            zwlr_data_control_source_v1::Event::Cancelled => source.destroy(),
+            zwlr_data_control_source_v1::Event::Cancelled => {
+                let mut secret = SECRET.lock().unwrap();
+                if secret.as_ref() == Some(source) {
+                    *secret = None;
+                }
+                source.destroy();
+            }
             _ => {}
         }
     }

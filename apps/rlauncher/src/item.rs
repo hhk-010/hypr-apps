@@ -40,6 +40,13 @@ pub enum ItemKind {
     /// What was typed after a hand keyword, whose target is the command line
     /// it is handed to; run and waited for, unlike `External`.
     Hand,
+    /// A login in the Bitwarden vault, whose target is its id.
+    Login,
+    /// A Todoist task, whose target is its id.
+    Task,
+    /// What was typed after the todo keyword, to add as a task; the target is
+    /// the text.
+    NewTask,
 }
 
 #[cfg(windows)]
@@ -199,6 +206,36 @@ impl Item {
 
     /// `subtitle` says where the command belongs, such as its group, and
     /// `keys` run it outside the launcher.
+    pub fn login(name: &str, detail: &str, id: &str) -> Self {
+        Self {
+            kind: ItemKind::Login,
+            title: name.to_owned(),
+            subtitle: detail.to_owned(),
+            target: id.to_owned(),
+            keys: Vec::new(),
+        }
+    }
+
+    pub fn task(content: &str, detail: &str, id: &str) -> Self {
+        Self {
+            kind: ItemKind::Task,
+            title: content.to_owned(),
+            subtitle: detail.to_owned(),
+            target: id.to_owned(),
+            keys: Vec::new(),
+        }
+    }
+
+    pub fn new_task(text: &str) -> Self {
+        Self {
+            kind: ItemKind::NewTask,
+            title: format!("Add \u{201c}{text}\u{201d}"),
+            subtitle: "to Todoist".to_owned(),
+            target: text.to_owned(),
+            keys: Vec::new(),
+        }
+    }
+
     /// `text` as typed after a hand keyword titled `keyword`.
     pub fn hand(text: &str, keyword: &str, command_line: &str) -> Self {
         Self {
@@ -246,6 +283,8 @@ impl Item {
             ItemKind::Folder => "Folder",
             ItemKind::File => "File",
             ItemKind::Command(_) | ItemKind::External | ItemKind::Hand => "Command",
+            ItemKind::Login => "Login",
+            ItemKind::Task | ItemKind::NewTask => "Task",
             ItemKind::Web => "Web",
             ItemKind::Calculation => "Calculator",
             ItemKind::Status => "Status",
@@ -258,7 +297,12 @@ impl Item {
     pub fn is_counted(&self) -> bool {
         !matches!(
             self.kind,
-            ItemKind::Web | ItemKind::Calculation | ItemKind::Status | ItemKind::Keyword | ItemKind::Hand
+            ItemKind::Web
+                | ItemKind::Calculation
+                | ItemKind::Status
+                | ItemKind::Keyword
+                | ItemKind::Hand
+                | ItemKind::NewTask
         )
     }
 

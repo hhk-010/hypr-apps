@@ -37,6 +37,18 @@ const SEARCH_WEB: Hint = Hint { label: "Search the web", keys: &["Alt", "Enter"]
 const OPEN_IN_BROWSER: Hint = Hint { label: "Open in browser", keys: &["Enter"] };
 const USE_KEYWORD: Hint = Hint { label: "Search with it", keys: &["Enter"] };
 const COPY_RESULT: Hint = Hint { label: "Copy result", keys: &["Enter"] };
+const COPY_PASSWORD: Hint = Hint { label: "Copy password", keys: &["Enter"] };
+const COPY_USERNAME: Hint = Hint { label: "Username", keys: &["Ctrl", "Enter"] };
+const COPY_CODE: Hint = Hint { label: "Code", keys: &["Shift", "Enter"] };
+const TICK_OFF: Hint = Hint { label: "Tick off", keys: &["Enter"] };
+const OPEN_IN_RTASKS: Hint = Hint { label: "Open in rTasks", keys: &["Ctrl", "Enter"] };
+const ADD_TYPED_TASK: Hint = Hint { label: "Add as a task", keys: &["Shift", "Enter"] };
+const ADD_TASK: Hint = Hint { label: "Add task", keys: &["Enter"] };
+const UNLOCK: Hint = Hint { label: "Unlock", keys: &["Enter"] };
+
+/// While the vault is locked the query is its master password, and Enter
+/// sends it.
+pub const UNLOCK_HINTS: &[Hint] = &[UNLOCK];
 const PASTE: Hint = Hint { label: "Paste", keys: &["Enter"] };
 const COPY: Hint = Hint { label: "Copy", keys: &["Ctrl", "Enter"] };
 const DELETE: Hint = Hint { label: "Delete", keys: &["Ctrl", "D"] };
@@ -53,6 +65,9 @@ pub fn item_hints(kind: ItemKind) -> &'static [Hint] {
         ItemKind::Command(_) | ItemKind::External => &[SEARCH_WEB, RUN],
         // What was typed is the command's, not a search.
         ItemKind::Hand => &[RUN],
+        ItemKind::Login => &[COPY_CODE, COPY_USERNAME, COPY_PASSWORD],
+        ItemKind::Task => &[ADD_TYPED_TASK, OPEN_IN_RTASKS, TICK_OFF],
+        ItemKind::NewTask => &[ADD_TASK],
         ItemKind::Web => &[OPEN_IN_BROWSER],
         ItemKind::Calculation => &[SEARCH_WEB, COPY_RESULT],
         ItemKind::Keyword => &[SEARCH_WEB, USE_KEYWORD],
@@ -90,6 +105,8 @@ pub struct SearchBar<'a> {
     pub chip: Option<&'a str>,
     /// The words in the empty query box.
     pub placeholder: &'a str,
+    /// The query is a password, drawn as dots.
+    pub secret: bool,
 }
 
 /// Draws the query box, which always has the keyboard. True when the text
@@ -105,7 +122,7 @@ pub fn search_bar(ui: &mut Ui, theme: &Theme, bar: &SearchBar, query: &mut Strin
             chip(ui, theme, title);
             ui.add_space(CHIP_GAP);
         }
-        changed = query_box(ui, theme, bar.placeholder, query);
+        changed = query_box(ui, theme, bar, query);
     });
     changed
 }
@@ -118,10 +135,11 @@ fn chip(ui: &mut Ui, theme: &Theme, title: &str) {
     ui.painter().galley(rect.min + CHIP_PADDING, text, theme.accent);
 }
 
-fn query_box(ui: &mut Ui, theme: &Theme, placeholder: &str, query: &mut String) -> bool {
+fn query_box(ui: &mut Ui, theme: &Theme, bar: &SearchBar, query: &mut String) -> bool {
     // The hint is set in the query's own font, or it would sit above the line.
-    let hint = RichText::new(placeholder).font(Theme::query_font()).color(theme.muted);
+    let hint = RichText::new(bar.placeholder).font(Theme::query_font()).color(theme.muted);
     let edit = TextEdit::singleline(query)
+        .password(bar.secret)
         .id(Id::unique("query"))
         .hint_text(hint)
         .font(Theme::query_font())
@@ -213,7 +231,7 @@ mod tests {
     use crate::item::Command;
 
     /// Every kind of row that Enter does something with: all but a status.
-    const EVERY_KIND: [ItemKind; 9] = [
+    const EVERY_KIND: [ItemKind; 12] = [
         ItemKind::App,
         ItemKind::Folder,
         ItemKind::File,
@@ -223,6 +241,9 @@ mod tests {
         ItemKind::Calculation,
         ItemKind::Keyword,
         ItemKind::Hand,
+        ItemKind::Login,
+        ItemKind::Task,
+        ItemKind::NewTask,
     ];
 
     #[test]

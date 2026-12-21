@@ -62,6 +62,64 @@ struct Envelope {
     data: Value,
 }
 
+/// A login in the vault, without its secrets: those are read one at a time
+/// with `Bitwarden::field` when they are wanted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Login {
+    pub id: String,
+    pub name: String,
+    pub username: String,
+    /// The addresses it is for, as saved.
+    pub uris: Vec<String>,
+    /// Whether it has an authenticator key, so a code can be made.
+    pub has_totp: bool,
+}
+
+/// What can be read from a login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Password,
+    Username,
+    /// The current authenticator code.
+    Totp,
+}
+
+impl Field {
+    fn path(self) -> &'static str {
+        match self {
+            Field::Password => "password",
+            Field::Username => "username",
+            Field::Totp => "totp",
+        }
+    }
+}
+
+/// An item as `/list/object/items` sends it, read only as far as a `Login`
+/// needs, so the passwords in the same answer are skipped.
+#[derive(Deserialize)]
+struct ListedItem {
+    id: String,
+    name: String,
+    #[serde(default)]
+    login: Option<ListedLogin>,
+}
+
+#[derive(Deserialize)]
+struct ListedLogin {
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    uris: Option<Vec<ListedUri>>,
+    #[serde(default)]
+    totp: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct ListedUri {
+    #[serde(default)]
+    uri: Option<String>,
+}
+
 pub struct Bitwarden {
     agent: ureq::Agent,
     port: u16,
@@ -82,12 +140,47 @@ impl Bitwarden {
     /// The token kept in the item called `item`, starting `bw serve` first if
     /// nothing answers.
     pub fn token(&self, item: &str) -> Result<String, Problem> {
-        match self.find_token(item, false) {
+        self.served(|bitwarden| bitwarden.find_token(item, false))
+    }
+
+    /// Every login in the vault, by name.
+    pub fn logins(&self) -> Result<Vec<Login>, Problem> {
+        self.served(|bitwarden| {
+            let list = bitwarden.answer(bitwarden.agent.get(bitwarden.address("/list/object/items")).call())?;
+            Ok(logins_in(list))
+        })
+    }
+
+    /// One field of the login `id`, read when it is wanted rather than kept.
+    pub fn field(&self, id: &str, field: Field) -> Result<String, Problem> {
+        self.served(|bitwarden| {
+            let path = format!("/object/{}/{}", field.path(), id);
+            let answer = bitwarden.answer(bitwarden.agent.get(bitwarden.address(&path)).call())?;
+            match answer["data"].as_str().filter(|value| !value.is_empty()) {
+                Some(value) => Ok(value.to_owned()),
+                None => Err(Problem::Said(format!("the login has no {}", field.path()))),
+            }
+        })
+    }
+
+    /// Fetches what the vault has new, as after an item is added elsewhere.
+    pub fn sync(&self) -> Result<(), Problem> {
+        self.served(|bitwarden| {
+            let sync =
+                bitwarden.agent.post(bitwarden.address("/sync")).config().timeout_global(Some(SYNC_TIMEOUT)).build();
+            bitwarden.answer(sync.send_empty()).map(|_| ())
+        })
+    }
+
+    /// Runs `call`, starting `bw serve` and trying once more if nothing
+    /// answered.
+    fn served<T>(&self, call: impl Fn(&Self) -> Result<T, Problem>) -> Result<T, Problem> {
+        match call(self) {
             Err(Problem::NotRunning) => {
                 self.start_serve()?;
-                self.find_token(item, false)
+                call(self)
             }
-            found => found,
+            done => done,
         }
     }
 
@@ -183,6 +276,28 @@ fn token_in(list: &Value, item: &str) -> Option<String> {
     })
 }
 
+/// The logins in a `/list/object/items` answer, sorted by name; cards, notes
+/// and identities are left out.
+fn logins_in(list: Value) -> Vec<Login> {
+    let items: Vec<ListedItem> = serde_json::from_value(list["data"].clone()).unwrap_or_default();
+    let mut logins: Vec<Login> = items
+        .into_iter()
+        .filter_map(|item| {
+            let login = item.login?;
+            let uris = login.uris.unwrap_or_default().into_iter().filter_map(|uri| uri.uri).collect();
+            Some(Login {
+                id: item.id,
+                name: item.name,
+                username: login.username.unwrap_or_default(),
+                uris,
+                has_totp: login.totp.is_some(),
+            })
+        })
+        .collect();
+    logins.sort_by_key(|login| login.name.to_lowercase());
+    logins
+}
+
 /// A program started from a window would otherwise flash a console on Windows.
 #[cfg(windows)]
 fn hide_console(command: &mut Command) {
@@ -259,6 +374,54 @@ mod tests {
             serde_json::json!({ "success": false, "message": "Vault is locked." }),
         )]);
         assert_eq!(Bitwarden::new(server.port()).token("Token"), Err(Problem::Locked));
+    }
+
+    #[test]
+    fn logins_are_listed_by_name_without_their_passwords_or_other_kinds_of_item() {
+        let server = FakeServer::start(vec![Reply::json(
+            200,
+            listed(serde_json::json!([
+                { "id": "2", "name": "github", "type": 1, "login": {
+                    "username": "me", "password": "secret", "totp": "otpauth://x",
+                    "uris": [{ "match": null, "uri": "https://github.com" }, { "uri": null }] } },
+                { "id": "1", "name": "Bank", "type": 1, "login": { "username": null, "password": "p", "totp": null } },
+                { "id": "3", "name": "Passport", "type": 2, "notes": "x", "login": null },
+            ])),
+        )]);
+        let logins = Bitwarden::new(server.port()).logins().unwrap();
+        let bank =
+            Login { id: "1".into(), name: "Bank".into(), username: String::new(), uris: vec![], has_totp: false };
+        let github = Login {
+            id: "2".into(),
+            name: "github".into(),
+            username: "me".into(),
+            uris: vec!["https://github.com".into()],
+            has_totp: true,
+        };
+        assert_eq!(logins, [bank, github]);
+        assert!(!format!("{logins:?}").contains("secret"));
+    }
+
+    #[test]
+    fn a_field_is_read_on_its_own_when_it_is_wanted() {
+        let string =
+            |value: &str| serde_json::json!({ "success": true, "data": { "object": "string", "data": value } });
+        let server = FakeServer::start(vec![Reply::json(200, string("hunter2")), Reply::json(200, string("123456"))]);
+        let bitwarden = Bitwarden::new(server.port());
+        assert_eq!(bitwarden.field("abc", Field::Password).as_deref(), Ok("hunter2"));
+        assert_eq!(bitwarden.field("abc", Field::Totp).as_deref(), Ok("123456"));
+        let targets: Vec<_> = server.requests().into_iter().map(|request| request.target).collect();
+        assert_eq!(targets, ["/object/password/abc", "/object/totp/abc"]);
+    }
+
+    #[test]
+    fn an_empty_field_is_reported() {
+        let server = FakeServer::start(vec![Reply::json(
+            200,
+            serde_json::json!({ "success": true, "data": { "object": "string", "data": "" } }),
+        )]);
+        let problem = Bitwarden::new(server.port()).field("abc", Field::Username).unwrap_err();
+        assert_eq!(problem, Problem::Said("the login has no username".into()));
     }
 
     #[test]

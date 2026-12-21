@@ -109,6 +109,13 @@ The parts that span several files:
   (`keywords::hand_over`) and `UiEvent::HandedOver` brings back the last line printed, shown in the calm
   `told` message, or stderr as a warning. Each keyword is also a `Keyword` row in the catalog, and `?` lists
   them all.
+- **`pw` and `todo`** are the scopes `passwords` and `tasks` (Linux). One thread (`accounts.rs`) does every
+  call to `bw serve` and Todoist, through `crates/bitwarden` and `crates/todoist`, and answers as
+  `UiEvent::Accounts`; it holds the Todoist token in memory only and reads it again once on a 401 or 403.
+  `LauncherView` keeps the rows and an `AccountState`: while the vault is locked the search bar is masked, Enter
+  goes to `/unlock` and every other Enter is blocked, so the password can never reach a web search. A copied
+  secret goes through `clipboard::write_secret`, which marks it private (the watcher then skips it) and takes
+  it off the clipboard after `clear_after_seconds` if it is still the current selection.
 - **Colours follow the system** unless `theme.follow_system` is off. `system_theme::read` runs at start and on
   a thread each time the window opens, and its answer arrives as `UiEvent::SystemTheme`;
   `system_theme::colours` decides between it and the config. Noctalia publishes no palette file, so rLauncher

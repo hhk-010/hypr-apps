@@ -34,7 +34,10 @@ pub fn source_for_item(item: &Item) -> Option<IconSource> {
         | ItemKind::Calculation
         | ItemKind::Status
         | ItemKind::Keyword
-        | ItemKind::Hand => None,
+        | ItemKind::Hand
+        | ItemKind::Login
+        | ItemKind::Task
+        | ItemKind::NewTask => None,
     }
 }
 

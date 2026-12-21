@@ -166,6 +166,12 @@ pub fn write_text(text: &str) -> Result<()> {
     write(&[text_block(text)])
 }
 
+/// The pw keyword copies secrets only on Linux, where rLauncher is made for
+/// now; on Windows it says so rather than leave a password on the clipboard.
+pub fn write_secret(_text: &str, _keep_for: std::time::Duration) -> Result<()> {
+    anyhow::bail!("rLauncher copies passwords only on Linux")
+}
+
 pub fn text_block(text: &str) -> Block {
     (u32::from(CF_UNICODETEXT.0), windows_formats::encode_text(text))
 }

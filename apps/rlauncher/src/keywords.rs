@@ -68,6 +68,18 @@ pub enum Scope {
     /// The battery's state, then locking, suspending, restarting, shutting
     /// down and signing out.
     Power,
+    /// The logins in the Bitwarden vault (see `accounts`).
+    Passwords,
+    /// Todoist's tasks, and adding one.
+    Tasks,
+}
+
+impl Scope {
+    /// Whether it lists what Bitwarden or Todoist sends rather than part of
+    /// the catalog.
+    pub fn is_account(self) -> bool {
+        matches!(self, Scope::Passwords | Scope::Tasks)
+    }
 }
 
 /// The keyword as written in the config, checked into a `Keyword` so that a
@@ -161,6 +173,8 @@ pub fn defaults() -> Vec<Keyword> {
         keywords.extend([
             Keyword::list("nvim", "Projects", PROJECTS, "ghostty --working-directory={item} -e nvim"),
             Keyword::list("tmux", "tmux sessions", "tmux list-sessions -F '#S'", "ghostty -e tmux attach -t {item}"),
+            Keyword::scope("pw", "Passwords", Scope::Passwords),
+            Keyword::scope("todo", "Tasks", Scope::Tasks),
         ]);
     }
     keywords

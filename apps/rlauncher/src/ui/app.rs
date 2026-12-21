@@ -7,6 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
+use bitwarden::Field;
+use chrono::Local;
 use eframe::egui::{self, CentralPanel, Frame, Key, Modifiers, Panel, Stroke, Vec2, ViewportCommand, vec2};
 
 use super::bars::{self, Hint, SearchBar, Tone};
@@ -16,6 +18,7 @@ use super::launcher::{LauncherView, SearchScope};
 use super::list;
 use super::theme::{self, FOOTER_HEIGHT, ROW_HEIGHT, SEARCH_BAR_HEIGHT, Theme};
 use super::widgets;
+use crate::accounts::{Accounts, Reply as AccountReply, Request as AccountRequest};
 use crate::clipboard::store::{ClipboardStore, Limits};
 use crate::clipboard::{self, watcher};
 use crate::command_files::CommandFiles;
@@ -23,6 +26,7 @@ use crate::config::{self, Colours, Config, FilesConfig, LoadedConfig};
 use crate::events::{Mode, UiEvent, UiSender};
 use crate::hotkey::HotkeyService;
 use crate::item::{Command, Item, ItemKind};
+use crate::keywords::Scope;
 use crate::search::Catalog;
 use crate::system_theme::{self, SystemTheme};
 use crate::usage::Usage;
@@ -38,6 +42,7 @@ const RELEASE_MEMORY_AFTER: Duration = Duration::from_secs(5);
 /// The background threads and what they share with the window.
 struct Services {
     hotkeys: HotkeyService,
+    accounts: Accounts,
     indexer: Sender<FilesConfig>,
     store: Arc<Mutex<ClipboardStore>>,
     scan_requested_at: Instant,
@@ -50,6 +55,7 @@ impl Services {
         watcher::spawn(Arc::clone(&store), ui.clone());
         Self {
             hotkeys: HotkeyService::start(config.hotkeys.clone(), ui.clone()),
+            accounts: Accounts::spawn(config.bitwarden.clone(), ui.clone()),
             indexer: indexer::spawn(config.files.clone(), ui.clone()),
             store,
             scan_requested_at: Instant::now(),
@@ -87,11 +93,13 @@ struct WindowState {
     size: Option<Vec2>,
 }
 
-/// Enter does the first thing with the selected row, Ctrl+Enter the second.
+/// Enter does the first thing with the selected row, Ctrl+Enter the second,
+/// and Shift+Enter a third, which only logins and tasks have.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Primary,
     Secondary,
+    Tertiary,
 }
 
 pub struct RLauncherApp {
@@ -210,6 +218,7 @@ impl RLauncherApp {
                 }
             }
             UiEvent::HandedOver { text, outcome } => self.handed_over(&text, outcome),
+            UiEvent::Accounts(reply) => self.accounts_replied(ctx, reply),
             UiEvent::Icon { key, pixels } => self.icons.store(ctx, key, pixels),
         }
     }
@@ -271,6 +280,10 @@ impl RLauncherApp {
     }
 
     fn hide(&mut self, ctx: &egui::Context) {
+        // A master password half typed is not kept for the next opening.
+        if self.launcher.is_locked() {
+            self.launcher.query.clear();
+        }
         self.window.shown = false;
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         window::hidden(self.window.handle);
@@ -370,6 +383,9 @@ impl RLauncherApp {
         if config.general != previous.general {
             sync_start_at_login(config);
         }
+        if config.bitwarden != previous.bitwarden {
+            self.services.accounts.send(AccountRequest::Configure(config.bitwarden.clone()));
+        }
         if config.keywords != previous.keywords {
             self.catalog.keywords = keywords::items(&config.keywords);
             self.launcher.catalog_changed();
@@ -414,10 +430,17 @@ impl RLauncherApp {
             self.launcher.leave_keyword();
             self.clear_notice();
         }
-        if self.mode == Mode::Launcher && pressed(ctx, Modifiers::ALT, Key::Enter) {
+        let locked = self.mode == Mode::Launcher && self.launcher.is_locked();
+        if locked && pressed(ctx, Modifiers::NONE, Key::Enter) {
+            self.unlock();
+        } else if locked {
+            // The query is the master password: it goes nowhere but bw serve.
+        } else if self.mode == Mode::Launcher && pressed(ctx, Modifiers::ALT, Key::Enter) {
             self.search_web(ctx);
         } else if pressed(ctx, Modifiers::CTRL, Key::Enter) {
             self.activate(ctx, Action::Secondary);
+        } else if pressed(ctx, Modifiers::SHIFT, Key::Enter) {
+            self.activate(ctx, Action::Tertiary);
         } else if pressed(ctx, Modifiers::NONE, Key::Enter) {
             self.activate(ctx, Action::Primary);
         }
@@ -456,8 +479,17 @@ impl RLauncherApp {
     }
 
     fn open_selected(&mut self, ctx: &egui::Context, action: Action) {
+        // Shift+Enter adds what was typed after todo, whatever is selected.
+        if action == Action::Tertiary && self.launcher.account_scope() == Some(Scope::Tasks) {
+            self.add_task(self.launcher.query.trim().to_owned());
+            return;
+        }
         let Some(item) = self.launcher.selected().cloned() else { return };
         match item.kind {
+            ItemKind::Login => self.copy_from_vault(&item, action),
+            ItemKind::Task if action == Action::Secondary => self.open_in_rtasks(ctx, &item),
+            ItemKind::Task => self.close_task(&item),
+            ItemKind::NewTask => self.add_task(item.target.clone()),
             ItemKind::Command(command) => self.run(ctx, command),
             ItemKind::Calculation => {
                 self.close_if_done(ctx, clipboard::system::write_text(&item.target));
@@ -470,6 +502,109 @@ impl RLauncherApp {
                 }
             }
             _ => self.open(ctx, &item, action),
+        }
+    }
+
+    /// Asks the vault for a login's password, username or code, which goes
+    /// straight onto the clipboard; the window closes once it is there.
+    fn copy_from_vault(&mut self, item: &Item, action: Action) {
+        let field = match action {
+            Action::Primary => Field::Password,
+            Action::Secondary => Field::Username,
+            Action::Tertiary => Field::Totp,
+        };
+        self.clear_notice();
+        self.told = Some("Asking the vault\u{2026}".to_owned());
+        self.services.accounts.send(AccountRequest::Copy { id: item.target.clone(), field });
+    }
+
+    fn close_task(&mut self, item: &Item) {
+        self.clear_notice();
+        self.told = Some(format!("Ticking off \u{201c}{}\u{201d}\u{2026}", item.title));
+        self.services.accounts.send(AccountRequest::Close { id: item.target.clone() });
+    }
+
+    fn add_task(&mut self, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        self.clear_notice();
+        self.told = Some("Adding it to Todoist\u{2026}".to_owned());
+        self.services.accounts.send(AccountRequest::Add(text));
+    }
+
+    /// rTasks opens on the task's list with the task selected.
+    fn open_in_rtasks(&mut self, ctx: &egui::Context, item: &Item) {
+        let command_line = format!("rTasks --task {}", shell::quoted(&item.target));
+        let opened = Item::external(&item.title, "", Vec::new(), &command_line);
+        self.open(ctx, &opened, Action::Primary);
+    }
+
+    /// Sends the query, which is the master password while the vault is
+    /// locked, to `bw serve`, and forgets it here.
+    fn unlock(&mut self) {
+        let password = std::mem::take(&mut self.launcher.query);
+        self.launcher.query_changed();
+        if password.is_empty() {
+            return;
+        }
+        self.clear_notice();
+        self.told = Some("Unlocking\u{2026}".to_owned());
+        self.services.accounts.send(AccountRequest::Unlock(password));
+    }
+
+    /// What the Bitwarden and Todoist thread answered. A copy closes the
+    /// window; ticking off or adding keeps it open for the next one.
+    fn accounts_replied(&mut self, ctx: &egui::Context, reply: AccountReply) {
+        let today = Local::now().date_naive();
+        self.told = None;
+        let problem = match reply {
+            AccountReply::Logins(logins) => self.launcher.logins_arrived(logins),
+            AccountReply::Tasks(tasks) => self.launcher.tasks_arrived(tasks, today),
+            AccountReply::Unlocked(Ok(())) => {
+                self.keyword_started();
+                None
+            }
+            AccountReply::Unlocked(Err(trouble)) => Some(trouble.to_string()),
+            AccountReply::Copied(Ok(field)) => {
+                if self.window.shown {
+                    self.hide(ctx);
+                }
+                let what = match field {
+                    Field::Password => "Password",
+                    Field::Username => "Username",
+                    Field::Totp => "Code",
+                };
+                let seconds = self.config.bitwarden.clear_after_seconds;
+                self.told = Some(format!("{what} copied; it leaves the clipboard in {seconds} seconds"));
+                None
+            }
+            AccountReply::Closed { id, outcome: Ok(()) } => {
+                let title = self.launcher.task_title(&id);
+                self.launcher.task_closed(&id);
+                self.told = Some(format!("Ticked off \u{201c}{title}\u{201d}"));
+                None
+            }
+            AccountReply::Added(Ok(task)) => {
+                if self.launcher.account_scope() == Some(Scope::Tasks) {
+                    self.launcher.query.clear();
+                    self.launcher.query_changed();
+                }
+                self.told = Some(format!("Added \u{201c}{}\u{201d}", task.content));
+                self.launcher.task_added(task, today);
+                None
+            }
+            AccountReply::Copied(Err(trouble))
+            | AccountReply::Closed { outcome: Err(trouble), .. }
+            | AccountReply::Added(Err(trouble)) => {
+                if trouble.is_locked() {
+                    self.launcher.lock();
+                }
+                Some(trouble.to_string())
+            }
+        };
+        if problem.is_some() {
+            self.notice = problem;
         }
     }
 
@@ -600,7 +735,9 @@ impl RLauncherApp {
         let placeholder =
             keyword.map_or_else(|| bars::placeholder(self.mode).to_owned(), |keyword| keyword.placeholder());
         let chip = keyword.map(|keyword| keyword.title.clone());
-        let bar = SearchBar { chip: chip.as_deref(), placeholder: &placeholder };
+        let secret = self.mode == Mode::Launcher && self.launcher.is_locked();
+        let placeholder = if secret { "Bitwarden's master password".to_owned() } else { placeholder };
+        let bar = SearchBar { chip: chip.as_deref(), placeholder: &placeholder, secret };
         let search = plain_bar(Panel::top("search")).exact_size(SEARCH_BAR_HEIGHT);
         if search.show(ui, |ui| bars::search_bar(ui, &theme, &bar, self.query_mut())).inner {
             self.query_changed();
@@ -636,6 +773,7 @@ impl RLauncherApp {
     /// What the keys do with the selected row, for the footer.
     fn hints(&self) -> &'static [Hint] {
         match self.mode {
+            Mode::Launcher if self.launcher.is_locked() => bars::UNLOCK_HINTS,
             Mode::Launcher if self.launcher.has_query() => self.selected_item_hints(),
             Mode::Launcher => bars::without_web_search(self.selected_item_hints()),
             Mode::Clipboard if self.history.selected().is_some() => bars::ENTRY_HINTS,
@@ -707,6 +845,11 @@ impl RLauncherApp {
     fn keyword_started(&mut self) {
         if self.launcher.wants_power_state() {
             self.launcher.set_power_state(battery::items(&battery::read()));
+        }
+        match self.launcher.begin_account() {
+            Some(Scope::Passwords) => self.services.accounts.send(AccountRequest::Logins),
+            Some(_) => self.services.accounts.send(AccountRequest::Tasks),
+            None => {}
         }
         self.list_for_keyword();
     }

@@ -4,6 +4,7 @@
 // No console window; problems go to the log file instead.
 #![windows_subsystem = "windows"]
 
+mod accounts;
 mod apps;
 mod battery;
 mod calculator;
@@ -95,6 +96,11 @@ fn main() {
         return;
     }
     environment::start_fresh();
+    // Todoist's HTTPS needs rustls' cryptography chosen once, before any call.
+    // rustls marks ring's provider as old for lacking post-quantum key exchange;
+    // the provider that has it, aws-lc-rs, would need CMake and NASM on Windows.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let loaded = config::load_or_create(&paths::config_file());
     if let Err(problem) = run(loaded, request.first_mode()) {
         log::warn(format!("window could not start: {problem}"));

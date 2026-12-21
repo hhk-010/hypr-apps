@@ -81,6 +81,7 @@ Build Tools. The MSVC toolchain works too.
 | `Tab`                          | Switch between apps and clipboard           |
 | `Enter`                        | Open, copy the result, or paste the entry   |
 | `Ctrl + Enter`                 | Show a file in its folder, or copy an entry |
+| `Shift + Enter`                | Copy a login's code, or add a typed task    |
 | `Alt + Enter`                  | Search the web for what you typed           |
 | `Ctrl + D` or `Ctrl + Delete`  | Delete the selected clipboard entry         |
 | `Backspace` in an empty query  | Leave the keyword in use                    |
@@ -268,7 +269,7 @@ url = "https://github.com/search?q={query}&type=repositories"
 | `key`   | What you type before the space; one word, used by one keyword                                              |
 | `title` | What the chip in the search bar says                                                                       |
 | `url`   | A web address with `{query}` where the words go                                                            |
-| `scope` | `apps`, `files`, `commands` or `power`, searched on their own                                              |
+| `scope` | `apps`, `files`, `commands`, `power`, `passwords` or `tasks`, searched on their own                        |
 | `list`  | A command line that prints one item a line                                                                 |
 | `run`   | With `list`, the command line that opens an item at `{item}`; alone, one handed what you type at `{query}` |
 | `hint`  | Words for the empty search bar, such as an example of what to type                                         |
@@ -312,6 +313,39 @@ key = "spend"
 title = "Expenses"
 hint = "12k food lunch, or 5 USD tech cable"
 run = "python3 ~/projects/hhk-vault/.claude/scripts/expenses.py add \"$(date +%F)\" {query}"
+```
+
+## Passwords and tasks
+
+On Linux, `pw` searches your Bitwarden vault and `todo` your Todoist tasks.
+Both go through `bw serve`, the Bitwarden CLI's local API, on the port set
+under `[bitwarden]`; rLauncher starts it there if nothing answers, though
+Noctalia's Bitwarden plugin normally runs it already. A locked vault turns the
+search bar into a masked line for the master password, and `Enter` sends it
+to `bw serve` and nowhere else.
+
+| Keys            | In `pw`                 | In `todo`                                  |
+| --------------- | ----------------------- | ------------------------------------------ |
+| `Enter`         | Copy the password       | Tick the task off                          |
+| `Ctrl + Enter`  | Copy the username       | Open the task in rTasks                    |
+| `Shift + Enter` | Copy the one-time code  | Add what you typed as a new task           |
+
+A login is found by its name, username or web address. A copy closes the
+window; it is marked private, so rLauncher's own history and other clipboard
+managers that respect the mark leave it out, and it is taken off the clipboard
+after `clear_after_seconds` unless something else was copied since.
+
+`todo` lists every open task, and with nothing typed the ones due today or
+overdue. Ticking one off or adding one keeps the window open for the next. A
+new task is read the way Todoist's quick add reads it, so `call mum tomorrow
+#Home` lands in Home with a date. The Todoist token is read from the vault
+item named by `todoist_item`, as rTasks does, and is kept in memory only.
+
+```toml
+[bitwarden]
+port = 8087
+todoist_item = "Todoist API token"
+clear_after_seconds = 30
 ```
 
 ## Clipboard history
@@ -406,6 +440,7 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/calculator.rs`    | The sums typed into the launcher                      |
 | `src/web.rs`           | The row that takes a query to the browser             |
 | `src/keywords.rs`      | Keywords: reading them, typing them, what they list   |
+| `src/accounts.rs`      | Bitwarden and Todoist, for `pw` and `todo`            |
 | `src/shell.rs`         | Opening apps, files, folders and addresses            |
 | `src/system.rs`        | Lock, sleep, restart, shut down, sign out, empty bin  |
 | `src/battery.rs`       | The battery's charge and time left, for `power`       |
