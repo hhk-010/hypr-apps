@@ -1,0 +1,18 @@
+# rTasks' settings. rTasks writes this file on its first run and reads it again
+# each time it starts; a line it cannot read leaves the defaults in place and
+# says so in the status line.
+
+[bitwarden]
+# The Bitwarden item that holds the Todoist API token (Todoist: Settings >
+# Integrations > Developer): a Login with the token as its password, or a
+# Secure Note holding just the token.
+item = "Todoist API token"
+# The port `bw serve` listens on. Noctalia's Bitwarden plugin uses 8087; where
+# nothing runs `bw serve`, rTasks starts it on this port.
+port = 8087
+
+[lists]
+# Projects left out of the lists down the side, by id: the end of the
+# project's address in Todoist. Their tasks still show in labels, filters and
+# search. For example: hidden_projects = ["6gQq3cxJ2Mcg3fw2"]
+hidden_projects = []

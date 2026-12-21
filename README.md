@@ -5,13 +5,14 @@ Linux under Hyprland on Wayland. Each one does only the part that gets used,
 follows the same keys as the rest of the desktop, and is built for this PC
 rather than for sharing.
 
-| App                          | Replaces | What it does                                         |
-| ---------------------------- | -------- | ---------------------------------------------------- |
-| [rLauncher](apps/rlauncher/) | Raycast  | Apps, files, sums, web search, keywords, clipboard   |
-| [rPDF](apps/rpdf/)           | MuPDF    | Read PDFs with Vim keys                              |
-| [rView](apps/rview/)         | mpv, image viewers | Pictures and videos with the same keys     |
+| App                          | Replaces           | What it does                                        |
+| ---------------------------- | ------------------ | --------------------------------------------------- |
+| [rLauncher](apps/rlauncher/) | Raycast            | Apps, files, sums, web search, keywords, clipboard  |
+| [rPDF](apps/rpdf/)           | MuPDF              | Read PDFs with Vim keys                             |
+| [rView](apps/rview/)         | mpv, image viewers | Pictures and videos with the same keys              |
+| [rTasks](apps/rtasks/)       | Todoist's app      | Todoist's lists, search and quick add with Vim keys |
 
-Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`. The
+Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`. The
 program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 

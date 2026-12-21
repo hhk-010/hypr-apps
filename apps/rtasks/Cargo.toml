@@ -1,0 +1,39 @@
+[package]
+name = "rtasks"
+version = "0.1.0"
+edition = "2024"
+description = "Todoist in one window on Windows and Hyprland: lists, search and quick add with Vim keys."
+
+# The program keeps the capital T of its name; the package follows Cargo's lowercase rule.
+[[bin]]
+name = "rTasks"
+path = "src/main.rs"
+
+[dependencies]
+# Today's date in local time, which decides "Today", "Tomorrow" and overdue.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+# HTTPS with rustls on ring, whose C builds with the GNU toolchain; ureq's
+# default provider, aws-lc-rs, would also need CMake and NASM on Windows.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+ureq = { version = "3.6.0", default-features = false, features = [
+    "gzip",
+    "json",
+    "rustls-no-provider",
+    "rustls-webpki-roots",
+] }
+# The keys, the bars, the dialogs and the window, shared with rPDF and rView.
+viewer = { path = "../../crates/viewer" }
+
+# On Linux rTasks is a Wayland program, for Hyprland.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
+# Never used directly; it only switches on `wayland-dlopen`, which loads the
+# Wayland library at run time, so building needs no Wayland headers.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

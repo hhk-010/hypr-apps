@@ -44,21 +44,24 @@ Todoist is used through three things today: the Electron app as a popup (`SUPER 
 shortcut cannot reach the app on Wayland, so leader `n` works around it. One app replaces all three, with the keys
 the panel already has. Name it `rTasks` in `apps/rtasks`. A good candidate for the GPUI experiment below.
 
-- [ ] Read the API token from Bitwarden through `bw serve`, as the panel does, never from a file; show an Unlock
-      button while the vault is locked.
-- [ ] Fetch with Todoist's sync API on a thread, as rPDF's document thread works: requests in, replies out, and a
+- [x] Read the API token from Bitwarden through `bw serve`, as the panel does, never from a file; ask for the
+      master password while the vault is locked, and start `bw serve` where nothing runs it.
+- [x] Fetch with Todoist's sync API on a thread, as rPDF's document thread works: requests in, replies out, and a
       copy kept on disk so the window opens at once and shows the last state while offline.
-- [ ] Inbox, projects, labels and saved filters with their counts; `h` / `l` and `1`–`9` switch lists, `j` / `k`,
+- [x] Inbox, projects, labels and saved filters with their counts; `h` / `l` and `1`–`9` switch lists, `j` / `k`,
       `g` / `G`, `Ctrl+d` / `Ctrl+u` move, `x` ticks the task off, `r` refreshes, `/` searches every task by name,
       description, project, section and label.
-- [ ] Each task shows its project, section and due date (Today, Tomorrow, red when overdue, ↻ when it repeats);
+- [x] Each task shows its project, section and due date (Today, Tomorrow, red when overdue, ↻ when it repeats);
       label chips add or remove a label.
-- [ ] Quick add: `rTasks --add` opens a small box with Todoist's natural dates (`tomorrow 5pm #Dev @Review`),
-      handed to the running copy as rLauncher hands over a second start.
+- [x] Quick add: `a` in the window, and `rTasks --add`, its own small window (app id `rTasks-add`) that adds one
+      task with Todoist's natural dates (`tomorrow 5pm #Dev @Review`) and closes.
 - [ ] One instance per home and hide to a `special:` workspace on Hyprland, with rLauncher's code moved into a crate
-      under `crates/` now that a second app needs it.
-- [ ] `install.ps1`, `install.sh`, README, a row in the root README and a section in CLAUDE.md; then point the
-      dotfiles' `SUPER + T` and leader `n` at it and drop the Todoist app and the panel.
+      under `crates/` now that a second app needs it. Not needed while the dotfiles' `popup()` shows and hides the
+      window by its class, as it does rPDF's.
+- [ ] Try it against the real Todoist and Bitwarden: the cloud sessions it was written in could not reach Todoist.
+- [x] `install.ps1`, `install.sh`, README, a row in the root README and a section in CLAUDE.md.
+- [ ] Point the dotfiles' `SUPER + T` and leader `n` (`rTasks --add`, floating) at it, and drop the Todoist app and
+      the panel.
 
 ## rDictate: voice typing
 

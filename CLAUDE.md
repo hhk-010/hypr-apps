@@ -12,7 +12,7 @@ workspace root. Code shared by two apps goes into a crate under `crates/` once a
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
-`rView` (replaces an image viewer and mpv for watching). The `[[bin]]` name keeps that spelling; the folder
+`rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -38,6 +38,9 @@ cargo run -p rpdf -- some.pdf
 .\apps\rview\get-mpv.ps1                         # once: rView's video tests and debug builds load apps\rview\mpv
 .\apps\rview\install.ps1                         # build release, copy rView.exe + libmpv-2.dll, register "Open with"
 ./apps/rview/install.sh                         # Linux: install to ~/.local (libmpv comes from the system's mpv)
+.\apps\rtasks\install.ps1                        # build release, copy rTasks.exe, Start Menu shortcuts
+./apps/rtasks/install.sh                        # Linux: install to ~/.local, desktop entries for rTasks and New task
+RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and cache; --add for the add window
 cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
@@ -156,13 +159,39 @@ The parts that span several files:
   hardware-decoding setup (mpv itself crashes the same way), and llvmpipe draws mpv's default scaler black;
   only for such a test, set `gpu-hwdec-interop=no` and `scale=bilinear`, `dither=no`, `opengl-pbo=no`.
 
+## rTasks architecture
+
+- **One thread does every network call** (`worker.rs`), as rPDF's document thread: the window sends `Request`s
+  (`Load`, `Close`, `SetLabels`, `Add`, `Unlock`) and drains `Reply`s each frame. A load answers in steps,
+  `Resources`, `Tasks`, a `Filter` per saved filter, then `Loaded`, so the lists show before the tasks. Loads
+  waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
+  it again once when Todoist answers 401 or 403.
+- **The token comes from Bitwarden through `bw serve`** (`bitwarden.rs`) on `127.0.0.1:<port>`, not from a file.
+  rTasks starts `bw serve` only when nothing answers on the port (Noctalia's Bitwarden plugin runs it on Linux),
+  and a locked vault opens the master-password line, sent to `/unlock`. `bw serve` answers failures with a 400
+  and a JSON reason, so its agent has `http_status_as_error(false)`.
+- **Todoist's API v1** (`todoist.rs`): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
+  `GET /tasks/filter` a page of 200 at a time with `next_cursor`, `POST /tasks/{id}/close`, `POST /tasks/{id}`
+  for labels and `POST /tasks/quick` for quick add. The `todoist-edge` Noctalia panel in the linux-dotfiles repo
+  made the same calls first.
+- **`board.rs`, `keys.rs` and `footer.rs` are pure**: the lists and their order, a project's tasks by section with
+  subtasks under their parent, search, a task's place and due date; the keys (a digit jumps to a list, so there
+  are no counts; `t` waits for a label's number); and the hints. `app.rs` is the glue and paints.
+- **HTTPS is rustls on ring**, installed as the process default in `main.rs`, because ureq's default provider,
+  aws-lc-rs, needs CMake and NASM on Windows. Roots are webpki-roots.
+- **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
+  rPDF; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
+  full load) gives a fresh start something to show.
+- **Testing:** `fake_server.rs` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
+  real window runs under a headless sway like rView's; with no `bw` it shows the cache and says `bw` is missing.
+
 ## crates/viewer
 
-What rPDF and rView share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
+What rPDF, rView and rTasks share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
 a waiting prefix such as `g`, the key) and holds the typed line, but each app's own `keys.rs` decides what a
 press does; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
 palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. A change here
-changes both apps, so run both apps' tests.
+changes every app that uses it, so run their tests.
 
 ## Conventions
 
