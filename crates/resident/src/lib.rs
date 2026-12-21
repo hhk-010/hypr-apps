@@ -4,7 +4,7 @@
 //! after a login or an update brings it up. A lock beside the socket keeps a
 //! second copy from starting while the first is still binding.
 //!
-//! rAgents and rDictate share this. It is Unix only: on other systems the
+//! rAgents, rDictate and rTasks share this. It is Unix only: on other systems the
 //! crate is empty, so the workspace still builds for Windows.
 #![cfg(unix)]
 

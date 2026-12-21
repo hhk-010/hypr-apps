@@ -53,6 +53,8 @@ features = [
 
 # On Linux rLauncher is made for Hyprland, a Wayland compositor with no X server.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Every window and key action on Linux is a request to Hyprland; shared with rTasks.
+hyprland = { path = "../../crates/hyprland" }
 eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
 # Icon themes are mostly SVG.
 resvg = { version = "0.51.0", default-features = false }
@@ -66,6 +68,9 @@ wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
 # Never used directly; it only switches on `wayland-dlopen`, which loads the
 # Wayland library at run time, so building needs no Wayland headers.
 winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+hyprland = { path = "../../crates/hyprland", features = ["fake"] }
 
 [dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }

@@ -10,6 +10,7 @@ mod board;
 mod cache;
 mod config;
 mod footer;
+mod instance;
 mod keys;
 mod paths;
 mod worker;
@@ -40,6 +41,21 @@ fn main() {
     // `--task <id>`, as rLauncher's todo keyword opens a task.
     let wanted_task =
         arguments.iter().position(|argument| argument == "--task").and_then(|at| arguments.get(at + 1)).cloned();
+    // A start while a copy runs is that copy's to show (Linux).
+    #[cfg(target_os = "linux")]
+    let calls = match mode {
+        Mode::Full => {
+            let call = wanted_task.clone().map_or(instance::Call::Show, instance::Call::Task);
+            match instance::take_over(&paths::socket(), &call) {
+                instance::Start::HandedOver => return,
+                instance::Start::Running(calls) => Some(calls),
+                instance::Start::Alone => None,
+            }
+        }
+        Mode::AddOnly => None,
+    };
+    #[cfg(not(target_os = "linux"))]
+    let calls = None;
     let (config, config_problem) = config::load(&paths::config_file());
     let board = match mode {
         Mode::Full => cache::load(&paths::cache_file())
@@ -71,7 +87,9 @@ fn main() {
             ..Default::default()
         };
         let opening = cx.open_window(options, move |window, cx| {
-            cx.new(|cx| TaskWindow::new(window, cx, mode, (config, config_problem), board, worker, wanted_task))
+            cx.new(|cx| {
+                TaskWindow::new(window, cx, mode, (config, config_problem), board, worker, (wanted_task, calls))
+            })
         });
         cx.spawn(async move |cx| {
             if let Err(problem) = opening.await {

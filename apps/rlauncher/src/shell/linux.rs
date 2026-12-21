@@ -10,9 +10,9 @@ use std::thread;
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::apps::linux::{DesktopEntry, find_program, shell_quote};
-use crate::hyprland::{Hyprland, lua_string};
 use crate::item::{Item, ItemKind};
 use crate::paths::file_uri;
+use hyprland::{Hyprland, lua_string};
 
 /// Shell words that run without a program file of their own.
 const SHELL_BUILTINS: [&str; 8] = ["cd", "exec", "export", "command", "eval", "test", "[", "."];

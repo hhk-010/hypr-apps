@@ -29,8 +29,8 @@ use super::{Hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Remote, VK_F1, is_
 use crate::apps::linux::shell_quote;
 use crate::config::HotkeyConfig;
 use crate::events::{Mode, UiEvent, UiSender};
-use crate::hyprland::{self, Hyprland, lua_string};
 use crate::{log, paths, window};
+use hyprland::{self, Hyprland, lua_string};
 
 /// A second process says what it wants at once; this only guards against
 /// one that connects and says nothing.
@@ -413,7 +413,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::hyprland::tests::FakeHyprland;
+    use hyprland::fake::FakeHyprland;
 
     fn keys(text: &str) -> Option<String> {
         bind_keys(parse(text).unwrap().unwrap()).map(|keys| keys.written())

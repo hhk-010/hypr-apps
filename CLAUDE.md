@@ -57,7 +57,8 @@ cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D war
 
 On Linux the toolchain is the host's. rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`;
 they and the ignored clipboard test (which needs `wl-copy`) run under any wlroots compositor, a headless sway
-included. Hyprland itself cannot be faked, so the IPC is tested against `hyprland::tests::FakeHyprland`.
+included. Hyprland itself cannot be faked, so the IPC is tested against `hyprland::fake::FakeHyprland` (`crates/hyprland`,
+feature `fake`).
 
 Without `apps\rpdf\pdfium\pdfium.dll` (`libpdfium.so` on Linux) the rPDF document tests fail with "run
 get-pdfium.ps1" (or `.sh`). PDFium is pinned in three places that must move together: `$Build` and `$Sha256` in
@@ -99,8 +100,8 @@ The parts that span several files:
 - **Windows and Hyprland.** A module that differs per system is a facade `foo.rs` holding the shared code, with
   `foo/win32.rs` and `foo/linux.rs` behind `cfg` and re-exported (never `foo/windows.rs`, which clashes with the
   `windows` crate). The clipboard's Linux side is `clipboard/wayland/`, through wlr-data-control. `ui/` calls
-  only `window.rs`, never `win.rs` or `hyprland.rs`. On Linux every window and key action is a request on
-  Hyprland's Lua IPC socket (`hyprland.rs`): the window finds its own address in `j/clients` by pid, hides by
+  only `window.rs`, never `win.rs` or the `hyprland` crate. On Linux every window and key action is a request on
+  Hyprland's Lua IPC socket (`crates/hyprland`, shared with rTasks): the window finds its own address in `j/clients` by pid, hides by
   moving to the special workspace `special:rlauncher`, and is shown by the hotkey thread itself
   (`window::bring_forward`), because eframe runs `logic` for a hidden Wayland window only every 250 ms. Hotkeys
   are `hl.bind` calls that run `rLauncher --launcher`, which reaches the running copy through a Unix socket in
@@ -215,7 +216,10 @@ The parts that span several files:
 - **HTTPS is rustls on ring**, installed as the process default in `main.rs`, because ureq's default provider,
   aws-lc-rs, needs CMake and NASM on Windows. Roots are webpki-roots.
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
-  rPDF; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
+  rPDF. On Linux one copy runs per home (`instance.rs`): a later start, `--task` included, sends `show` or
+  `task <id>` through `crates/resident` and exits, and the running copy's socket thread shows the window with
+  `hyprland::Hyprland::show_window_of` (a hidden window gets no frames, so GPUI could not) before handing the
+  `Call` to the window over an `async-channel`; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
   full load) gives a fresh start something to show.
 - **Testing:** `crates/fake-server` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
   real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,

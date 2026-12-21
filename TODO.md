@@ -62,9 +62,9 @@ the panel already has. Name it `rTasks` in `apps/rtasks`. It is the GPUI experim
       label chips add or remove a label.
 - [x] Quick add: `a` in the window, and `rTasks --add`, its own small window (app id `rTasks-add`) that adds one
       task with Todoist's natural dates (`tomorrow 5pm #Dev @Review`) and closes.
-- [ ] One instance per home and hide to a `special:` workspace on Hyprland, with rLauncher's code moved into a crate
-      under `crates/` now that a second app needs it. Not needed while the dotfiles' `popup()` shows and hides the
-      window by its class, as it does rPDF's.
+- [x] One instance per home and hide to a `special:` workspace on Hyprland, with rLauncher's code moved into a crate
+      under `crates/` now that a second app needs it. (A later start, `--task` too, hands over to the running copy,
+      which shows its window; hiding stays the dotfiles' `popup()`, which already puts it on `special:tasks`.)
 - [ ] Try it against the real Todoist and Bitwarden: the cloud sessions it was written in could not reach Todoist.
 - [x] Move the window from egui to GPUI, as the experiment in Ideas.
 - [ ] Click the lists, a task and its circle: the headless sway it was tested under has no pointer.

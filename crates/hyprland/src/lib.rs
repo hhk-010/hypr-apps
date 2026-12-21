@@ -2,6 +2,10 @@
 //! it, the other sends a line for each thing that happens. Hyprland 0.57
 //! reads its config as Lua, and so does its socket: binds, window rules and
 //! dispatchers are Lua expressions, sent with `eval` or `dispatch`.
+//!
+//! rLauncher was first; rTasks uses it to show its window when it is started
+//! again. Unix only: on other systems the crate is empty.
+#![cfg(unix)]
 
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -36,13 +40,14 @@ pub struct Hyprland {
 }
 
 impl Hyprland {
-    /// The running Hyprland, or an error that says rLauncher needs one.
+    /// The running Hyprland, or an error that says it is not running.
     pub fn connect() -> Result<Self> {
-        let folder = socket_folder().context("Hyprland is not running: rLauncher needs it on Linux")?;
+        let folder = socket_folder().context("Hyprland is not running")?;
         Ok(Self { folder })
     }
 
-    #[cfg(test)]
+    /// The Hyprland whose sockets are in `folder`, as [`fake::FakeHyprland`]
+    /// makes one.
     pub fn at(folder: PathBuf) -> Self {
         Self { folder }
     }
@@ -85,6 +90,41 @@ impl Hyprland {
         let requests: Vec<String> = expressions.iter().map(|expression| format!("dispatch {expression}")).collect();
         let answer = self.request(&batch(&requests))?;
         answer.split(BATCH_SEPARATOR).try_for_each(expect_ok)
+    }
+
+    /// The address of the window that the process `pid` opened, once
+    /// Hyprland has mapped it.
+    pub fn address_of(&self, pid: u32) -> Option<String> {
+        Some(self.client_of(pid)?["address"].as_str()?.to_owned())
+    }
+
+    fn client_of(&self, pid: u32) -> Option<Value> {
+        let clients = self.json("clients").ok()?;
+        clients.as_array()?.iter().find(|client| client["pid"].as_u64() == Some(u64::from(pid))).cloned()
+    }
+
+    /// Brings the window of the process `pid` in front of the user. A window
+    /// waiting on a special workspace that no monitor shows has that workspace
+    /// shown, as the dotfiles' popup keys do; toggling one already shown would
+    /// hide it, so that one is only focused.
+    pub fn show_window_of(&self, pid: u32) -> Result<()> {
+        let client = self.client_of(pid).context("the window is not mapped")?;
+        let address = client["address"].as_str().context("the window has no address")?;
+        let workspace = client["workspace"]["name"].as_str().unwrap_or_default();
+        let mut dispatchers = Vec::new();
+        if let Some(special) = workspace.strip_prefix("special:") {
+            let monitors = self.json("monitors")?;
+            let shown = monitors
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|monitor| monitor["specialWorkspace"]["name"].as_str() == Some(workspace));
+            if !shown {
+                dispatchers.push(format!("hl.dsp.workspace.toggle_special({})", lua_string(special)));
+            }
+        }
+        dispatchers.push(format!("hl.dsp.focus({{ window = {} }})", window_selector(address)));
+        self.dispatch_all(&dispatchers)
     }
 }
 
@@ -135,8 +175,8 @@ pub fn window_selector(address: &str) -> String {
     lua_string(&format!("address:{address}"))
 }
 
-#[cfg(test)]
-pub mod tests {
+#[cfg(any(test, feature = "fake"))]
+pub mod fake {
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
     use std::thread;
@@ -173,6 +213,12 @@ pub mod tests {
             self.requests.lock().unwrap().clone()
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeHyprland;
+    use super::*;
 
     #[test]
     fn lua_strings_survive_quotes_and_backslashes() {
@@ -206,5 +252,43 @@ pub mod tests {
         let failed = fake.hyprland.dispatch_all(&["a".to_owned(), "b".to_owned()]).unwrap_err();
         assert!(failed.to_string().contains("b failed"));
         assert_eq!(fake.requests(), ["j/monitors", "dispatch hl.dsp.focus({})", "[[BATCH]]dispatch a;dispatch b"]);
+    }
+
+    fn hyprland_with(workspace: &'static str, shown_special: &'static str) -> FakeHyprland {
+        FakeHyprland::start(move |request| match request {
+            "j/clients" => format!(
+                r#"[{{"pid":7,"address":"0xa","workspace":{{"name":"1"}}}},
+                    {{"pid":42,"address":"0xb","workspace":{{"name":"{workspace}"}}}}]"#
+            ),
+            "j/monitors" => format!(r#"[{{"name":"DP-1","specialWorkspace":{{"name":"{shown_special}"}}}}]"#),
+            _ => "ok".to_owned(),
+        })
+    }
+
+    #[test]
+    fn a_window_waiting_on_a_hidden_special_workspace_has_it_shown() {
+        let fake = hyprland_with("special:tasks", "");
+        fake.hyprland.show_window_of(42).unwrap();
+        let shown = "[[BATCH]]dispatch hl.dsp.workspace.toggle_special('tasks');\
+                     dispatch hl.dsp.focus({ window = 'address:0xb' })";
+        assert_eq!(fake.requests(), ["j/clients", "j/monitors", shown]);
+    }
+
+    #[test]
+    fn a_window_already_on_screen_is_only_focused() {
+        for fake in [hyprland_with("special:tasks", "special:tasks"), hyprland_with("2", "")] {
+            fake.hyprland.show_window_of(42).unwrap();
+            let requests = fake.requests();
+            assert_eq!(requests.last().unwrap(), "[[BATCH]]dispatch hl.dsp.focus({ window = 'address:0xb' })");
+            assert!(!requests.iter().any(|request| request.contains("toggle_special")));
+        }
+    }
+
+    #[test]
+    fn a_process_finds_its_own_window() {
+        let fake = hyprland_with("1", "");
+        assert_eq!(fake.hyprland.address_of(7).as_deref(), Some("0xa"));
+        assert_eq!(fake.hyprland.address_of(9), None);
+        assert!(fake.hyprland.show_window_of(9).is_err());
     }
 }

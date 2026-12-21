@@ -14,6 +14,14 @@ the task is added. It is its own window, so a hotkey can open it over anything.
 `rTasks --task <id>` opens on the task with that Todoist id, selected in the
 first list that holds it; rLauncher's `todo` keyword opens a task this way.
 
+On Linux one copy runs per home. Starting `rTasks` again, from the app menu,
+the launcher or `--task`, hands the start to the running copy through
+`$XDG_RUNTIME_DIR/rTasks.sock` and exits; the running copy shows its window
+through Hyprland and opens the task asked for. A window waiting on a special
+workspace no monitor shows (where the dotfiles' popup key puts it) has that
+workspace shown, and one already on screen is focused. `--add` is a window of
+its own each time.
+
 ## Install
 
 rTasks is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or
@@ -97,6 +105,7 @@ The token stays in memory only, never in a file. When Todoist turns it down
 | ---------------------------------------------------------------- | ------------- |
 | `%APPDATA%\rTasks\config.toml`, `~/.config/rTasks/config.toml`    | The settings below; written with the defaults on the first run |
 | `%LOCALAPPDATA%\rTasks\cache.json`, `~/.cache/rTasks/cache.json`  | A copy of the last full load, so the window shows the tasks at once, offline too |
+| `$XDG_RUNTIME_DIR/rTasks.sock` (Linux)                            | Where a later start reaches the running copy, with a lock beside it |
 
 | Option                     | Default               | What it does |
 | -------------------------- | --------------------- | ------------ |

@@ -451,7 +451,6 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/hotkey.rs`        | Global hotkeys and messages from a second process     |
 | `src/icons.rs`         | Fetching icons on a background thread                 |
 | `src/window.rs`        | Placing, showing and hiding the window, and pasting   |
-| `src/hyprland.rs`      | Hyprland's sockets (Linux)                            |
 | `src/ui/`              | The window: the two views, drawing, keys              |
 | `src/win.rs`           | The Win32 calls the rest shares (Windows)             |
 | `install.ps1`          | Building, installing, updating and uninstalling       |

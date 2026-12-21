@@ -15,8 +15,6 @@ mod environment;
 mod events;
 mod files;
 mod hotkey;
-#[cfg(target_os = "linux")]
-mod hyprland;
 mod icons;
 mod indexer;
 mod item;

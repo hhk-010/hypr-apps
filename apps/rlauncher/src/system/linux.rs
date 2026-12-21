@@ -7,8 +7,8 @@ use std::{fs, io, thread};
 
 use anyhow::{Context, Result, ensure};
 
-use crate::hyprland::Hyprland;
 use crate::{log, paths};
+use hyprland::Hyprland;
 
 /// logind tells the session to lock, and whatever locks the screen for it
 /// does so: hypridle's `lock_cmd`, or the shell's own lock screen.

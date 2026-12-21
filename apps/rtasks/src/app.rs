@@ -24,6 +24,7 @@ use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, T
 use crate::board::{Board, Kind, ListKey, due_text};
 use crate::config::Config;
 use crate::footer::{self, Context as Hints};
+use crate::instance::Call;
 use crate::keys::{Action, Input, Keys, input_of};
 use crate::worker::{Reply, Request, Trouble};
 use todoist::{Task, task_address};
@@ -133,7 +134,7 @@ impl TaskWindow {
         (config, config_problem): (Config, Option<String>),
         board: Board,
         worker: Worker,
-        wanted_task: Option<String>,
+        (wanted_task, calls): (Option<String>, Option<async_channel::Receiver<Call>>),
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -152,6 +153,16 @@ impl TaskWindow {
             }
         })
         .detach();
+        if let Some(calls) = calls {
+            cx.spawn_in(window, async move |this, cx| {
+                while let Ok(call) = calls.recv().await {
+                    if this.update_in(cx, |this, _, cx| this.take_call(call, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let mut this = Self {
             mode,
             config,
@@ -362,6 +373,20 @@ impl TaskWindow {
 
     fn rows(&self) -> Vec<Shown> {
         self.shown().ok().flatten().unwrap_or_default()
+    }
+
+    /// A later start, handed over by `instance`: its window is already shown.
+    fn take_call(&mut self, call: Call, cx: &mut Context<Self>) {
+        if let Call::Task(id) = call {
+            self.wanted_task = Some(id);
+            self.go_to_wanted_task();
+            // Not among the tasks known yet: the next load may bring it.
+            if self.wanted_task.is_some() && !self.loading {
+                self.load();
+            }
+        }
+        self.refresh_if_stale(cx);
+        cx.notify();
     }
 
     /// Opens the list of the task `--task` asked for, with the task

@@ -2867,6 +2867,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprland"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5284,6 +5293,7 @@ dependencies = [
  "chrono",
  "eframe",
  "fake_server",
+ "hyprland",
  "image",
  "nucleo-matcher",
  "raw-window-handle",
@@ -5351,6 +5361,8 @@ dependencies = [
  "gpui",
  "gpui_platform_linux",
  "gpui_platform_windows",
+ "hyprland",
+ "resident",
  "rustls",
  "serde",
  "serde_json",

@@ -16,8 +16,8 @@ use serde_json::Value;
 
 use super::{APP_ID, Area, Heights, Shape, placement};
 use crate::config::Rgb;
-use crate::hyprland::{self, Hyprland, lua_string, window_selector};
 use crate::log;
+use hyprland::{self, Hyprland, lua_string, window_selector};
 
 /// Where the window waits while it is hidden.
 const HIDING_PLACE: &str = "special:rlauncher";
@@ -92,7 +92,7 @@ fn find_window() {
     let Ok(hyprland) = Hyprland::connect() else { return };
     let started = Instant::now();
     while started.elapsed() < FIND_FOR {
-        if let Some(address) = own_address(&hyprland) {
+        if let Some(address) = hyprland.address_of(std::process::id()) {
             let mut state = STATE.lock().unwrap();
             state.address = Some(address);
             let outcome = if state.shown { show(&hyprland, &state) } else { hide(&hyprland, &state) };
@@ -104,13 +104,6 @@ fn find_window() {
         thread::sleep(FIND_INTERVAL);
     }
     log::warn("Hyprland never showed the window");
-}
-
-fn own_address(hyprland: &Hyprland) -> Option<String> {
-    let clients = hyprland.json("clients").ok()?;
-    let pid = u64::from(std::process::id());
-    let own = clients.as_array()?.iter().find(|client| client["pid"].as_u64() == Some(pid))?;
-    own["address"].as_str().map(str::to_owned)
 }
 
 /// Opens the window on the monitor under the mouse, as on Windows.
@@ -334,7 +327,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::hyprland::tests::FakeHyprland;
+    use hyprland::fake::FakeHyprland;
 
     const SHAPE: Shape = Shape { width: 760.0, height: 56.0, bar: 56.0, full: 480.0, pixels_per_point: 1.5 };
 

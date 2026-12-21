@@ -33,7 +33,9 @@ status line, dialogs and window that rPDF and rView share.
 rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
 keywords use too; [crates/fake-server](crates/fake-server/) stands in for both
 in their tests. [crates/resident](crates/resident/) is the socket to the one
-running copy that rAgents and rDictate each keep.
+running copy that rAgents, rDictate and rTasks each keep, and
+[crates/hyprland](crates/hyprland/) is Hyprland's sockets, for rLauncher and
+rTasks.
 
 ## Build and test
 

@@ -1,8 +1,9 @@
 //! Where rTasks keeps its files: the config, and a copy of the last tasks
 //! fetched, so the window has something to show before Todoist answers.
 //!
-//! Setting `RTASKS_HOME` moves both into that one folder, so a development
-//! copy never touches the real ones.
+//! Setting `RTASKS_HOME` moves both into that one folder, with the socket on
+//! Linux, so a development copy never touches the real ones nor hands its
+//! start to the real running copy.
 
 use std::env;
 use std::path::PathBuf;
@@ -21,6 +22,19 @@ pub fn cache_file() -> PathBuf {
     match home_override() {
         Some(home) => home.join("cache.json"),
         None => cache_root().join(APP_FOLDER).join("cache.json"),
+    }
+}
+
+/// Where a later start reaches the running copy (Linux): the runtime folder,
+/// which only this user can open and which is emptied at logout.
+#[cfg(target_os = "linux")]
+pub fn socket() -> PathBuf {
+    match home_override() {
+        Some(home) => home.join("rTasks.sock"),
+        None => match env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+            Some(folder) if folder.is_absolute() => folder.join("rTasks.sock"),
+            _ => cache_root().join(APP_FOLDER).join("rTasks.sock"),
+        },
     }
 }
 
