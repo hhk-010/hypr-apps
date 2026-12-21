@@ -1,0 +1,149 @@
+//! Which folders are projects: the git repositories tmux-sessionizer offers,
+//! found the way its `fd -t d -d 2 . ~/projects ~/linux-dotfiles` finds
+//! folders. A root that is a repository itself counts too, as repos.py has
+//! always counted `~/linux-dotfiles`. Hidden folders and links are left out,
+//! as `fd` leaves them out unless asked.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    /// The folder's own name, which repos.py reports.
+    pub name: String,
+    pub folder: PathBuf,
+    /// The tmux session tmux-sessionizer and the dotfiles' leader keys give
+    /// the folder, so all of them reach the same session.
+    pub session: String,
+}
+
+impl Project {
+    pub fn of(folder: PathBuf) -> Self {
+        let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        Self { session: session_name(&name), name, folder }
+    }
+}
+
+/// tmux reads `.` and `:` in a target as separators, so tmux-sessionizer
+/// writes them as `_`.
+pub fn session_name(folder_name: &str) -> String {
+    folder_name.replace(['.', ':'], "_")
+}
+
+/// Every repository in `roots`, in the order of the roots and then by path,
+/// each once, down to `depth` levels below its root.
+pub fn find(roots: &[PathBuf], depth: usize) -> Vec<Project> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let mut here = Vec::new();
+        if is_repository(root) {
+            here.push(root.clone());
+        }
+        walk(root, depth, &mut here);
+        here.sort();
+        for folder in here {
+            // Two roots can overlap, or one can be named twice.
+            let same = |known: &PathBuf| known == &folder || same_folder(known, &folder);
+            if !found.iter().any(same) {
+                found.push(folder);
+            }
+        }
+    }
+    found.into_iter().map(Project::of).collect()
+}
+
+fn walk(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if depth == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        // The entry's own type, so a link to a folder is not followed.
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        let hidden = entry.file_name().to_string_lossy().starts_with('.');
+        if !is_folder || hidden {
+            continue;
+        }
+        let path = entry.path();
+        if is_repository(&path) {
+            found.push(path.clone());
+        }
+        walk(&path, depth - 1, found);
+    }
+}
+
+/// A `.git` folder, or the `.git` file of a worktree or submodule, as
+/// repos.py checks.
+fn is_repository(folder: &Path) -> bool {
+    folder.join(".git").exists()
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repository(path: &Path) {
+        fs::create_dir_all(path.join(".git")).unwrap();
+    }
+
+    fn names(projects: &[Project], root: &Path) -> Vec<String> {
+        projects.iter().map(|project| project.folder.strip_prefix(root).unwrap().display().to_string()).collect()
+    }
+
+    #[test]
+    fn repositories_are_found_two_levels_down_in_order() {
+        let root = tempfile::tempdir().unwrap();
+        let projects = root.path().join("projects");
+        repository(&projects.join("zeta"));
+        repository(&projects.join("alpha"));
+        repository(&projects.join("work").join("api"));
+        repository(&projects.join("work").join("deep").join("too-deep"));
+        fs::create_dir_all(projects.join("notes")).unwrap();
+        let found = find(std::slice::from_ref(&projects), 2);
+        assert_eq!(names(&found, &projects), ["alpha", "work/api", "zeta"]);
+    }
+
+    #[test]
+    fn a_root_that_is_a_repository_counts_and_comes_first() {
+        let root = tempfile::tempdir().unwrap();
+        let dotfiles = root.path().join("linux-dotfiles");
+        repository(&dotfiles);
+        repository(&dotfiles.join("extras").join("vendored"));
+        let found = find(std::slice::from_ref(&dotfiles), 2);
+        assert_eq!(names(&found, &dotfiles), ["", "extras/vendored"]);
+        assert_eq!(found[0].name, "linux-dotfiles");
+    }
+
+    #[test]
+    fn hidden_folders_and_links_are_left_out() {
+        let root = tempfile::tempdir().unwrap();
+        let projects = root.path().join("projects");
+        repository(&projects.join(".cache").join("clone"));
+        repository(&root.path().join("elsewhere"));
+        fs::create_dir_all(&projects).unwrap();
+        std::os::unix::fs::symlink(root.path().join("elsewhere"), projects.join("linked")).unwrap();
+        repository(&projects.join("real"));
+        assert_eq!(names(&find(std::slice::from_ref(&projects), 2), &projects), ["real"]);
+    }
+
+    #[test]
+    fn roots_keep_their_order_and_a_folder_comes_once() {
+        let root = tempfile::tempdir().unwrap();
+        let (projects, dotfiles) = (root.path().join("projects"), root.path().join("linux-dotfiles"));
+        repository(&projects.join("app"));
+        repository(&dotfiles);
+        let found = find(&[dotfiles.clone(), projects.clone(), projects.clone(), root.path().join("missing")], 2);
+        let folders: Vec<&Path> = found.iter().map(|project| project.folder.as_path()).collect();
+        assert_eq!(folders, [dotfiles.as_path(), projects.join("app").as_path()]);
+    }
+
+    #[test]
+    fn the_session_is_the_folder_name_with_dots_and_colons_made_underscores() {
+        assert_eq!(Project::of(PathBuf::from("/p/site.github.io")).session, "site_github_io");
+        assert_eq!(session_name("a:b"), "a_b");
+    }
+}

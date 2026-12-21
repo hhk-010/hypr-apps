@@ -1,0 +1,38 @@
+# rProjects' settings. rProjects writes this file on its first run and reads it
+# again each time it starts; a line it cannot read leaves the defaults in place
+# and says so in the status line.
+
+[projects]
+# The folders whose git repositories are the projects, as tmux-sessionizer
+# looks in them: a folder that is a repository itself counts, and so does every
+# repository below it down to `depth` levels (1 is the folders right inside).
+# Hidden folders and links are left out, as `fd` leaves them out.
+roots = ["~/projects", "~/linux-dotfiles"]
+depth = 2
+
+[git]
+# How many repositories are read, or fetched, at the same time. One thread is
+# always kept for reading, so a long fetch never holds the counts back.
+threads = 6
+# A git command taking longer than this is stopped, and its project says so.
+read_timeout_seconds = 10
+fetch_timeout_seconds = 60
+
+[open]
+# What Enter runs to open a project in tmux. {session} is the tmux session's
+# name (the folder's name with . and : made _, as tmux-sessionizer names it)
+# and {folder} the project's folder, both quoted for the shell.
+command = "tmux-project open {session} {folder}"
+# The Hyprland workspace to go to first, as the dotfiles' leader keys do before
+# they open a project (WS_CODE). 0: stay on the workspace shown.
+workspace = 1
+# Then the terminal window with this class is focused, which also hides the
+# popup. Empty: no window is focused.
+terminal_class = "tui.code"
+
+[agents]
+# rAgents' state file, where the Claude Code sessions come from. Empty: where
+# rAgents writes it (~/.local/state/rAgents/state.json, or in RAGENTS_HOME).
+# `a` goes to a session as rAgents' popup does: it chooses the session's tmux
+# window and pane, then runs [open]'s command with that pane's session.
+state_file = ""
