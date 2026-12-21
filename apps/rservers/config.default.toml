@@ -1,0 +1,52 @@
+# rServers' settings. rServers writes this file on its first run and reads it
+# again each time it starts; a line it cannot read leaves the defaults in place
+# and says so in the status line.
+
+[asking]
+# Seconds between two rounds of asking every server, the bar's half minute.
+# rServers also asks at once when it opens, when its window comes back into
+# view, on r, and a few times quickly after a command.
+every_seconds = 30
+
+[tailscale]
+# A system unit: wanted on a machine where it is enabled or running.
+unit = "tailscaled.service"
+# Tailscale has no page on this machine; Enter opens its admin console.
+page = "https://login.tailscale.com/admin/machines"
+
+[jellyfin]
+unit = "jellyfin.service"
+# Its public info and its page (/web/) are on this port.
+port = 8096
+
+[sunshine]
+# A user unit, which s, S and R start, stop and restart.
+unit = "app-dev.lizardbyte.app.Sunshine.service"
+# The game-stream port, which says whether a stream is running; the web page
+# is one port up.
+port = 47989
+
+[stack]
+# media-stack's user unit: the download stack is wanted where it is enabled
+# or running, or where Gluetun answers (started by hand).
+unit = "media-stack.service"
+# The script whose start, stop, restart and check the keys run.
+command = "~/.local/bin/media-stack"
+# Where the stack keeps each app's settings: Sonarr's and Radarr's API keys
+# are read from sonarr/config.xml and radarr/config.xml there.
+settings = "~/.local/share/media-stack"
+# The ports compose.yaml publishes on 127.0.0.1.
+gluetun_port = 8000
+qbittorrent_port = 8080
+sonarr_port = 8989
+radarr_port = 7878
+prowlarr_port = 9696
+
+[pages]
+# Enter opens a server's page as a Chrome app window, as the bar's icons do:
+# the window if it is open, else started on this workspace (Media).
+workspace = 5
+# The command that opens a page as an app window; the address goes after it.
+app = "uwsm app -- google-chrome-stable --profile-directory=Default --app="
+# What opens a page that has no app window of its own (Tailscale's).
+browser = "xdg-open"
