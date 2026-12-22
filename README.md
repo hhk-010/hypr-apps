@@ -26,18 +26,19 @@ the same name in lower case, as Cargo requires.
 ## Layout
 
 The repo is one Cargo workspace. Every folder in `apps/` is a program with its
-own README, `install.ps1` (and `install.sh` for Linux) and tests. Cargo builds all of them into the shared
+own README, `install.sh` and tests; the four that also run on Windows (rLauncher,
+rPDF, rView, rTasks) have an `install.ps1` too. Cargo builds all of them into the shared
 `target` folder at the root, and the release settings in the root `Cargo.toml`
 apply to all of them.
 
 Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
-status line, dialogs and window that rPDF and rView share, and behind its
-`gpui` feature the status line, hints and key reader of the apps drawn with
+status line, dialogs and window that rPDF and rView share, whose egui half
+rShelf and rAgents draw with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
 GPUI (rTasks, rServers, rProjects, rKeys, rWalls).
 [crates/bitwarden](crates/bitwarden/) and [crates/todoist](crates/todoist/) are
 rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
-keywords use too; [crates/fake-server](crates/fake-server/) stands in for both
+keywords use too, and rShelf reads its AniList token through the first; [crates/fake-server](crates/fake-server/) stands in for both
 in their tests. [crates/resident](crates/resident/) is the socket to the one
 running copy that rAgents, rDictate, rTasks, rServers and rProjects each keep,
 and [crates/hyprland](crates/hyprland/) is Hyprland's sockets, for rLauncher,
@@ -70,6 +71,7 @@ To install or update an app, run its `install.ps1` on Windows, for example
 
 ## Configs and keys
 
-The apps' configs and the hotkeys that open them belong to the dotfiles repo
-(`D:\Projects\windows-dotfiles`), which links configs into place and binds keys
-for every program on this PC.
+The apps' configs and the hotkeys that open them belong to the dotfiles repos,
+not here: `D:\Projects\windows-dotfiles` on Windows and the linux-dotfiles repo
+on Linux, where the Linux-only apps are configured. They link configs into place
+and bind keys for every program on this PC.
