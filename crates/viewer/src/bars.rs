@@ -114,7 +114,9 @@ mod painted {
     /// `text` cut to fit `room` as `width` measures it, with an ellipsis where
     /// it was cut: at the end, or at the start when `keep_end`.
     pub(super) fn shortened(text: &str, room: f32, keep_end: bool, width: impl Fn(&str) -> f32) -> String {
-        if width(text) <= room {
+        // Nothing to cut, however little room: a status line squeezed under
+        // its counts must not panic on an empty left text.
+        if text.is_empty() || width(text) <= room {
             return text.to_owned();
         }
         let cuts: Vec<usize> = text.char_indices().map(|(at, _)| at).chain([text.len()]).collect();
@@ -203,6 +205,8 @@ mod tests {
         assert_eq!(painted::shortened("/a long search", 8.0, true, width), "… search");
         assert_eq!(painted::shortened("äöü", 2.0, false, width), "ä…");
         assert_eq!(painted::shortened("abc", 0.0, false, width), "…");
+        let wide_empty = |_: &str| 1.0;
+        assert_eq!(painted::shortened("", -40.0, true, wide_empty), "");
     }
 
     #[test]
