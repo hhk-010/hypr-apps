@@ -34,14 +34,9 @@ impl Noctalia {
     }
 
     fn ask(&self, words: &[&str]) -> Result<String, String> {
-        let mut child = Command::new(&self.program)
-            .arg("msg")
-            .args(words)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("Could not run noctalia: {error}"))?;
+        let mut command = Command::new(&self.program);
+        command.arg("msg").args(words).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = spawn(&mut command).map_err(|error| format!("Could not run noctalia: {error}"))?;
         let (stdout, stderr) = (read_all(child.stdout.take()), read_all(child.stderr.take()));
         let deadline = Instant::now() + self.limit;
         let status = loop {
@@ -88,6 +83,23 @@ impl Noctalia {
         let answer = self.ask(&["wallpaper-get", connector]).ok()?;
         let line = answer.lines().next()?.trim();
         (!line.is_empty()).then(|| crate::paths::expand(line))
+    }
+}
+
+/// Starts `command`, trying again for a moment while its file is busy, as
+/// rServers does: a script just written (the tests' stand-in for noctalia)
+/// can still be open in a process another thread is starting at that moment,
+/// and Linux refuses to run a file open for writing.
+fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(25));
+            }
+            started => return started,
+        }
     }
 }
 
