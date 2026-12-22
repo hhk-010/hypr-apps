@@ -330,7 +330,7 @@ mod tests {
         Place {
             tmux: Some("/tmp/tmux-1000/default,812,0".to_owned()),
             pane: Some("%3".to_owned()),
-            project_dir: Some("/home/me/projects/personal-apps".to_owned()),
+            project_dir: Some("/home/me/projects/hypr-apps".to_owned()),
         }
     }
 
@@ -405,14 +405,14 @@ mod tests {
         let mut sessions = Sessions::default();
         let prompt =
             HookEvent { prompt: Some("\n  Fix the bar\nand the popup".to_owned()), ..event("UserPromptSubmit") };
-        let change = sessions.apply(&prompt, &in_tmux(), Some("personal-apps-1".to_owned()), 5).unwrap();
-        assert_eq!(change.key, "personal-apps-1");
-        let session = sessions.get("personal-apps-1").unwrap();
-        assert_eq!((session.project.as_str(), session.prompt.as_deref()), ("personal-apps", Some("Fix the bar")));
+        let change = sessions.apply(&prompt, &in_tmux(), Some("hypr-apps-1".to_owned()), 5).unwrap();
+        assert_eq!(change.key, "hypr-apps-1");
+        let session = sessions.get("hypr-apps-1").unwrap();
+        assert_eq!((session.project.as_str(), session.prompt.as_deref()), ("hypr-apps", Some("Fix the bar")));
         assert_eq!(session.pane, Some(Pane { socket: "/tmp/tmux-1000/default".to_owned(), pane: "%3".to_owned() }));
         // Later events keep the name and pane even without them.
         sessions.apply(&event("Stop"), &Place::default(), None, 6);
-        assert_eq!(sessions.get("personal-apps-1").unwrap().state, State::Done);
+        assert_eq!(sessions.get("hypr-apps-1").unwrap().state, State::Done);
         assert_eq!(sessions.iter().count(), 1);
     }
 

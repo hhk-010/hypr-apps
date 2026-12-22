@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(heading_of("-- 7. Media and hardware keys"), Some((7, "Media and hardware keys".into())));
         assert_eq!(heading_of("-- 2. Windows (and the scratchpad)"), Some((2, "Windows".into())));
         let voice =
-            "-- 4. Voice typing: rDictate (~/projects/personal-apps, apps/rdictate) keeps Whisper's model in memory";
+            "-- 4. Voice typing: rDictate (~/projects/hypr-apps, apps/rdictate) keeps Whisper's model in memory";
         assert_eq!(heading_of(voice), Some((4, "Voice typing".into())));
         assert_eq!(heading_of("-- Keymap ----"), None);
         assert_eq!(heading_of("--   SUPER + letter  apps"), None);

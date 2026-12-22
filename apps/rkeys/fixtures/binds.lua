@@ -63,7 +63,7 @@ bind(super("SHIFT + bracketleft"),  hl.dsp.window.move({ workspace = "e-1" }), {
 bind(super("SHIFT + bracketright"), hl.dsp.window.move({ workspace = "e+1" }), { description = "Send window to the next workspace" })
 bind(super("mouse_down"),   hl.dsp.focus({ workspace = "e+1" }), { description = "Next workspace" })
 bind(super("mouse_up"),     hl.dsp.focus({ workspace = "e-1" }), { description = "Previous workspace" })
--- 4. Voice typing: rDictate (~/projects/personal-apps, apps/rdictate) keeps Whisper's model in memory
+-- 4. Voice typing: rDictate (~/projects/hypr-apps, apps/rdictate) keeps Whisper's model in memory
 bind("code:196", script("rDictate --start"), { description = "Hold Right Alt: talk (push-to-talk)" })
 bind("code:196", script("rDictate --stop"),  { description = "Release Right Alt: type what you said", release = true })
 

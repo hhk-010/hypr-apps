@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn the_search_wants_every_word_in_the_name_branch_or_folder() {
-        let mut board = board(&["/home/me/projects/personal-apps", "/home/me/linux-dotfiles", "/srv/site"]);
+        let mut board = board(&["/home/me/projects/hypr-apps", "/home/me/linux-dotfiles", "/srv/site"]);
         let (folder, generation) = board.start_read(2).unwrap();
         board.take_read(&folder, generation, Ok(state("feature/Login", 0, 0, 0)));
         let matching = |query: &str| -> Vec<usize> {

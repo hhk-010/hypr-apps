@@ -52,7 +52,7 @@ def main():
     severities = collections.Counter(f["severity"] for f in items)
     verdicts = collections.Counter(f["verdict"] for f in items)
     merged = len(result["kept"]) - len(items)
-    lines = [f"# Audit of personal-apps, {a.date}\n"]
+    lines = [f"# Audit of hypr-apps, {a.date}\n"]
     lines.append(
         f"{found} findings came back. The checkers refuted {len(result['refuted'])} (listed at the end), and {merged} "
         f"repeated an issue another reviewer had also found and are merged here, which leaves **{len(items)}**: "

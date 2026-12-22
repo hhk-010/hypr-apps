@@ -1,9 +1,9 @@
-# personal-apps
+# hypr-apps
 
 Small programs written to replace apps that do too much, for Linux under
-Hyprland on Wayland. Each one does only the part that gets used,
-follows the same keys as the rest of the desktop, and is built for this PC
-rather than for sharing.
+Hyprland on Wayland. Each one does only the part that gets used and follows the
+same keys as the rest of the desktop. They began as one person's apps, so some
+still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 
 | App                          | Replaces             | What it does                                        |
 | ---------------------------- | -------------------- | --------------------------------------------------- |

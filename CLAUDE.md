@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Small programs in Rust for Linux under Hyprland on Wayland (with the Noctalia shell), each replacing
-an app that does too much and built for this one PC. It is one Cargo workspace: every folder in `apps/` is a
-program with its own `Cargo.toml`, `README.md`, `install.sh` and tests. The release profile lives only in the root
+an app that does too much. They were built for hhk's PC and are meant to be shared with teammates. It is one Cargo
+workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `README.md`, `install.sh` and tests. The release profile lives only in the root
 `Cargo.toml`, because Cargo reads profiles from the workspace root. Code shared by two apps goes into a crate under
 `crates/` once a second app needs it, not before.
 

@@ -187,8 +187,8 @@ mod tests {
 
     #[test]
     fn the_command_gets_the_session_and_folder_quoted() {
-        let command = command("tmux-project open {session} {folder}", "personal-apps", "/home/me/it's here");
-        assert_eq!(command, r"tmux-project open 'personal-apps' '/home/me/it'\''s here'");
+        let command = command("tmux-project open {session} {folder}", "hypr-apps", "/home/me/it's here");
+        assert_eq!(command, r"tmux-project open 'hypr-apps' '/home/me/it'\''s here'");
     }
 
     #[test]

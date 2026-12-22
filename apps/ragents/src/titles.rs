@@ -76,11 +76,11 @@ mod tests {
         writeln!(file, r#"{{"type":"user","message":{{"content":"say \"customTitle\":\"no\""}}}}"#).unwrap();
         let mut titles = Titles::default();
         assert_eq!(titles.of(&path), None);
-        writeln!(file, r#"{{"type":"custom-title","customTitle":"personal-apps-1","sessionId":"s1"}}"#).unwrap();
-        assert_eq!(titles.of(&path).as_deref(), Some("personal-apps-1"));
+        writeln!(file, r#"{{"type":"custom-title","customTitle":"hypr-apps-1","sessionId":"s1"}}"#).unwrap();
+        assert_eq!(titles.of(&path).as_deref(), Some("hypr-apps-1"));
         // Half a line is left for next time.
         write!(file, r#"{{"type":"custom-title","customTitle":"ren"#).unwrap();
-        assert_eq!(titles.of(&path).as_deref(), Some("personal-apps-1"));
+        assert_eq!(titles.of(&path).as_deref(), Some("hypr-apps-1"));
         writeln!(file, r#"amed"}}"#).unwrap();
         assert_eq!(titles.of(&path).as_deref(), Some("renamed"));
         assert_eq!(titles.of(&folder.path().join("missing.jsonl")), None);

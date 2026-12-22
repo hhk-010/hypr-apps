@@ -268,7 +268,7 @@ mod tests {
                 session_id: "s1".to_owned(),
                 hook_event_name: name.to_owned(),
                 notification_type: notification.map(str::to_owned),
-                cwd: Some("/p/personal-apps".to_owned()),
+                cwd: Some("/p/hypr-apps".to_owned()),
                 ..HookEvent::default()
             }),
             place: Place {

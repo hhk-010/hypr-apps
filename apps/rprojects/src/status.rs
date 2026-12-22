@@ -66,10 +66,10 @@ mod tests {
     #[test]
     fn the_shape_is_repos_pys_to_the_byte() {
         let failed = (Project::of(PathBuf::from("/p/broken")), Err("not a git repository".to_owned()));
-        let all = [read("linux-dotfiles", "main", 3, 0), failed, read("personal-apps", "(detached)", 0, 2)];
+        let all = [read("linux-dotfiles", "main", 3, 0), failed, read("hypr-apps", "(detached)", 0, 2)];
         assert_eq!(
             json(&all),
-            r#"{"repos": [{"name": "linux-dotfiles", "branch": "main", "changed": 3, "unpushed": 0}, {"name": "personal-apps", "branch": "(detached)", "changed": 0, "unpushed": 2}]}"#
+            r#"{"repos": [{"name": "linux-dotfiles", "branch": "main", "changed": 3, "unpushed": 0}, {"name": "hypr-apps", "branch": "(detached)", "changed": 0, "unpushed": 2}]}"#
         );
         assert_eq!(json(&[]), r#"{"repos": []}"#);
     }
