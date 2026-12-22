@@ -502,6 +502,8 @@ mod tests {
     /// checks it lands that many frames of its 25 a second away.
     fn step_and_check(frames: i32) {
         let mut player = player();
+        // A lavfi source cannot seek, so a step back goes through mpv's cache.
+        player.set("cache", "yes").unwrap();
         player.load(Path::new(TEST_VIDEO)).unwrap();
         wait_for(&player, |event| *event == Event::Loaded);
         let start = Instant::now();
