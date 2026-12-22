@@ -60,6 +60,9 @@ pub struct Threads {
 
 pub struct ProjectsWindow {
     config: Config,
+    /// Read again when the window is shown, if it changed: the running copy
+    /// may stay up for days.
+    config_file: settings::Watched,
     pool: Pool,
     replies: Receiver<Reply>,
     board: Board,
@@ -96,6 +99,7 @@ impl ProjectsWindow {
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
+                this.read_config_again();
                 this.refresh_if_stale(STALE);
                 cx.notify();
             }
@@ -115,6 +119,7 @@ impl ProjectsWindow {
                 while shows.recv().await.is_ok() {
                     // A start asked for the window: what it shows should be now's.
                     let shown = this.update(cx, |this, cx| {
+                        this.read_config_again();
                         this.refresh_if_stale(Duration::from_secs(2));
                         cx.notify();
                     });
@@ -127,6 +132,7 @@ impl ProjectsWindow {
         }
         let mut this = Self {
             config,
+            config_file: settings::Watched::new(paths::config_file()),
             pool: threads.pool,
             replies: threads.replies,
             board: Board::default(),
@@ -156,6 +162,21 @@ impl ProjectsWindow {
             self.read_at = Some(Instant::now());
             self.pool.send(Request::Find);
         }
+    }
+
+    /// An edited config applies at once: the projects are looked for again
+    /// under its roots, and the status line says it was read. Only the number
+    /// of threads waits for the next start.
+    fn read_config_again(&mut self) {
+        let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
+        self.pool.configure(crate::pool::Setup::of(&config));
+        self.config = config;
+        self.message = Some(match problem {
+            Some(problem) => Message::Problem(problem),
+            None => Message::Note("config.toml read again".to_owned()),
+        });
+        self.read_at = None;
+        self.refresh();
     }
 
     fn refresh_if_stale(&mut self, stale: Duration) {

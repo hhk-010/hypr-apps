@@ -124,7 +124,9 @@ The token stays in memory only, never in a file. When Todoist turns it down
 | `lists.hidden_projects`    | `[]`                  | Projects left out of the lists, by id (the end of the project's address in Todoist); their tasks still show in labels, filters and search |
 
 A broken config never stops rTasks: the defaults stand in and the status line
-says what was wrong. Every start loads afresh from Todoist; the cache is only a
+says what was wrong, with the line it is on. The running copy reads the config
+again each time its window is shown, if it changed, and loads the lists again
+to apply it. Every start loads afresh from Todoist; the cache is only a
 head start, and the window shows **syncing…** until the load is done. Coming
 back to the window after a minute or more loads again.
 

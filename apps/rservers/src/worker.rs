@@ -67,6 +67,8 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct Worker {
     asks: Sender<Ask>,
+    /// The places and schedule of a config read again.
+    configured: Sender<(Places, Duration)>,
     jobs: Sender<Job>,
     commands: Commands,
     current: Current,
@@ -82,17 +84,18 @@ impl Worker {
         let wake: Wake = Arc::new(wake);
         let (outbox, replies) = channel();
         let (asks, asked) = channel();
+        let (configured, configurations) = channel();
         let (jobs, given) = channel();
         let commands = Commands::default();
         let current = Current::default();
         let send = sender(outbox.clone(), wake.clone());
-        thread::spawn(move || asker(&places, every, &asked, &send));
+        thread::spawn(move || asker(places, every, &asked, &configurations, &send));
         let send = sender(outbox.clone(), wake.clone());
         let after = asks.clone();
         let done = commands.clone();
         let running = current.clone();
         thread::spawn(move || runner(&given, &send, &after, &done, &running, &job_lock));
-        Self { asks, jobs, commands, current, outbox, wake, replies }
+        Self { asks, configured, jobs, commands, current, outbox, wake, replies }
     }
 
     /// The commands given and not yet finished, which outlive the window.
@@ -103,6 +106,12 @@ impl Worker {
     pub fn ask(&self, ask: Ask) {
         // The threads only stop when the window does.
         let _ = self.asks.send(ask);
+    }
+
+    /// Asks with these from now on, starting with a round now.
+    pub fn configure(&self, places: Places, every: Duration) {
+        let _ = self.configured.send((places, every));
+        self.ask(Ask::Now);
     }
 
     pub fn run(&self, job: Job) {
@@ -138,12 +147,22 @@ fn sender(outbox: Sender<Reply>, wake: Wake) -> impl Fn(Reply) -> bool {
     }
 }
 
-fn asker(places: &Places, every: Duration, asked: &Receiver<Ask>, send: &impl Fn(Reply) -> bool) {
+fn asker(
+    mut places: Places,
+    mut every: Duration,
+    asked: &Receiver<Ask>,
+    configurations: &Receiver<(Places, Duration)>,
+    send: &impl Fn(Reply) -> bool,
+) {
     let mut quick = 0;
     let mut hidden = false;
     let mut round = true;
     loop {
-        if round && (!send(Reply::Asking) || !send(Reply::Answered(Box::new(servers::ask(places, Detail::Full))))) {
+        // Sent before the ask that wakes this, so the round asks with them.
+        for (new_places, new_every) in configurations.try_iter() {
+            (places, every) = (new_places, new_every);
+        }
+        if round && (!send(Reply::Asking) || !send(Reply::Answered(Box::new(servers::ask(&places, Detail::Full))))) {
             return;
         }
         let first = match (quick > 0, hidden) {
@@ -394,6 +413,21 @@ mod tests {
         assert!(next_answer(&worker, Duration::from_secs(10)), "no first round");
         worker.ask(Ask::Now);
         assert!(next_answer(&worker, Duration::from_secs(10)), "no round on asking");
+    }
+
+    #[test]
+    fn a_config_read_again_asks_at_once_and_then_on_its_own_schedule() {
+        let folder = tempfile::tempdir().unwrap();
+        let worker = Worker::spawn(
+            quiet_places(folder.path()),
+            Duration::from_secs(3600),
+            folder.path().join("job.lock"),
+            || {},
+        );
+        assert!(next_answer(&worker, Duration::from_secs(10)), "no first round");
+        worker.configure(quiet_places(folder.path()), Duration::from_millis(100));
+        assert!(next_answer(&worker, Duration::from_secs(10)), "no round on reading the config");
+        assert!(next_answer(&worker, Duration::from_secs(10)), "the new schedule was not kept");
     }
 
     #[test]

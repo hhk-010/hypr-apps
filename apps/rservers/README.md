@@ -144,7 +144,10 @@ it. Gluetun has no page.
 ## Config
 
 `~/.config/rServers/config.toml` (or `$RSERVERS_HOME/config.toml`), written
-from `config.default.toml` on the first run and read at each start. A line
+from `config.default.toml` on the first run and read at each start. The running
+copy reads it again each time its window is shown, if it changed, and asks the
+servers again at once as it now says; the status line says **config.toml read
+again**. A line
 rServers cannot read leaves the defaults in place and says so in the status
 line, with the line it is on; `--status` then uses the defaults too, and says
 why on stderr.

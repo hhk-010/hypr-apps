@@ -351,7 +351,9 @@ only names its files through it, so never build an XDG path in an app. `settings
 one way: a missing file is written from the app's `config.default.toml` (compiled in with `include_str!`), and a
 broken one never stops the app; the defaults stand in and the problem names the line. `settings::parse` is the same
 reading for a test that the default file matches `Config::default()`, and `settings::modified` the mtime that a
-running copy compares to read the file again. Each app keeps its own structs and its own checks after reading
+running copy compares to read the file again. rTasks, rServers and rProjects keep a `settings::Watched` and read the
+config again each time the window is shown, if it changed, pushing each part to the thread that uses it, so a new
+option there must be wired into that app's `read_config_again` to apply without a restart. Each app keeps its own structs and its own checks after reading
 (rWalls' Wallhaven values). rTasks builds for Windows, so the crate must too.
 
 ## Conventions

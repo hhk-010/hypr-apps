@@ -14,5 +14,5 @@
 mod config;
 mod home;
 
-pub use config::{load, modified, parse};
+pub use config::{Watched, load, modified, parse};
 pub use home::{Home, cache_root, config_root, expand, expand_in, home_folder, state_root};

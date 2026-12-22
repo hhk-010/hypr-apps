@@ -79,8 +79,6 @@ fn main() -> ExitCode {
 
 #[cfg(target_os = "linux")]
 fn popup() {
-    use std::time::Duration;
-
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
     // Without a console a crash would close the window without a word.
@@ -96,7 +94,7 @@ fn popup() {
     let config = config::load(&paths::config_file());
     let home = paths::home();
     let places = servers::Places::of(&config.0, &home);
-    let every = Duration::from_secs(config.0.asking.every_seconds.max(1));
+    let every = config.0.asking.every();
     // One wake-up waiting is enough: the window takes every reply when it wakes.
     let (wake, woken) = async_channel::bounded(1);
     let worker = worker::Worker::spawn(places, every, paths::job_lock(), move || _ = wake.try_send(()));

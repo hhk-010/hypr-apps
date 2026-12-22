@@ -73,6 +73,13 @@ impl Default for Asking {
     }
 }
 
+impl Asking {
+    /// Between the rounds, a second at the least.
+    pub fn every(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.every_seconds.max(1))
+    }
+}
+
 impl Default for Tailscale {
     fn default() -> Self {
         Self { unit: "tailscaled.service".to_owned(), page: "https://login.tailscale.com/admin/machines".to_owned() }

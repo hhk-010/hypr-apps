@@ -59,6 +59,11 @@ pub enum Request {
     Unlock {
         password: String,
     },
+    /// Bitwarden's port and item from a config read again.
+    Configure {
+        bitwarden_port: u16,
+        bitwarden_item: String,
+    },
 }
 
 impl Request {
@@ -245,6 +250,15 @@ impl Worker {
             Request::Add { text } => send(Reply::Added(self.call(|todoist| todoist.quick_add(&text)))),
             Request::Unlock { password } => {
                 send(Reply::Unlocked(self.bitwarden.unlock(&password).map_err(Trouble::Bitwarden)))
+            }
+            Request::Configure { bitwarden_port, bitwarden_item } => {
+                // The token came from the old item or server, so it is read again.
+                if (bitwarden_port, &bitwarden_item) != (self.setup.bitwarden_port, &self.setup.bitwarden_item) {
+                    self.bitwarden = Bitwarden::new(bitwarden_port);
+                    self.token = None;
+                    (self.setup.bitwarden_port, self.setup.bitwarden_item) = (bitwarden_port, bitwarden_item);
+                }
+                true
             }
         }
     }
@@ -458,5 +472,27 @@ mod tests {
             .map(|request| request.header("authorization").unwrap_or_default().to_owned())
             .collect();
         assert_eq!(tokens, ["Bearer t", "Bearer t", "Bearer new"]);
+    }
+
+    #[test]
+    fn a_config_read_again_reads_the_token_from_its_own_item() {
+        let first = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let other = serde_json::json!({ "success": true, "data": { "data": [{ "name": "Other", "notes": "o" }] } });
+        let second = FakeServer::start(vec![Canned::json(200, other)]);
+        let api =
+            FakeServer::start(vec![Canned::json(200, serde_json::json!({})), Canned::json(200, serde_json::json!({}))]);
+        let folder = tempfile::tempdir().unwrap();
+        let (requests, replies, _finish) = spawn(setup(&api, &first, folder.path().join("cache.json")), || {});
+        requests.send(Request::Close { id: "1".into() }).unwrap();
+        assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
+        requests.send(Request::Configure { bitwarden_port: second.port(), bitwarden_item: "Other".into() }).unwrap();
+        requests.send(Request::Close { id: "2".into() }).unwrap();
+        assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
+        let tokens: Vec<_> = api
+            .requests()
+            .iter()
+            .map(|request| request.header("authorization").unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(tokens, ["Bearer t", "Bearer o"]);
     }
 }

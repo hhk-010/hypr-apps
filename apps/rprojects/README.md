@@ -88,8 +88,11 @@ bar counts), those behind, and the sessions waiting.
 ## Config
 
 `~/.config/rProjects/config.toml`, written from `config.default.toml` on the
-first run and read at each start. A mistake in it never stops rProjects: the
-defaults stand in and the status line says what was wrong.
+first run and read at each start. The running copy reads it again each time
+its window is shown, if it changed, and looks for the projects again under its
+roots; only `git.threads` waits for the next start. A mistake in it never stops
+rProjects: the defaults stand in and the status line says what was wrong, with
+the line it is on.
 
 | Option | Default | What it does |
 | --- | --- | --- |

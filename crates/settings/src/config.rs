@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
@@ -47,6 +47,34 @@ pub fn parse<T: DeserializeOwned>(text: &str) -> Result<T, String> {
 /// again; `None` when there is no file to read.
 pub fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
+}
+
+/// A config file a running copy reads again when it has changed, as a popup
+/// does each time it is shown: an edit then applies without quitting it.
+#[derive(Debug, Clone)]
+pub struct Watched {
+    path: PathBuf,
+    read: Option<SystemTime>,
+}
+
+impl Watched {
+    /// Made once the file has been read (and written, had it been missing).
+    pub fn new(path: PathBuf) -> Watched {
+        let read = modified(&path);
+        Watched { path, read }
+    }
+
+    /// What `load` gives for the file, if it changed since it was last read;
+    /// it counts as read from then on, the default file `load` may write
+    /// included.
+    pub fn read_again<R>(&mut self, load: impl FnOnce(&Path) -> R) -> Option<R> {
+        if modified(&self.path) == self.read {
+            return None;
+        }
+        let loaded = load(&self.path);
+        self.read = modified(&self.path);
+        Some(loaded)
+    }
 }
 
 #[cfg(test)]
@@ -113,6 +141,25 @@ mod tests {
         assert_eq!(config, Config::default());
         assert!(problem.unwrap().starts_with("Could not read"));
         assert_eq!(modified(&folder.path().join("none.toml")), None);
+    }
+
+    #[test]
+    fn a_watched_file_is_read_again_only_once_it_changes() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("config.toml");
+        fs::write(&path, "[part]\nport = 2\n").unwrap();
+        let mut watched = Watched::new(path.clone());
+        assert_eq!(watched.read_again(|path| load::<Config>(path, DEFAULT_FILE)), None);
+        fs::write(&path, "[part]\nport = 3\n").unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
+        let (config, problem) = watched.read_again(|path| load::<Config>(path, DEFAULT_FILE)).unwrap();
+        assert_eq!((config.part.port, problem), (3, None));
+        assert_eq!(watched.read_again(|path| load::<Config>(path, DEFAULT_FILE)), None);
+        // Gone: read again once, which writes the default file, and then not.
+        fs::remove_file(&path).unwrap();
+        assert_eq!(watched.read_again(|path| load::<Config>(path, DEFAULT_FILE)), Some((Config::default(), None)));
+        assert_eq!(watched.read_again(|path| load::<Config>(path, DEFAULT_FILE)), None);
     }
 
     #[test]

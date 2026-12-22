@@ -23,7 +23,7 @@ use crate::footer::{self, Context as Hints};
 use crate::jobs;
 use crate::keys::{Action, Input, Keys, input_of};
 use crate::open::page_of;
-use crate::servers::Servers;
+use crate::servers::{Places, Servers};
 use crate::worker::{Ask, Reply, Worker};
 
 /// The palette's green, for a server that is on: the viewers have no green of
@@ -60,6 +60,9 @@ pub struct Threads {
 
 pub struct ServerWindow {
     config: Config,
+    /// Read again when the window is shown, if it changed: the running copy
+    /// may stay up for days.
+    config_file: settings::Watched,
     home: PathBuf,
     worker: Worker,
     servers: Option<Servers>,
@@ -91,6 +94,7 @@ impl ServerWindow {
         // Out of view, nobody reads the rounds, so the schedule waits for it.
         cx.observe_window_activation(window, |this, window, _| {
             if window.is_window_active() {
+                this.read_config_again();
                 this.worker.ask(Ask::Shown);
                 this.ask_if_stale();
             } else {
@@ -102,6 +106,7 @@ impl ServerWindow {
             cx.spawn_in(window, async move |this, cx| {
                 while shown.recv().await.is_ok() {
                     let shown = |this: &mut Self, _: &mut Context<Self>| {
+                        this.read_config_again();
                         this.worker.ask(Ask::Shown);
                         this.ask_if_stale();
                     };
@@ -123,6 +128,7 @@ impl ServerWindow {
         .detach();
         Self {
             config,
+            config_file: settings::Watched::new(crate::paths::config_file()),
             home,
             worker: threads.worker,
             servers: None,
@@ -139,6 +145,19 @@ impl ServerWindow {
             rows_on_screen: 8,
             focus,
         }
+    }
+
+    /// An edited config applies at once: the servers are asked again where
+    /// and as often as it now says, and the status line says it was read.
+    fn read_config_again(&mut self) {
+        let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
+        self.worker.configure(Places::of(&config, &self.home), config.asking.every());
+        self.asking = true;
+        self.config = config;
+        self.message = Some(match problem {
+            Some(problem) => Message::Problem(problem),
+            None => Message::Note("config.toml read again".to_owned()),
+        });
     }
 
     /// The window came back into view: an old answer is asked again.

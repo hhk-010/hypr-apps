@@ -90,6 +90,9 @@ pub struct Worker {
 pub struct TaskWindow {
     mode: Mode,
     config: Config,
+    /// Read again when the window is shown, if it changed: the running copy
+    /// may stay up for days.
+    config_file: settings::Watched,
     requests: Requests,
     replies: Receiver<Reply>,
     board: Board,
@@ -132,6 +135,7 @@ impl TaskWindow {
         window.focus(&focus, cx);
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
+                this.read_config_again();
                 this.refresh_if_stale(cx);
             }
         })
@@ -158,6 +162,7 @@ impl TaskWindow {
         let mut this = Self {
             mode,
             config,
+            config_file: settings::Watched::new(crate::paths::config_file()),
             requests: worker.requests,
             replies: worker.replies,
             selected: board.lists.first().map(|list| list.key.clone()),
@@ -412,8 +417,26 @@ impl TaskWindow {
                 self.load();
             }
         }
+        self.read_config_again();
         self.refresh_if_stale(cx);
         cx.notify();
+    }
+
+    /// An edited config applies at once: Bitwarden's item is read where it now
+    /// says, the lists are loaded again to hide the projects it now names,
+    /// and the status line says it was read.
+    fn read_config_again(&mut self) {
+        let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
+        self.send(Request::Configure {
+            bitwarden_port: config.bitwarden.port,
+            bitwarden_item: config.bitwarden.item.clone(),
+        });
+        self.config = config;
+        self.loaded_at = None;
+        self.message = Some(match problem {
+            Some(problem) => Message::Problem(problem),
+            None => Message::Note("config.toml read again".to_owned()),
+        });
     }
 
     /// Opens the list of the task `--task` asked for, with the task
