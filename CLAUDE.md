@@ -253,8 +253,6 @@ The parts that span several files:
 - **The popup** (`app.rs`) reads the state file twice a second and asks the running copy only to forget a session.
   Enter selects the pane in tmux, runs the config's `open` (`tmux-project open`), and focuses the terminal through
   Hyprland's socket (`crates/hyprland`).
-- **Linux only**: on other systems it builds as a stub, and its dependencies are `cfg(unix)`, so the workspace still
-  builds for Windows.
 
 ## rDictate architecture
 

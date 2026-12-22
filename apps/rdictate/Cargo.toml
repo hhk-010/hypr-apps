@@ -8,7 +8,7 @@ description = "Voice typing: hold a key, talk, and what you said is typed into t
 name = "rDictate"
 path = "src/main.rs"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 cpal = "0.18.2"
 # The real keyboard's layout, asked on Hyprland's socket; shared with rAgents,
 # rLauncher and the GPUI apps.

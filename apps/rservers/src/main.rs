@@ -4,51 +4,29 @@
 //! icons read, the line the dotfiles' servers.py printed. One copy of the
 //! window runs per home: starting it again shows the running one.
 
-#[cfg(target_os = "linux")]
 mod app;
-#[cfg(target_os = "linux")]
 mod ask;
-#[cfg(target_os = "linux")]
 mod board;
-#[cfg(target_os = "linux")]
 mod config;
-#[cfg(target_os = "linux")]
 mod footer;
-#[cfg(target_os = "linux")]
 mod jobs;
-#[cfg(target_os = "linux")]
 mod keys;
-#[cfg(target_os = "linux")]
 mod open;
-#[cfg(target_os = "linux")]
 mod paths;
-#[cfg(target_os = "linux")]
 mod servers;
-#[cfg(target_os = "linux")]
 mod status;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod testing;
-#[cfg(target_os = "linux")]
 mod worker;
 
 use std::process::ExitCode;
 
-/// The workspace still builds for Windows, for the older apps, so rServers
-/// builds there too, as this.
-#[cfg(not(target_os = "linux"))]
-fn main() -> ExitCode {
-    eprintln!("rServers runs on Linux only.");
-    ExitCode::FAILURE
-}
-
-#[cfg(target_os = "linux")]
 const USAGE: &str = "rServers: the media stack and the servers in one popup.
 
   rServers            the popup: every server's state, the downloads and the queues
   rServers --status   prints the servers' state as one line of JSON, for the bar
 ";
 
-#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     use std::io::Write;
 
@@ -77,7 +55,6 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(target_os = "linux")]
 fn popup() {
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 

@@ -9,10 +9,7 @@ description = "The wallpaper picker: the wallpaper folder and Wallhaven's search
 name = "rWalls"
 path = "src/main.rs"
 
-# Only on Linux: rWalls sets the wallpaper through Noctalia and finds the
-# monitor through Hyprland. Elsewhere it builds as a stub, so the workspace
-# still builds for the older apps' Windows copies.
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 # The window's wake-ups from the threads, which it awaits on its own thread.
 async-channel = "2.5.0"
 # The window, drawn with GPUI as rTasks is, Wayland only. Its platform is named

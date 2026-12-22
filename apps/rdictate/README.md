@@ -142,9 +142,7 @@ The socket is `$XDG_RUNTIME_DIR/rDictate.sock`, reached through
 sends one word and nothing comes back, and a lock beside the socket keeps a
 second copy from starting. The model loads on the transcribing thread as soon
 as the copy starts, so a first press that starts the copy records at once and
-only its typing waits. On other systems than Linux rDictate builds as a stub
-that says so, only so the workspace still builds for the older apps' Windows
-copies.
+only its typing waits.
 
 ## Tests
 

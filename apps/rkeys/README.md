@@ -84,8 +84,8 @@ says what was wrong. `~/` in a path is the home folder.
 ## Install
 
 rKeys is a Rust program drawn with GPUI, like rTasks, so it needs Rust 1.100 or
-newer and a Vulkan driver (any Mesa or NVIDIA one). It runs on Linux only, as a
-Wayland program made for Hyprland; elsewhere it builds as a stub that says so.
+newer and a Vulkan driver (any Mesa or NVIDIA one). It is a Wayland
+program, made for Hyprland.
 
 ```sh
 ./install.sh

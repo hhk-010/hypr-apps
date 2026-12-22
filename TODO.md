@@ -28,7 +28,7 @@ and clippy passing after each.
       `main.rs`, `app.rs` and `paths.rs`.
 - [x] The shared crates, once no app needs their Windows half: `dialog/win32.rs` and the `windows` crate in `viewer`,
       `%APPDATA%` in `settings`, and the `cfg`s in `bitwarden`, `hyprland` and `resident`.
-- [ ] The stubs and `cfg`s in rAgents, rDictate, rServers, rProjects, rKeys and rWalls, and every
+- [x] The stubs and `cfg`s in rAgents, rDictate, rServers, rProjects, rKeys and rWalls, and every
       `[target.'cfg(...)'.dependencies]` table still left, which become plain `[dependencies]`.
 - [ ] The docs: the Windows parts of CLAUDE.md, the root README and the apps' READMEs, and the "twin of `install.ps1`"
       comments in the `.sh` scripts. At the end, `git grep -iE 'windows|win32|\.ps1|appdata'` should find only windows

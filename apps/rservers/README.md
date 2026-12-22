@@ -20,8 +20,7 @@ through Hyprland, showing the special workspace the popup key left it on, and
 asks every server again if its last answer is more than a few seconds old.
 `--status` never touches the running copy.
 
-Linux only, under Hyprland with Noctalia. Elsewhere it builds as a stub that
-says so, so the workspace still builds for the older apps' Windows copies.
+It is made for Hyprland with the Noctalia shell.
 
 ## Install
 

@@ -3,46 +3,24 @@
 //! the focused monitor's size, as the Noctalia plugin did, and Noctalia shows
 //! it. `rWalls --set <file>` does the same for one file, with no window.
 
-#[cfg(target_os = "linux")]
 mod app;
-#[cfg(target_os = "linux")]
 mod config;
-#[cfg(target_os = "linux")]
 mod crop;
-#[cfg(target_os = "linux")]
 mod footer;
-#[cfg(target_os = "linux")]
 mod grid;
-#[cfg(target_os = "linux")]
 mod keys;
-#[cfg(target_os = "linux")]
 mod local;
-#[cfg(target_os = "linux")]
 mod monitor;
-#[cfg(target_os = "linux")]
 mod noctalia;
-#[cfg(target_os = "linux")]
 mod paths;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod testing;
-#[cfg(target_os = "linux")]
 mod thumbs;
-#[cfg(target_os = "linux")]
 mod wallhaven;
-#[cfg(target_os = "linux")]
 mod worker;
 
 use std::process::ExitCode;
 
-/// The workspace still builds for Windows, for the older apps, so rWalls
-/// builds there too, as this.
-#[cfg(not(target_os = "linux"))]
-fn main() -> ExitCode {
-    eprintln!("rWalls runs on Linux only.");
-    ExitCode::FAILURE
-}
-
-#[cfg(target_os = "linux")]
 const USAGE: &str = "rWalls: the wallpaper picker.
 
   rWalls               the wallpaper folder's pictures, Tab for Wallhaven's
@@ -51,7 +29,6 @@ const USAGE: &str = "rWalls: the wallpaper picker.
   rWalls --help        this
 ";
 
-#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     // Without a terminal a crash would close the window without a word.
     viewer::dialog::report_panics("rWalls");
@@ -75,7 +52,6 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn setup(config: &config::Config) -> worker::Setup {
     worker::Setup {
         address: config.wallhaven.address.clone(),
@@ -88,7 +64,6 @@ fn setup(config: &config::Config) -> worker::Setup {
 }
 
 /// `--set`: the crop Enter makes, for a script or a key of its own.
-#[cfg(target_os = "linux")]
 fn set(file: &std::path::Path) -> ExitCode {
     let (config, problem) = config::load(&paths::config_file());
     if let Some(problem) = problem {
@@ -123,7 +98,6 @@ fn set(file: &std::path::Path) -> ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn window(tab: app::Tab) -> ExitCode {
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 

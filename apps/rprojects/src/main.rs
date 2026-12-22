@@ -5,42 +5,21 @@
 //! `tmux-project open` does. `rProjects --status` prints the JSON the bar's
 //! repos.py printed, for repos.luau.
 
-#[cfg(target_os = "linux")]
 mod agents;
-#[cfg(target_os = "linux")]
 mod app;
-#[cfg(target_os = "linux")]
 mod board;
-#[cfg(target_os = "linux")]
 mod config;
-#[cfg(target_os = "linux")]
 mod footer;
-#[cfg(target_os = "linux")]
 mod git;
-#[cfg(target_os = "linux")]
 mod keys;
-#[cfg(target_os = "linux")]
 mod open;
-#[cfg(target_os = "linux")]
 mod paths;
-#[cfg(target_os = "linux")]
 mod pool;
-#[cfg(target_os = "linux")]
 mod projects;
-#[cfg(target_os = "linux")]
 mod status;
 
 use std::process::ExitCode;
 
-/// The workspace still builds for Windows, for the older apps, so rProjects
-/// builds there too, as this.
-#[cfg(not(target_os = "linux"))]
-fn main() -> ExitCode {
-    eprintln!("rProjects runs on Linux only.");
-    ExitCode::FAILURE
-}
-
-#[cfg(target_os = "linux")]
 const USAGE: &str = "rProjects: every project and its git state.
 
   rProjects            the popup that lists the projects
@@ -48,7 +27,6 @@ const USAGE: &str = "rProjects: every project and its git state.
                        bar's repos.py did, and exits
 ";
 
-#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None => window(),
@@ -64,7 +42,6 @@ fn main() -> ExitCode {
 
 /// Reads every project at once and prints the JSON. Nothing is fetched, as
 /// repos.py fetched nothing.
-#[cfg(target_os = "linux")]
 fn status() -> ExitCode {
     let (config, problem) = config::load(&paths::config_file());
     if let Some(problem) = problem {
@@ -77,7 +54,6 @@ fn status() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(target_os = "linux")]
 fn window() {
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 

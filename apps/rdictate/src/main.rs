@@ -4,42 +4,21 @@
 //! that copy keeps Whisper's model in memory, so text comes soon after the
 //! key is let go.
 
-#[cfg(target_os = "linux")]
 mod audio;
-#[cfg(target_os = "linux")]
 mod config;
-#[cfg(target_os = "linux")]
 mod cue;
-#[cfg(target_os = "linux")]
 mod keyboard;
-#[cfg(target_os = "linux")]
 mod keymap;
-#[cfg(target_os = "linux")]
 mod layout;
-#[cfg(target_os = "linux")]
 mod microphone;
-#[cfg(target_os = "linux")]
 mod paths;
-#[cfg(target_os = "linux")]
 mod server;
-#[cfg(target_os = "linux")]
 mod text;
-#[cfg(target_os = "linux")]
 mod transcribe;
-#[cfg(target_os = "linux")]
 mod wav;
 
 use std::process::ExitCode;
 
-/// The workspace still builds for Windows, for the older apps, so rDictate
-/// builds there too, as this.
-#[cfg(not(target_os = "linux"))]
-fn main() -> ExitCode {
-    eprintln!("rDictate runs on Linux only.");
-    ExitCode::FAILURE
-}
-
-#[cfg(target_os = "linux")]
 const USAGE: &str = "rDictate: voice typing.
 
   rDictate --start             start recording (the push-to-talk key goes down)
@@ -52,7 +31,6 @@ const USAGE: &str = "rDictate: voice typing.
   rDictate --transcribe FILE   prints what Whisper hears in a WAV file
 ";
 
-#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     use server::Message;
 
@@ -96,7 +74,6 @@ fn main() -> ExitCode {
 }
 
 /// No running copy means nothing was recording.
-#[cfg(target_os = "linux")]
 fn quietly(sent: std::io::Result<()>) -> std::io::Result<()> {
     match sent {
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
@@ -109,7 +86,6 @@ fn quietly(sent: std::io::Result<()>) -> std::io::Result<()> {
 /// Presses take turns: a quick tap runs `--start` and `--stop` at once, and
 /// the stop must not slip past a start that is still bringing up the running
 /// copy.
-#[cfg(target_os = "linux")]
 fn press(socket: &std::path::Path, send: impl FnOnce(&std::path::Path) -> std::io::Result<()>) -> ExitCode {
     let turn = std::fs::File::create(socket.with_extension("press"));
     if let Ok(turn) = &turn {
@@ -125,7 +101,6 @@ fn press(socket: &std::path::Path, send: impl FnOnce(&std::path::Path) -> std::i
     }
 }
 
-#[cfg(target_os = "linux")]
 fn transcribe_file(file: &str) -> ExitCode {
     let (config, problem) = config::load(&paths::config_file());
     if let Some(problem) = problem {
@@ -151,7 +126,6 @@ fn transcribe_file(file: &str) -> ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn fail(problem: &str) -> ExitCode {
     eprintln!("rDictate: {problem}");
     ExitCode::FAILURE

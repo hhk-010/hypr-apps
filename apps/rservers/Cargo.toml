@@ -9,9 +9,7 @@ description = "The media stack and the servers in one popup: Tailscale, Jellyfin
 name = "rServers"
 path = "src/main.rs"
 
-# Only on Linux, under Hyprland: elsewhere it builds as a stub, so the
-# workspace still builds for the older apps' Windows copies.
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 # The worker threads' wake-ups, which the window awaits on its own thread.
 async-channel = "2.5.0"
 # The clock time of the last answer, on the status line.
@@ -39,7 +37,7 @@ ureq = { version = "3.6.0", default-features = false }
 # with the other apps; not their egui window.
 viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }
 hyprland = { path = "../../crates/hyprland", features = ["fake"] }
 tempfile = "3.27.0"

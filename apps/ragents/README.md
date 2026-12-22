@@ -156,9 +156,7 @@ beside it so two hooks that find no copy at once start only one. A copy
 started while another is stopping waits for it to let go of the lock, up to
 half a second, and takes over, so the hook that started it is not lost. A hook sends one JSON message
 and nothing comes back, so it is done in a few milliseconds, and Claude Code
-runs the hooks in order, so their events arrive in order. On other systems
-than Linux rAgents builds as a stub that says so, only so the workspace still
-builds for the older apps' Windows copies.
+runs the hooks in order, so their events arrive in order.
 
 ## Tests
 

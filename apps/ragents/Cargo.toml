@@ -9,9 +9,7 @@ description = "Claude Code's sessions and usage: hook events, tmux marks, chimes
 name = "rAgents"
 path = "src/main.rs"
 
-# Only on Linux: rAgents reaches its running copy through a Unix socket. Elsewhere it builds as a stub, so the
-# workspace still builds for the older apps' Windows copies.
-[target.'cfg(unix)'.dependencies]
+[dependencies]
 # Local times on the status line ("resets 3:40 PM").
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The socket to the running copy, shared with rDictate.
@@ -26,8 +24,6 @@ serde_json = "1.0.154"
 # The keys, the bars, the palette and the window, shared with rPDF, rView and rShelf.
 viewer = { path = "../../crates/viewer", default-features = false, features = ["egui"] }
 
-[target.'cfg(unix)'.dev-dependencies]
-hyprland = { path = "../../crates/hyprland", features = ["fake"] }
-
 [dev-dependencies]
+hyprland = { path = "../../crates/hyprland", features = ["fake"] }
 tempfile = "3.27.0"

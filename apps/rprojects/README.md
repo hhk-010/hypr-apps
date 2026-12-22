@@ -12,9 +12,7 @@ It replaces `tmux-sessionizer` for picking a project, and the bar's `repos.py`:
 `rProjects --status` prints the same JSON, to the byte, so `repos.luau` draws
 it unchanged.
 
-Linux only, for Hyprland with the Noctalia shell. On other systems it builds as
-a stub that says so, so the workspace still builds for the older apps' Windows
-copies.
+It is made for Hyprland with the Noctalia shell.
 
 ## Install
 

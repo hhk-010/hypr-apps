@@ -3,36 +3,17 @@
 //! submap, and tmux's noted binds, with Vim keys and `/` to search them all.
 //! It replaces the Noctalia keybinds plugin and `hypr-keybind-index`'s list.
 
-#[cfg(target_os = "linux")]
 mod app;
-#[cfg(target_os = "linux")]
 mod config;
-#[cfg(target_os = "linux")]
 mod footer;
-#[cfg(target_os = "linux")]
 mod hypr;
-#[cfg(target_os = "linux")]
 mod keys;
-#[cfg(target_os = "linux")]
 mod loader;
-#[cfg(target_os = "linux")]
 mod merge;
-#[cfg(target_os = "linux")]
 mod paths;
-#[cfg(target_os = "linux")]
 mod sheet;
-#[cfg(target_os = "linux")]
 mod tmux;
 
-/// The workspace still builds for Windows, for the older apps, so rKeys
-/// builds there too, as this.
-#[cfg(not(target_os = "linux"))]
-fn main() -> std::process::ExitCode {
-    eprintln!("rKeys runs on Linux only.");
-    std::process::ExitCode::FAILURE
-}
-
-#[cfg(target_os = "linux")]
 const USAGE: &str = "rKeys: a searchable sheet of every key.
 
   rKeys           the sheet: Hyprland's binds, the leader keys and tmux's
@@ -41,7 +22,6 @@ const USAGE: &str = "rKeys: a searchable sheet of every key.
 The config is ~/.config/rKeys/config.toml, or config.toml in $RKEYS_HOME.
 ";
 
-#[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
