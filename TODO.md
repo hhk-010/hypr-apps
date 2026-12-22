@@ -2,6 +2,7 @@
 
 Ideas and planned work. Tick a task when it lands; delete it once it has been ticked for a while, since git keeps
 the history.
+`/work-through-todo` works through it from the top, one item at a time.
 
 From December 2026 the work below is for Linux only, under Hyprland with Noctalia: new apps get no `install.ps1`,
 and new features in the older apps need not work on Windows.

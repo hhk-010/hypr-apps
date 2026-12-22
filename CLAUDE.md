@@ -350,3 +350,5 @@ run their tests, and `cargo clippy -p viewer --all-targets --no-default-features
   imperative sentences with no prefix (`Open as a search bar and add a calculator and web search`).
 - When a flag, key, config option or module changes, update the app's README too: its tables are the user
   documentation. A new app also gets a row in the root README's table.
+- `TODO.md` is the plan: tick an item in the commit that lands it. `/work-through-todo` works through it one item
+  at a time.
