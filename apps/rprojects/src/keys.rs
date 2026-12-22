@@ -59,6 +59,9 @@ impl Keys {
                 Motion::GoTo(row) => Action::GoTo(row),
             });
         }
+        if press.prefix.is_some() {
+            return None;
+        }
         let action = match press.key {
             Key::Char('/') => Action::Search,
             Key::Char('o') | Key::Enter => Action::Open,
@@ -130,6 +133,11 @@ mod tests {
             assert_eq!(keys.waiting(), "");
         }
         assert_eq!(keys.press(Key::Escape), Some(Action::Escape));
+    }
+
+    #[test]
+    fn g_before_another_key_does_nothing() {
+        assert_eq!(actions("gagogqgrj"), [Action::Move(1)]);
     }
 
     #[test]
