@@ -371,3 +371,6 @@ option there must be wired into that app's `read_config_again` to apply without 
   imperative sentences with no prefix (`Open as a search bar and add a calculator and web search`).
 - When a flag, key, config option or module changes, update the app's README too: its tables are the user
   documentation. A new app also gets a row in the root README's table.
+- `/repo-audit` (`.claude/skills/repo-audit/`) audits every app and crate with a workflow of reviewers and
+  checkers, and `/repo-audit fix` fixes the findings the user picks with a second one. Each costs a few million
+  tokens, so they run only when typed. Their reports go into `audit/`, which git ignores.
