@@ -365,7 +365,9 @@ impl WallWindow {
                 }
             }
             Reply::Applied(result) => {
-                if std::mem::take(&mut self.quitting) {
+                // Closes as `q` asked once the wallpaper is set; one that could
+                // not be set keeps the window open to say why.
+                if std::mem::take(&mut self.quitting) && result.is_ok() {
                     window.remove_window();
                 }
                 self.applying = None;
