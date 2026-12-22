@@ -1,5 +1,6 @@
 //! The Bitwarden vault through `bw serve`, the local API of Bitwarden's
-//! command line tool: rTasks' Todoist token, and rLauncher's passwords.
+//! command line tool: rTasks' and rLauncher's Todoist token, rShelf's AniList
+//! token, and rLauncher's passwords.
 //! Nothing is written to disk: what is read lives in the caller's memory.
 //!
 //! A token's item is a Login with the token as its password, or a Secure Note
@@ -15,6 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::Value;
 
 /// How long a freshly started `bw serve` gets to answer.
@@ -51,15 +53,23 @@ impl fmt::Display for Problem {
     }
 }
 
-/// `bw serve`'s envelope around every answer.
+/// `bw serve`'s envelope around every answer. `data` is read straight into
+/// the type the caller wants, so what it leaves out is never held in memory.
 #[derive(Deserialize)]
-struct Envelope {
+struct Envelope<T> {
     #[serde(default)]
     success: bool,
     #[serde(default)]
     message: Option<String>,
+    #[serde(default = "Option::default")]
+    data: Option<T>,
+}
+
+/// The list `/list/object/items` answers with, as far as a `Login` needs.
+#[derive(Default, Deserialize)]
+struct ListedItems {
     #[serde(default)]
-    data: Value,
+    data: Vec<ListedItem>,
 }
 
 /// A login in the vault, without its secrets: those are read one at a time
@@ -111,7 +121,7 @@ struct ListedLogin {
     #[serde(default)]
     uris: Option<Vec<ListedUri>>,
     #[serde(default)]
-    totp: Option<serde::de::IgnoredAny>,
+    totp: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -127,9 +137,15 @@ pub struct Bitwarden {
 
 impl Bitwarden {
     pub fn new(port: u16) -> Self {
+        Self::answering_within(port, LOCAL_TIMEOUT)
+    }
+
+    fn answering_within(port: u16, timeout: Duration) -> Self {
         // `bw serve` answers a failure with a 400 and the reason in the body.
+        // It is always on this machine, and the master password goes to it as
+        // plain HTTP, so a proxy in the environment must never see the calls.
         let config =
-            ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(LOCAL_TIMEOUT)).build();
+            ureq::Agent::config_builder().http_status_as_error(false).proxy(None).timeout_global(Some(timeout)).build();
         Self { agent: config.into(), port }
     }
 
@@ -146,8 +162,9 @@ impl Bitwarden {
     /// Every login in the vault, by name.
     pub fn logins(&self) -> Result<Vec<Login>, Problem> {
         self.served(|bitwarden| {
-            let list = bitwarden.answer(bitwarden.agent.get(bitwarden.address("/list/object/items")).call())?;
-            Ok(logins_in(list))
+            let list: ListedItems =
+                bitwarden.answer(bitwarden.agent.get(bitwarden.address("/list/object/items")).call())?;
+            Ok(logins_in(list.data))
         })
     }
 
@@ -155,7 +172,7 @@ impl Bitwarden {
     pub fn field(&self, id: &str, field: Field) -> Result<String, Problem> {
         self.served(|bitwarden| {
             let path = format!("/object/{}/{}", field.path(), id);
-            let answer = bitwarden.answer(bitwarden.agent.get(bitwarden.address(&path)).call())?;
+            let answer: Value = bitwarden.answer(bitwarden.agent.get(bitwarden.address(&path)).call())?;
             match answer["data"].as_str().filter(|value| !value.is_empty()) {
                 Some(value) => Ok(value.to_owned()),
                 None => Err(Problem::Said(format!("the login has no {}", field.path()))),
@@ -168,7 +185,7 @@ impl Bitwarden {
         self.served(|bitwarden| {
             let sync =
                 bitwarden.agent.post(bitwarden.address("/sync")).config().timeout_global(Some(SYNC_TIMEOUT)).build();
-            bitwarden.answer(sync.send_empty()).map(|_| ())
+            bitwarden.answer::<IgnoredAny>(sync.send_empty()).map(|_| ())
         })
     }
 
@@ -188,7 +205,7 @@ impl Bitwarden {
     /// and looks again.
     fn find_token(&self, item: &str, synced: bool) -> Result<String, Problem> {
         let request = self.agent.get(self.address("/list/object/items")).query("search", item);
-        let list = self.answer(request.call())?;
+        let list: Value = self.answer(request.call())?;
         if let Some(token) = token_in(&list, item) {
             return Ok(token);
         }
@@ -196,24 +213,33 @@ impl Bitwarden {
             return Err(Problem::NoItem(item.to_owned()));
         }
         let sync = self.agent.post(self.address("/sync")).config().timeout_global(Some(SYNC_TIMEOUT)).build();
-        self.answer(sync.send_empty())?;
+        self.answer::<IgnoredAny>(sync.send_empty())?;
         self.find_token(item, true)
     }
 
     pub fn unlock(&self, password: &str) -> Result<(), Problem> {
         let request = self.agent.post(self.address("/unlock"));
-        self.answer(request.send_json(serde_json::json!({ "password": password }))).map(|_| ())
+        self.answer::<IgnoredAny>(request.send_json(serde_json::json!({ "password": password }))).map(|_| ())
     }
 
-    /// Reads `bw serve`'s answer, or says why there is none.
-    fn answer(&self, reply: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, Problem> {
-        let Ok(mut reply) = reply else { return Err(why_not_running()) };
-        let envelope: Envelope =
+    /// Reads `bw serve`'s answer, or says why there is none. A serve that is
+    /// only slow, busy syncing a large vault, is running: starting another
+    /// would fail on the taken port and wait for nothing.
+    fn answer<T: DeserializeOwned + Default>(
+        &self,
+        reply: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<T, Problem> {
+        let mut reply = match reply {
+            Ok(reply) => reply,
+            Err(ureq::Error::Timeout(_)) => return Err(Problem::Said("bw serve did not answer in time".into())),
+            Err(_) => return Err(why_not_running()),
+        };
+        let envelope: Envelope<T> =
             reply.body_mut().read_json().map_err(|_| Problem::Said("an unreadable reply from bw serve".into()))?;
         envelope_data(envelope)
     }
 
-    /// Starts `bw serve` in the background, where it outlives rTasks, and waits
+    /// Starts `bw serve` in the background, where it outlives the program, and waits
     /// until it answers.
     fn start_serve(&self) -> Result<(), Problem> {
         let mut command = Command::new("bw");
@@ -223,7 +249,10 @@ impl Bitwarden {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         hide_console(&mut command);
-        command.spawn().map_err(|_| Problem::NotInstalled)?;
+        let mut serve = command.spawn().map_err(|_| Problem::NotInstalled)?;
+        // Waited for on a thread, so one that ends while this program runs
+        // (one that found the port taken) is not left behind as a zombie.
+        thread::spawn(move || serve.wait());
         let started = Instant::now();
         while started.elapsed() < START_WAIT {
             if self.agent.get(self.address("/status")).call().is_ok() {
@@ -235,9 +264,9 @@ impl Bitwarden {
     }
 }
 
-fn envelope_data(envelope: Envelope) -> Result<Value, Problem> {
+fn envelope_data<T: Default>(envelope: Envelope<T>) -> Result<T, Problem> {
     if envelope.success {
-        return Ok(envelope.data);
+        return Ok(envelope.data.unwrap_or_default());
     }
     let message = envelope.message.unwrap_or_default();
     let lower = message.to_lowercase();
@@ -276,10 +305,9 @@ fn token_in(list: &Value, item: &str) -> Option<String> {
     })
 }
 
-/// The logins in a `/list/object/items` answer, sorted by name; cards, notes
-/// and identities are left out.
-fn logins_in(list: Value) -> Vec<Login> {
-    let items: Vec<ListedItem> = serde_json::from_value(list["data"].clone()).unwrap_or_default();
+/// The logins among the listed items, sorted by name; cards, notes and
+/// identities are left out.
+fn logins_in(items: Vec<ListedItem>) -> Vec<Login> {
     let mut logins: Vec<Login> = items
         .into_iter()
         .filter_map(|item| {
@@ -334,7 +362,7 @@ mod tests {
 
     #[test]
     fn a_failed_answer_says_whether_the_vault_is_locked_or_logged_out() {
-        let failed = |message: &str| Envelope { success: false, message: Some(message.into()), data: Value::Null };
+        let failed = |message: &str| Envelope::<Value> { success: false, message: Some(message.into()), data: None };
         assert_eq!(envelope_data(failed("Vault is locked.")), Err(Problem::Locked));
         assert_eq!(envelope_data(failed("You are not logged in.")), Err(Problem::LoggedOut));
         assert_eq!(
@@ -422,6 +450,15 @@ mod tests {
         )]);
         let problem = Bitwarden::new(server.port()).field("abc", Field::Username).unwrap_err();
         assert_eq!(problem, Problem::Said("the login has no username".into()));
+    }
+
+    #[test]
+    fn a_serve_too_slow_to_answer_is_not_taken_for_one_that_is_not_running() {
+        // Connections wait in the backlog and are never answered.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let bitwarden = Bitwarden::answering_within(port, Duration::from_millis(200));
+        assert_eq!(bitwarden.unlock("hunter2"), Err(Problem::Said("bw serve did not answer in time".into())));
     }
 
     #[test]
