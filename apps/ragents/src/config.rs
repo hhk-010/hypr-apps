@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn the_chimes_are_found_under_home() {
-        let home = paths::home();
+        let home = settings::home_folder();
         assert_eq!(Chimes::default().done_file(), home.join(".local/share/sounds/claude/claude-done.wav"));
     }
 }

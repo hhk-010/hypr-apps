@@ -117,7 +117,7 @@ defaults stand in and the status line says what was wrong.
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |
 | `status.rs` | `--status`'s JSON, written as Python's `json.dumps` writes it. |
 | `instance.rs` | One running copy per home, through `crates/resident`. |
-| `config.rs`, `paths.rs` | The config, read through `crates/settings`, and where it lives. |
+| `config.rs`, `paths.rs` | The config, and where it lives, both through `crates/settings`. |
 | `app.rs` | The GPUI window: glue and painting. |
 
 Git is asked through its command line rather than through gix, as the scripts

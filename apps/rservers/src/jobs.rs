@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::board::Server;
-use crate::config::{self, Config};
+use crate::config::Config;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -42,7 +42,7 @@ pub fn job(verb: Verb, server: Server, config: &Config, home: &Path) -> Result<J
     if verb == Verb::Check || server.in_stack() {
         return Ok(Job {
             label: format!("media-stack {}", verb.word()),
-            program: config::expand(&config.stack.command, home),
+            program: settings::expand_in(&config.stack.command, home),
             arguments: vec![verb.word().to_owned()],
         });
     }

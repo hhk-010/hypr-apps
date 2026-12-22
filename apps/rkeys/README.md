@@ -122,5 +122,5 @@ the real one alone.
 | `src/loader.rs` | the thread that reads Hyprland's socket, the files and the tmux server |
 | `src/keys.rs` | what each key does |
 | `src/footer.rs` | which key hints the bottom row shows |
-| `src/config.rs`, `src/paths.rs` | the config, read through `crates/settings`, and where it lives |
+| `src/config.rs`, `src/paths.rs` | the config, and where it lives, both through `crates/settings` |
 | `fixtures/` | copies of parts of the dotfiles' bind files, tmux config and a Hyprland binds list, for the tests |

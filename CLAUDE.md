@@ -340,7 +340,13 @@ run their tests, and `cargo clippy -p viewer --all-targets --no-default-features
 
 ## crates/settings
 
-What every app but rLauncher, rPDF and rView shares about its own files. `settings::load` reads `config.toml` the
+What every app but rLauncher, rPDF and rView shares about its own files. `settings::Home` (the app's folder name and
+its `*_HOME` variable) says where they are: the XDG folders, or `%APPDATA%` and `%LOCALAPPDATA%` for rTasks on
+Windows, or all in the one folder the variable names, made absolute because `resident` starts a copy in `/`. Its
+`socket()` is in `$XDG_RUNTIME_DIR` (the state folder without one), or in the overridden home unless that path is
+longer than a socket's may be, when it goes to the runtime folder under a hash of the home. Each app's `paths.rs`
+only names its files through it, so never build an XDG path in an app. `settings::expand` is the one `~`.
+`settings::load` reads `config.toml` the
 one way: a missing file is written from the app's `config.default.toml` (compiled in with `include_str!`), and a
 broken one never stops the app; the defaults stand in and the problem names the line. `settings::parse` is the same
 reading for a test that the default file matches `Config::default()`, and `settings::modified` the mtime that a

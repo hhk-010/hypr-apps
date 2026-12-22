@@ -120,7 +120,7 @@ development copy.
 | `src/worker.rs`     | The thread for AniList and Bitwarden                           |
 | `src/covers.rs`     | The thread that fetches, caches and shrinks covers             |
 | `src/app.rs`        | The window: the grid, the status line, and the glue            |
-| `src/config.rs`, `src/paths.rs` | The config file, read through `crates/settings`, and where rShelf keeps its files |
+| `src/config.rs`, `src/paths.rs` | The config file, and where rShelf keeps its files, both through `crates/settings` |
 
 ## Tests
 

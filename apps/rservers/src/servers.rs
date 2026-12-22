@@ -28,7 +28,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::ask::{self, Http, PROGRAM_TIMEOUT};
-use crate::config::{self, Config};
+use crate::config::Config;
 
 /// The programs asked, by name on `PATH`; tests give stand-in scripts.
 #[derive(Debug, Clone)]
@@ -81,7 +81,7 @@ impl Places {
             sonarr: local(stack.sonarr_port),
             radarr: local(stack.radarr_port),
             prowlarr: local(stack.prowlarr_port),
-            settings: config::expand(&stack.settings, home),
+            settings: settings::expand_in(&stack.settings, home),
         }
     }
 }

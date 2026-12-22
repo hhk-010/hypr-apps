@@ -58,7 +58,7 @@ fn main() -> std::process::ExitCode {
     viewer::dialog::report_panics("rKeys");
     let (config, problem) = config::load(&paths::config_file());
     let home = paths::home();
-    let expand = |files: &[String]| files.iter().map(|file| config::expand(file, &home)).collect();
+    let expand = |files: &[String]| files.iter().map(|file| settings::expand_in(file, &home)).collect();
     let sources = loader::Sources {
         places: config.places.clone(),
         hyprland: hyprland::Hyprland::connect().ok(),

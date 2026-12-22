@@ -2,7 +2,7 @@
 //! `config.default.toml`, and a broken one never stops rServers: the defaults
 //! stand in and the status line says what was wrong.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 
@@ -122,16 +122,6 @@ pub fn load(path: &Path) -> (Config, Option<String>) {
     settings::load(path, DEFAULT_FILE)
 }
 
-/// A path from the config, where `~/` stands for the home folder, as in the
-/// dotfiles.
-pub fn expand(path: &str, home: &Path) -> PathBuf {
-    match path.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None if path == "~" => home.to_owned(),
-        None => PathBuf::from(path),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -170,13 +160,5 @@ mod tests {
         let (config, problem) = load(&path);
         assert_eq!((config.jellyfin.port, config.jellyfin.unit, problem), (8097, "jellyfin.service".into(), None));
         assert_eq!(config.stack, Stack::default());
-    }
-
-    #[test]
-    fn a_tilde_stands_for_the_home_folder() {
-        let home = Path::new("/home/me");
-        assert_eq!(expand("~/.local/bin/media-stack", home), Path::new("/home/me/.local/bin/media-stack"));
-        assert_eq!(expand("/usr/bin/media-stack", home), Path::new("/usr/bin/media-stack"));
-        assert_eq!(expand("media-stack", home), Path::new("media-stack"));
     }
 }

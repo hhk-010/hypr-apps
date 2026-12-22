@@ -50,10 +50,7 @@ impl Default for Bitwarden {
 impl Config {
     /// The vault's folder, with a leading `~` made the home folder.
     pub fn vault_folder(&self) -> PathBuf {
-        match self.vault.strip_prefix("~/").or(if self.vault == "~" { Some("") } else { None }) {
-            Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
-            None => PathBuf::from(&self.vault),
-        }
+        settings::expand(&self.vault)
     }
 }
 
