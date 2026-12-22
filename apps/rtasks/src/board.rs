@@ -3,7 +3,10 @@
 //! (Inbox, projects, labels, filters), the tasks each holds in Todoist's own
 //! order, search, and how a task's place and due date read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
+
+use chrono::{DateTime, TimeZone};
 
 use todoist::{Due, Resources, Task};
 
@@ -50,6 +53,8 @@ pub struct Board {
     sections: HashMap<String, (String, i64)>,
     /// Every active task; `None` until they have loaded.
     tasks: Option<Vec<Task>>,
+    /// Where each task is in `tasks`, so a row finds its parent without a search.
+    task_at: HashMap<String, usize>,
     filters: HashMap<String, FilterTasks>,
 }
 
@@ -104,6 +109,7 @@ impl Board {
     }
 
     pub fn take_tasks(&mut self, tasks: Vec<Task>) {
+        self.task_at = tasks.iter().enumerate().map(|(at, task)| (task.id.clone(), at)).collect();
         self.tasks = Some(tasks);
     }
 
@@ -128,7 +134,7 @@ impl Board {
     /// The project list task `id` is in, once the tasks have loaded and if
     /// its project is one of the lists shown.
     pub fn list_of_task(&self, id: &str) -> Option<ListKey> {
-        let task = self.tasks.as_ref()?.iter().find(|task| task.id == id)?;
+        let task = self.task(id)?;
         let project =
             |list: &&List| matches!(list.key.kind, Kind::Inbox | Kind::Project) && list.key.id == task.project_id;
         self.lists.iter().find(project).map(|list| list.key.clone())
@@ -155,10 +161,27 @@ impl Board {
         }))
     }
 
+    /// How many of `list`'s tasks pass `counted`, as `tasks_of` would give
+    /// them but without putting them in order, which the side's counts on
+    /// every frame have no use for.
+    pub fn count_of(&self, list: &List, counted: impl Fn(&Task) -> bool) -> Result<Option<usize>, String> {
+        if list.key.kind == Kind::Filter {
+            return self
+                .tasks_of(list)
+                .map(|tasks| tasks.map(|tasks| tasks.into_iter().filter(|t| counted(t)).count()));
+        }
+        let Some(tasks) = &self.tasks else { return Ok(None) };
+        let held = |task: &&Task| match list.key.kind {
+            Kind::Label => task.labels.contains(&list.key.id),
+            _ => task.project_id == list.key.id,
+        };
+        Ok(Some(tasks.iter().filter(held).filter(|task| counted(task)).count()))
+    }
+
     /// A project's tasks by section (those in none first), then by their order
     /// in it, each subtask right under its parent.
     fn nested<'a>(&self, tasks: Vec<&'a Task>) -> Vec<&'a Task> {
-        let ids: Vec<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+        let ids: HashSet<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
         let mut children: HashMap<&str, Vec<&Task>> = HashMap::new();
         let mut top = Vec::new();
         for task in tasks {
@@ -230,7 +253,7 @@ impl Board {
     }
 
     fn task(&self, id: &str) -> Option<&Task> {
-        self.tasks.as_ref()?.iter().find(|task| task.id == id)
+        self.tasks.as_ref()?.get(*self.task_at.get(id)?)
     }
 }
 
@@ -238,10 +261,27 @@ impl Board {
 /// otherwise Todoist's own words; ↻ when it repeats. The flag says overdue.
 /// `today` and `tomorrow` are `YYYY-MM-DD` in local time.
 pub fn due_text(due: &Due, today: &str, tomorrow: &str) -> (String, bool) {
-    let day = due.date.get(..10).unwrap_or(&due.date);
+    due_text_in(due, today, tomorrow, &chrono::Local)
+}
+
+/// `due_text` with the clock in `zone`. A task given a time zone of its own
+/// comes due in UTC, marked with a `Z`, so its day and time are read in
+/// `zone`; a floating time is already the wall clock's.
+fn due_text_in<Zone: TimeZone>(due: &Due, today: &str, tomorrow: &str, zone: &Zone) -> (String, bool)
+where
+    Zone::Offset: Display,
+{
+    let local = due
+        .date
+        .ends_with('Z')
+        .then(|| DateTime::parse_from_rfc3339(&due.date).ok())
+        .flatten()
+        .map(|at| at.with_timezone(zone).format("%Y-%m-%dT%H:%M").to_string());
+    let date = local.as_deref().unwrap_or(&due.date);
+    let day = date.get(..10).unwrap_or(date);
     let mut text = if day == today || day == tomorrow {
         let mut word = if day == today { "Today" } else { "Tomorrow" }.to_owned();
-        if let Some(time) = due.date.get(11..16) {
+        if let Some(time) = date.get(11..16) {
             word.push(' ');
             word.push_str(time);
         }
@@ -476,6 +516,24 @@ pub mod tests {
             ("every monday ↻".into(), false)
         );
         assert_eq!(due_text(&due("2026-12-01", "", false), today, tomorrow), ("2026-12-01".into(), true));
+    }
+
+    #[test]
+    fn a_due_time_in_utc_reads_in_local_time() {
+        let due = Due { date: "2026-12-22T21:30:00Z".into(), string: "23 Dec 00:30".into(), is_recurring: false };
+        let three_east = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
+        assert_eq!(
+            due_text_in(&due, "2026-12-22", "2026-12-23", &three_east),
+            ("Tomorrow 00:30".into(), false),
+            "past midnight there, so not today"
+        );
+        let early = Due { date: "2026-12-22T01:00:00.000000Z".into(), string: "21 Dec 20:00".into(), ..due };
+        let five_west = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        assert_eq!(
+            due_text_in(&early, "2026-12-22", "2026-12-23", &five_west),
+            ("21 Dec 20:00".into(), true),
+            "still yesterday there, so overdue"
+        );
     }
 
     #[test]

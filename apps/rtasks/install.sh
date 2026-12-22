@@ -8,7 +8,8 @@
 # rTasks reads the Todoist token through Bitwarden's command line tool; the
 # install says so when bw is missing, and installs rTasks all the same.
 #
-# --uninstall removes the program, the link and the desktop entries.
+# --uninstall stops the installed copy and removes the program, the link and
+# the desktop entries.
 set -eu
 
 name=rTasks
@@ -22,8 +23,19 @@ applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
 add_entry="$applications/$name-add.desktop"
 
+# Stops the installed copy if it runs: a copy started as $link or as $program
+# runs $program, and every other rTasks (a development build) is left alone.
+stop_installed() {
+    for pid in $(pgrep -x "$name" 2>/dev/null); do
+        case "$(readlink "/proc/$pid/exe" 2>/dev/null)" in
+            "$program" | "$program (deleted)") kill "$pid" 2>/dev/null || true ;;
+        esac
+    done
+}
+
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
+    stop_installed
     rm -f "$entry" "$add_entry" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
@@ -43,20 +55,30 @@ if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
 fi
 
 # Copying over a running program would change the file under it, so it is
-# written beside its place and then renamed onto it; an open rTasks keeps the old one.
+# written beside its place and then renamed onto it.
 mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 
-# StartupWMClass matches the app id each window is given, so the dock groups
-# an open window under its entry.
+# The running copy keeps the old program and takes every later start, so it
+# is stopped and the next start is the new one. It is told by the file it
+# runs, which has just been replaced, so the kernel calls it deleted.
+stop_installed
+
+# Quoted only when the path needs it: outside a desktop environment xdg-open
+# takes Exec's first word as it stands. StartupWMClass matches the app id each
+# window is given, so the dock groups an open window under its entry.
+case "$program" in
+    *[!A-Za-z0-9/._+-]*) exec_program="\"$program\"" ;;
+    *) exec_program="$program" ;;
+esac
 cat >"$entry" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=$name
 GenericName=Tasks
 Comment=Todoist's lists and tasks with Vim keys
-Exec="$program"
+Exec=$exec_program
 Terminal=false
 Categories=Office;ProjectManagement;
 StartupWMClass=$name
@@ -66,7 +88,7 @@ cat >"$add_entry" <<ENTRY
 Type=Application
 Name=New task
 Comment=Add a task to Todoist in Quick Add's words
-Exec="$program" --add
+Exec=$exec_program --add
 Terminal=false
 Categories=Office;ProjectManagement;
 StartupWMClass=$name-add

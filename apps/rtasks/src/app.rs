@@ -6,10 +6,10 @@
 //! The same window, started with `--add`, is only a line to type a new task
 //! into: it adds the task and closes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -23,11 +23,12 @@ use viewer::keys::{Key, LineOutcome};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{Board, Kind, ListKey, due_text};
+use crate::changes::Changes;
 use crate::config::Config;
 use crate::footer::{self, Context as Hints};
 use crate::instance::Call;
 use crate::keys::{Action, Input, Keys, input_of};
-use crate::worker::{Reply, Request, Trouble};
+use crate::worker::{Reply, Request, Requests, Trouble};
 use todoist::{Task, task_address};
 
 /// A load older than this is redone when the window comes back into focus.
@@ -81,7 +82,7 @@ struct Shown {
 
 /// The worker thread's two ends, and its wake-ups.
 pub struct Worker {
-    pub requests: Sender<Request>,
+    pub requests: Requests,
     pub replies: Receiver<Reply>,
     pub woken: async_channel::Receiver<()>,
 }
@@ -89,7 +90,7 @@ pub struct Worker {
 pub struct TaskWindow {
     mode: Mode,
     config: Config,
-    requests: Sender<Request>,
+    requests: Requests,
     replies: Receiver<Reply>,
     board: Board,
     selected: Option<ListKey>,
@@ -105,11 +106,8 @@ pub struct TaskWindow {
     /// Why the last load stopped.
     trouble: Option<Trouble>,
     message: Option<Message>,
-    /// Ticked off here, and not yet gone in a load from Todoist.
-    done: HashSet<String>,
-    /// A task's labels before a change Todoist has not answered yet, to put
-    /// back if it refuses.
-    labels_before: HashMap<String, Vec<String>>,
+    /// Ticks and label changes not yet shown back by a load from Todoist.
+    changes: Changes,
     after_unlock: Option<AfterUnlock>,
     /// `--task`: the task to show selected once it is among the tasks.
     wanted_task: Option<String>,
@@ -171,8 +169,7 @@ impl TaskWindow {
             loaded_at: None,
             trouble: None,
             message: config_problem.map(Message::Problem),
-            done: HashSet::new(),
-            labels_before: HashMap::new(),
+            changes: Changes::default(),
             after_unlock: None,
             wanted_task,
             rows_on_screen: 10,
@@ -217,10 +214,17 @@ impl TaskWindow {
             }
             Reply::Tasks(tasks) => {
                 self.board.take_tasks(tasks);
-                self.done.clear();
+                for (id, labels) in self.changes.tasks_loaded() {
+                    self.board.set_labels(&id, &labels);
+                }
                 self.go_to_wanted_task();
             }
-            Reply::Filter { id, found } => self.board.take_filter(&id, found),
+            Reply::Filter { id, found } => {
+                self.board.take_filter(&id, found);
+                for (id, labels) in self.changes.pending_labels() {
+                    self.board.set_labels(&id, &labels);
+                }
+            }
             Reply::Loaded => {
                 self.loading = false;
                 self.loaded_at = Some(Instant::now());
@@ -233,15 +237,15 @@ impl TaskWindow {
                 self.unlock_if_locked(&trouble, AfterUnlock::Load);
                 self.trouble = Some(trouble);
             }
-            Reply::Closed { id, result } => match result {
-                Ok(()) => self.load(),
-                Err(trouble) => {
-                    self.done.remove(&id);
-                    self.problem(format!("Couldn't tick the task off: {trouble}"), &trouble);
+            Reply::Closed { id, result } => {
+                self.changes.closed(&id, result.is_ok());
+                match result {
+                    Ok(()) => self.load_after_changes(),
+                    Err(trouble) => self.problem(format!("Couldn't tick the task off: {trouble}"), &trouble),
                 }
-            },
+            }
             Reply::Labelled { id, result } => {
-                let before = self.labels_before.remove(&id);
+                let before = self.changes.labelled(&id, result.is_ok());
                 if let Err(trouble) = &result {
                     if let Some(before) = before {
                         self.board.set_labels(&id, &before);
@@ -249,7 +253,7 @@ impl TaskWindow {
                     self.problem(format!("Couldn't change the labels: {trouble}"), trouble);
                 }
                 // Todoist's own answer, also to undo a change it refused.
-                self.load();
+                self.load_after_changes();
             }
             Reply::Added(Ok(task)) => {
                 self.after_unlock = None;
@@ -285,16 +289,36 @@ impl TaskWindow {
         }
     }
 
+    /// Loads once the last of a run of changes is answered, rather than once
+    /// for each: every load is the sync call, every task and every filter.
+    fn load_after_changes(&mut self) {
+        if !self.changes.waiting() {
+            self.load();
+        }
+    }
+
     fn problem(&mut self, text: String, trouble: &Trouble) {
         self.message = Some(Message::Problem(text));
         self.unlock_if_locked(trouble, AfterUnlock::Load);
     }
 
-    /// A locked vault asks for the master password, unless a line is being typed.
+    /// A locked vault asks for the master password, unless a line is being
+    /// typed: replacing it would lose a task half typed. That line's own
+    /// Enter, or `r` after it, comes back here.
     fn unlock_if_locked(&mut self, trouble: &Trouble, then: AfterUnlock) {
-        if trouble.is_locked() && self.line.as_ref().is_none_or(|line| line.kind != LineKind::Password) {
-            self.after_unlock = Some(then);
-            self.line = Some(TypedLine::new(LineKind::Password));
+        if !trouble.is_locked() {
+            return;
+        }
+        match self.line.as_ref().map(|line| line.kind) {
+            None => {
+                self.after_unlock = Some(then);
+                self.line = Some(TypedLine::new(LineKind::Password));
+            }
+            Some(LineKind::Password) => {}
+            Some(LineKind::Search | LineKind::Add) => {
+                self.message =
+                    Some(Message::Problem("Bitwarden is locked: press r after this line to unlock it.".to_owned()))
+            }
         }
     }
 
@@ -516,7 +540,7 @@ impl TaskWindow {
             Action::Add => self.open_line(TypedLine::new(LineKind::Add)),
             Action::Done => {
                 if let Some(task) = selected
-                    && self.done.insert(task.id.clone())
+                    && self.changes.tick(&task.id)
                 {
                     self.send(Request::Close { id: task.id.clone() });
                 }
@@ -529,7 +553,7 @@ impl TaskWindow {
                         None => labels.push(label.clone()),
                     }
                     let id = task.id.clone();
-                    self.labels_before.entry(id.clone()).or_insert_with(|| task.labels.clone());
+                    self.changes.label(&id, &task.labels, &labels);
                     self.board.set_labels(&id, &labels);
                     self.send(Request::SetLabels { id, labels });
                 }
@@ -605,8 +629,8 @@ impl TaskWindow {
                 Kind::Filter => ring(div().size(px(9.0)).rounded_full(), colour),
                 _ => div().size(px(8.0)).rounded_full().bg(colour),
             };
-            let count = match self.board.tasks_of(list) {
-                Ok(Some(tasks)) => tasks.iter().filter(|task| !self.done.contains(&task.id)).count().to_string(),
+            let count = match self.board.count_of(list, |task| !self.changes.is_ticked(&task.id)) {
+                Ok(Some(count)) => count.to_string(),
                 Ok(None) => "…".to_owned(),
                 Err(_) => "!".to_owned(),
             };
@@ -664,7 +688,7 @@ impl TaskWindow {
     /// it is due, its labels and where it is.
     fn task_row(&self, index: usize, row: &Shown, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = index == self.cursor;
-        let done = self.done.contains(&row.task.id);
+        let done = self.changes.is_ticked(&row.task.id);
         let colour = priority_colour(row.task.priority);
         let circle = ring(div().id(("tick", index)).flex_none().size(px(15.0)).rounded_full(), colour)
             .when(done, |circle| circle.bg(colour))

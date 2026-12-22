@@ -10,8 +10,11 @@
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, SendError, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use crate::board::FilterTasks;
 use crate::cache::{self, Snapshot};
@@ -58,6 +61,13 @@ pub enum Request {
     },
 }
 
+impl Request {
+    /// A change to Todoist, which quitting waits for rather than lose.
+    fn changes_todoist(&self) -> bool {
+        matches!(self, Request::Close { .. } | Request::SetLabels { .. } | Request::Add { .. })
+    }
+}
+
 #[derive(Debug)]
 pub enum Reply {
     Resources(Resources),
@@ -90,43 +100,132 @@ pub struct Setup {
     pub cache: PathBuf,
 }
 
+/// The changes sent and not yet done, and whether the window has closed,
+/// shared by the window's sender, the thread and `Finish`.
+#[derive(Default)]
+struct Shared {
+    unfinished: Mutex<usize>,
+    finished: Condvar,
+    closing: AtomicBool,
+}
+
+impl Shared {
+    fn count(&self, change: isize) {
+        let mut unfinished = self.unfinished.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *unfinished = unfinished.saturating_add_signed(change);
+        self.finished.notify_all();
+    }
+
+    fn closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+}
+
+/// The window's end of the thread: what it sends, counted when it changes Todoist.
+pub struct Requests {
+    sender: Sender<Request>,
+    shared: Arc<Shared>,
+}
+
+impl Requests {
+    pub fn send(&self, request: Request) -> Result<(), SendError<Request>> {
+        let change = request.changes_todoist();
+        if change {
+            self.shared.count(1);
+        }
+        let sent = self.sender.send(request);
+        if change && sent.is_err() {
+            self.shared.count(-1);
+        }
+        sent
+    }
+}
+
+/// Held by `main` while the window runs. The thread is not joined when the
+/// window closes, so without this a tick, a label or a task added just before
+/// `q` would die with the process, often while the token was still being
+/// read from Bitwarden.
+pub struct Finish(Arc<Shared>);
+
+impl Finish {
+    /// Waits up to `limit` for every change already sent; loads still waiting
+    /// are dropped, and one under way stops at its next call. True if
+    /// everything was done.
+    pub fn wait(&self, limit: Duration) -> bool {
+        self.0.closing.store(true, Ordering::Relaxed);
+        let unfinished = self.0.unfinished.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (unfinished, _) = self
+            .0
+            .finished
+            .wait_timeout_while(unfinished, limit, |unfinished| *unfinished > 0)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *unfinished == 0
+    }
+}
+
 /// Starts the thread. `wake` is called after each reply, to have the window
 /// look at it. The thread ends when the window drops its sender.
-pub fn spawn(setup: Setup, wake: impl Fn() + Send + 'static) -> (Sender<Request>, Receiver<Reply>) {
-    let (requests, inbox) = channel::<Request>();
+pub fn spawn(setup: Setup, wake: impl Fn() + Send + 'static) -> (Requests, Receiver<Reply>, Finish) {
+    spawn_with_inbox(setup, channel(), wake)
+}
+
+/// `spawn`, on a channel that may already hold requests.
+fn spawn_with_inbox(
+    setup: Setup,
+    (sender, inbox): (Sender<Request>, Receiver<Request>),
+    wake: impl Fn() + Send + 'static,
+) -> (Requests, Receiver<Reply>, Finish) {
     let (outbox, replies) = channel();
+    let shared = Arc::new(Shared::default());
+    let worker_shared = Arc::clone(&shared);
     thread::spawn(move || {
-        let mut worker = Worker { bitwarden: Bitwarden::new(setup.bitwarden_port), token: None, setup };
+        let shared = worker_shared;
+        let mut worker =
+            Worker { bitwarden: Bitwarden::new(setup.bitwarden_port), token: None, setup, shared: Arc::clone(&shared) };
         while let Ok(request) = inbox.recv() {
-            // A load already waiting makes another one pointless.
+            // A load already waiting makes another one pointless. The last is
+            // kept, so a load asked for after a change still sees it.
             let mut waiting: Vec<Request> = std::iter::once(request).chain(inbox.try_iter()).collect();
-            let mut loading = false;
-            waiting.retain(|request| !matches!(request, Request::Load) || !std::mem::replace(&mut loading, true));
+            let loads = waiting.iter().filter(|request| matches!(request, Request::Load)).count();
+            let mut seen = 0;
+            waiting.retain(|request| {
+                let load = matches!(request, Request::Load);
+                seen += usize::from(load);
+                !load || seen == loads
+            });
             for request in waiting {
                 let send = |reply| {
                     let sent = outbox.send(reply).is_ok();
                     wake();
                     sent
                 };
-                if !worker.handle(request, &send) {
+                let change = request.changes_todoist();
+                let open = worker.handle(request, &send);
+                if change {
+                    shared.count(-1);
+                }
+                if !open {
                     return;
                 }
             }
         }
     });
-    (requests, replies)
+    (Requests { sender, shared: Arc::clone(&shared) }, replies, Finish(shared))
 }
 
 struct Worker {
     setup: Setup,
     bitwarden: Bitwarden,
     token: Option<String>,
+    shared: Arc<Shared>,
 }
 
 impl Worker {
     /// Does `request`, sending its replies; false once the window is gone.
     fn handle(&mut self, request: Request, send: &dyn Fn(Reply) -> bool) -> bool {
         match request {
+            // Nobody is left to see it.
+            Request::Load if self.shared.closing() => true,
             Request::Load => self.load(send),
             Request::Close { id } => {
                 let result = self.call(|todoist| todoist.close(&id));
@@ -151,6 +250,9 @@ impl Worker {
         if !send(Reply::Resources(resources.clone())) {
             return false;
         }
+        if self.shared.closing() {
+            return true;
+        }
         let tasks = match self.call(|todoist| todoist.tasks()) {
             Ok(tasks) => tasks,
             Err(trouble) => return send(Reply::LoadFailed(trouble)),
@@ -162,6 +264,11 @@ impl Worker {
         let filters: Vec<_> =
             snapshot.resources.filters.iter().chain(&snapshot.resources.workspace_filters).cloned().collect();
         for filter in filters.into_iter().filter(|filter| !filter.is_deleted) {
+            // Quitting waits for this thread; a change behind this load
+            // matters, the rest of the load does not.
+            if self.shared.closing() {
+                return true;
+            }
             let found = match self.call(|todoist| todoist.filter(&filter.query)) {
                 Ok(tasks) => {
                     snapshot.filters.insert(filter.id.clone(), tasks.clone());
@@ -244,7 +351,7 @@ mod tests {
         ]);
         let folder = tempfile::tempdir().unwrap();
         let cache_file = folder.path().join("cache.json");
-        let (requests, replies) = spawn(setup(&api, &bitwarden, cache_file.clone()), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, cache_file.clone()), || {});
         requests.send(Request::Load).unwrap();
         assert!(matches!(next(&replies), Reply::Resources(resources) if resources.projects.len() == 1));
         assert!(matches!(next(&replies), Reply::Tasks(tasks) if tasks[0].content == "A"));
@@ -263,12 +370,48 @@ mod tests {
         let bitwarden = FakeServer::start(vec![Canned::json(400, locked)]);
         let api = FakeServer::start(vec![]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
         requests.send(Request::Load).unwrap();
         match next(&replies) {
             Reply::LoadFailed(trouble) => assert!(trouble.is_locked()),
             other => panic!("expected a failed load, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn quitting_waits_for_a_tick_still_being_sent_and_drops_later_loads() {
+        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let api = FakeServer::start(vec![Canned::json(200, serde_json::json!({}))]);
+        let folder = tempfile::tempdir().unwrap();
+        let (requests, replies, finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        requests.send(Request::Close { id: "1".into() }).unwrap();
+        assert!(finish.wait(Duration::from_secs(10)));
+        assert_eq!(api.requests().len(), 1, "the close reached Todoist before the wait ended");
+        assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
+        requests.send(Request::Load).unwrap();
+        assert!(replies.recv_timeout(Duration::from_millis(300)).is_err(), "a load after quitting is dropped");
+        assert_eq!(api.requests().len(), 1);
+    }
+
+    #[test]
+    fn of_several_loads_waiting_the_last_is_the_one_kept() {
+        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let api = FakeServer::start(vec![
+            Canned::json(200, serde_json::json!({})),
+            Canned::json(200, serde_json::json!({})),
+            Canned::json(200, serde_json::json!({ "results": [] })),
+        ]);
+        let folder = tempfile::tempdir().unwrap();
+        let (sender, inbox) = channel();
+        // Queued before the thread starts, so they arrive as one batch.
+        for request in [Request::Load, Request::Close { id: "1".into() }, Request::Load] {
+            sender.send(request).unwrap();
+        }
+        let (requests, replies, _finish) =
+            spawn_with_inbox(setup(&api, &bitwarden, folder.path().join("cache.json")), (sender, inbox), || {});
+        drop(requests);
+        assert!(matches!(next(&replies), Reply::Closed { .. }));
+        assert!(matches!(next(&replies), Reply::Resources(_)));
     }
 
     #[test]
@@ -281,7 +424,7 @@ mod tests {
             Canned::json(200, serde_json::json!({})),
         ]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
         requests.send(Request::Close { id: "1".into() }).unwrap();
         assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
         requests.send(Request::Close { id: "2".into() }).unwrap();

@@ -22,6 +22,14 @@ workspace no monitor shows (where the dotfiles' popup key puts it) has that
 workspace shown, and one already on screen is focused. `--add` is a window of
 its own each time.
 
+## Flags
+
+| Flag          | Does |
+| ------------- | ---- |
+| (none)        | The lists and their tasks; on Linux, shows the running copy if there is one |
+| `--add`       | Only a line for one new task, in Quick Add's words; closes once it is added |
+| `--task <id>` | Opens on the task with that Todoist id, in the first list that holds it |
+
 ## Install
 
 rTasks is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or
@@ -60,8 +68,10 @@ From this folder:
 The script builds the optimised program, copies it to `~/.local/lib/rTasks`,
 links it into `~/.local/bin`, and writes desktop entries for rTasks and for
 **New task**, so both are in the app menu and the launcher. Run it again after
-a change to update the installed copy; an open rTasks keeps running the old one.
-`./install.sh --uninstall` removes the program, the link and the entries.
+a change to update the installed copy: it stops the installed copy if it runs,
+so the next start is the new build (a development copy is left alone).
+`./install.sh --uninstall` stops it too and removes the program, the link and
+the entries.
 
 On Linux rTasks is a Wayland program, made for Hyprland. Its window class is
 `rTasks`, and the add window's is `rTasks-add`, so a window rule can float and
@@ -136,7 +146,7 @@ A digit jumps to that list, as in the Todoist panel, so keys take no counts.
 | `Enter` or `o`                         | Open the task in Todoist (the app or the website) |
 | `r`                                    | Load again from Todoist                         |
 | `Esc`                                  | Clear the search and any message                |
-| `q`                                    | Quit                                            |
+| `q`                                    | Quit, once ticks, labels and a new task still on their way have reached Todoist (10 seconds at most) |
 
 Search finds every task whose name, description, project, section or labels
 hold each word typed, in any case, and narrows as you type; `Ctrl + j` and
@@ -158,8 +168,30 @@ is just the section; in labels, filters and search the place is
 `Project › Section › Parent`.
 
 A task ticked off fades at once and goes at the next load; a label added or
-removed shows at once. If Todoist refuses either, the status line says why and
-the task goes back as it was.
+removed shows at once. A load already under way when you tick or label a task
+does not undo that on screen, and a run of changes is followed by one load,
+not one each. If Todoist refuses either, the status line says why and the task
+goes back as it was. A due time set in a time zone of its own reads in local
+time.
+
+When Bitwarden turns out to be locked while a task or a search is being typed,
+the line is kept and the status line says so: Enter on a new task, or `r`
+afterwards, asks for the master password.
+
+## How it is put together
+
+| File               | What it holds |
+| ------------------ | ------------- |
+| `src/main.rs`      | The flags, handing a start to the running copy, the window's options, and waiting for the worker on quit |
+| `src/app.rs`       | The window, drawn with GPUI: state, replies, keys and painting |
+| `src/worker.rs`    | The thread that does every call to Bitwarden and Todoist, and counts the changes quitting waits for |
+| `src/board.rs`     | Pure: the lists, a list's tasks in Todoist's order, search, a task's place and due date |
+| `src/changes.rs`   | Pure: ticks and label changes not yet shown back by a load |
+| `src/keys.rs`      | Pure: what each key does (GPUI's keystrokes are sorted by `crates/viewer`) |
+| `src/footer.rs`    | Pure: the key hints for what is on screen |
+| `src/cache.rs`     | The last full load, kept for a fresh start |
+| `src/instance.rs`  | One running copy per home on Linux, through `crates/resident` |
+| `src/config.rs`, `src/paths.rs` | The config and where every file lives |
 
 ## Tests
 
