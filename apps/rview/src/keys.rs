@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn viewing_keys() {
+    fn the_viewing_keys_zoom_fit_turn_reload_open_and_quit() {
         assert_eq!(
             chars("+=-asz"),
             [Action::ZoomIn, Action::ZoomIn, Action::ZoomOut, Action::Fit, Action::FitWidth, Action::ActualSize]
@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn video_keys() {
+    fn space_pauses_and_the_video_keys_seek_step_frames_mute_and_show_subtitles() {
         assert_eq!(typed(&[Key::Space]), [Action::Pause]);
         assert_eq!(
             chars("HL.,2.mv"),

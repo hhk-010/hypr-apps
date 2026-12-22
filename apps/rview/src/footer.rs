@@ -28,6 +28,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("gg G", "first, last"),
             (":12", "file 12"),
             ("f", "full screen"),
+            ("R", "reload"),
             ("o", "open"),
             ("q", "quit"),
         ],
@@ -41,7 +42,10 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("v", "subtitles"),
             (", .", "frame"),
             ("r", "turn"),
+            ("gg G", "first, last"),
+            (":12", "file 12"),
             ("f", "full screen"),
+            ("R", "reload"),
             ("o", "open"),
             ("q", "quit"),
         ],
@@ -63,6 +67,13 @@ mod tests {
         assert_eq!(keys(Context::Video)[0], "Space");
         assert_eq!(keys(Context::Picture).last(), Some(&"q"));
         assert_eq!(keys(Context::Video).last(), Some(&"q"));
+    }
+
+    #[test]
+    fn pictures_and_videos_both_hint_reload() {
+        assert!(keys(Context::Picture).contains(&"R"));
+        assert!(keys(Context::Video).contains(&"R"));
+        assert!(keys(Context::Video).contains(&"gg G"));
     }
 
     #[test]

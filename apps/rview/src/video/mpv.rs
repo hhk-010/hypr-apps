@@ -52,6 +52,8 @@ pub struct Event {
 pub struct EventEndFile {
     pub reason: c_int,
     pub error: c_int,
+    /// Which playlist entry ended (mpv 0.33 and later); the fields after it are not read.
+    pub playlist_entry_id: i64,
 }
 
 #[repr(C)]
