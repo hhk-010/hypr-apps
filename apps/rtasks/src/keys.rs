@@ -29,6 +29,8 @@ pub enum Action {
     Done,
     /// `t` and a number: adds or removes that label, counted from one.
     ToggleLabel(usize),
+    /// `e`: the task's card, to change it.
+    Edit,
     /// Enter or `o`: the task's page in Todoist.
     Open,
     Refresh,
@@ -75,6 +77,7 @@ impl Keys {
             Key::Char('h') | Key::Left => Action::Lists(-1),
             Key::Char('/') => Action::Search,
             Key::Char('a') => Action::Add,
+            Key::Char('e') => Action::Edit,
             Key::Char('x') => Action::Done,
             Key::Char('o') | Key::Enter => Action::Open,
             Key::Char('r') => Action::Refresh,
@@ -136,7 +139,7 @@ mod tests {
         assert_eq!(keys.press(Key::Enter), Some(Action::Open));
         assert_eq!(keys.press(Key::Escape), Some(Action::Clear));
         assert_eq!(
-            actions("nNhl/axrq"),
+            actions("nNhl/aexrq"),
             [
                 Action::Move(1),
                 Action::Move(-1),
@@ -144,6 +147,7 @@ mod tests {
                 Action::Lists(1),
                 Action::Search,
                 Action::Add,
+                Action::Edit,
                 Action::Done,
                 Action::Refresh,
                 Action::Quit,

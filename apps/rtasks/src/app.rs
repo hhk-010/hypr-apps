@@ -3,8 +3,10 @@
 //! owns all state; the worker thread does every network call and answers
 //! through `Reply`, waking the window through a channel it awaits.
 //!
-//! The same window, started with `--add`, is only a line to type a new task
-//! into: it adds the task and closes.
+//! `e` opens a task's card in place of the list (`card.rs`), and a new task is
+//! typed into a line that lists what `#`, `/`, `@` and `+` can name
+//! (`entry.rs`). The same window, started with `--add`, is only that line: it
+//! adds the task and closes.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -14,22 +16,25 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FocusHandle, KeyDownEvent, Rgba, ScrollStrategy, Stateful,
+    AnyElement, ClickEvent, Context, Div, FocusHandle, KeyDownEvent, Keystroke, Rgba, ScrollStrategy, Stateful,
     UniformListScrollHandle, Window, div, px, rgb, uniform_list,
 };
-use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
+use viewer::bars::{FOOTER_HEIGHT, PADDING, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, ring, status_line};
 use viewer::keys::{Key, LineOutcome};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{Board, Kind, ListKey, due_text};
+use crate::card::{Card, Entered, FIELDS, Field};
 use crate::changes::Changes;
 use crate::config::Config;
+use crate::draw::{self, Row};
+use crate::entry::{Choosing, Entry, Part};
 use crate::footer::{self, Context as Hints};
 use crate::instance::Call;
 use crate::keys::{Action, Input, Keys, input_of};
 use crate::worker::{Reply, Request, Requests, Trouble};
-use todoist::{Task, task_address};
+use todoist::{Change, Problem, Task, task_address};
 
 /// A load older than this is redone when the window comes back into focus.
 const STALE: Duration = Duration::from_secs(60);
@@ -54,7 +59,6 @@ pub enum Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineKind {
     Search,
-    Add,
     Password,
 }
 
@@ -68,7 +72,7 @@ enum Message {
 /// What to try again once Bitwarden is unlocked.
 enum AfterUnlock {
     Load,
-    Add(String),
+    Add(Entry),
 }
 
 /// A task as one row shows it.
@@ -78,6 +82,7 @@ struct Shown {
     depth: usize,
     place: String,
     due: Option<(String, bool)>,
+    person: String,
 }
 
 /// The worker thread's two ends, and its wake-ups.
@@ -103,13 +108,17 @@ pub struct TaskWindow {
     /// The search kept after Enter; the list shows its results until Escape.
     query: String,
     line: Option<TypedLine>,
+    /// A new task being typed.
+    entry: Option<Entry>,
+    /// The task being changed, in place of the list.
+    card: Option<Card>,
     keys: Keys,
     loading: bool,
     loaded_at: Option<Instant>,
     /// Why the last load stopped.
     trouble: Option<Trouble>,
     message: Option<Message>,
-    /// Ticks and label changes not yet shown back by a load from Todoist.
+    /// Ticks and changes to tasks not yet shown back by a load from Todoist.
     changes: Changes,
     /// A change Todoist accepted is still to be shown back by a load, which
     /// waits for the last answer of the run.
@@ -172,6 +181,8 @@ impl TaskWindow {
             scroll_to_cursor: true,
             query: String::new(),
             line: None,
+            entry: None,
+            card: None,
             keys: Keys::default(),
             loading: false,
             loaded_at: None,
@@ -187,7 +198,10 @@ impl TaskWindow {
         this.go_to_wanted_task();
         match mode {
             Mode::Full => this.load(),
-            Mode::AddOnly => this.line = Some(TypedLine::new(LineKind::Add)),
+            Mode::AddOnly => {
+                this.entry = Some(Entry::default());
+                this.send(Request::Lists);
+            }
         }
         this
     }
@@ -224,16 +238,13 @@ impl TaskWindow {
             }
             Reply::Tasks(tasks) => {
                 self.board.take_tasks(tasks);
-                for (id, labels) in self.changes.tasks_loaded() {
-                    self.board.set_labels(&id, &labels);
-                }
+                self.changes.tasks_loaded();
+                self.show_pending_changes();
                 self.go_to_wanted_task();
             }
             Reply::Filter { id, found } => {
                 self.board.take_filter(&id, found);
-                for (id, labels) in self.changes.pending_labels() {
-                    self.board.set_labels(&id, &labels);
-                }
+                self.show_pending_changes();
             }
             Reply::Loaded => {
                 self.loading = false;
@@ -241,7 +252,13 @@ impl TaskWindow {
                 if self.wanted_task.take().is_some() {
                     self.message = Some(Message::Problem("That task isn't in any list shown here".to_owned()));
                 }
+                if self.card.as_ref().is_some_and(|card| self.board.task(&card.task).is_none()) {
+                    self.card = None;
+                    self.message = Some(Message::Problem("The task was finished or deleted elsewhere".to_owned()));
+                }
             }
+            // The names from the last load will do; adding the task says what is wrong.
+            Reply::LoadFailed(_) if self.mode == Mode::AddOnly => {}
             Reply::LoadFailed(trouble) => {
                 self.loading = false;
                 self.unlock_if_locked(&trouble, AfterUnlock::Load);
@@ -258,41 +275,50 @@ impl TaskWindow {
                     }
                 }
             }
-            Reply::Labelled { id, result } => {
-                let before = self.changes.labelled(&id, result.is_ok());
+            Reply::Changed { id, change, result } => {
+                if let Some(task) = self.changes.answered(&id, result.is_ok()) {
+                    self.board.set_task(&task);
+                }
                 if let Err(trouble) = &result {
-                    if let Some(before) = before {
-                        self.board.set_labels(&id, &before);
-                    }
-                    self.problem(format!("Couldn't change the labels: {trouble}"), trouble);
+                    let why = match &change {
+                        Change::Due(Some(words)) if is_unreadable(trouble) => {
+                            format!("Todoist can't read “{words}” as a date")
+                        }
+                        _ => format!("Couldn't change the {}: {trouble}", what_changed(&change)),
+                    };
+                    self.problem(why, trouble);
                 }
                 // Todoist's own answer, also to undo a change it refused.
                 self.load_after_changes(true);
             }
             Reply::Added(Ok(task)) => {
                 self.after_unlock = None;
-                self.message = Some(Message::Note(format!("Added: {}", task.content)));
+                self.message = Some(Message::Note(self.added_text(&task)));
                 match self.mode {
                     Mode::AddOnly => window.remove_window(),
                     Mode::Full => self.load(),
                 }
             }
             Reply::Added(Err(trouble)) => {
-                let text = match self.after_unlock.take() {
-                    Some(AfterUnlock::Add(text)) => text,
-                    _ => String::new(),
+                let entry = match self.after_unlock.take() {
+                    Some(AfterUnlock::Add(entry)) => entry,
+                    _ => Entry::default(),
                 };
                 if trouble.is_locked() {
-                    self.unlock_if_locked(&trouble, AfterUnlock::Add(text));
+                    self.unlock_if_locked(&trouble, AfterUnlock::Add(entry));
                 } else {
-                    self.message = Some(Message::Problem(format!("Couldn't add the task: {trouble}")));
-                    self.line = Some(TypedLine { kind: LineKind::Add, text });
+                    let why = match entry.reading(&self.board.names).date {
+                        Some(date) if is_unreadable(&trouble) => format!("Todoist can't read “{date}” as a date"),
+                        _ => format!("Couldn't add the task: {trouble}"),
+                    };
+                    self.message = Some(Message::Problem(why));
+                    self.entry = Some(entry);
                 }
             }
             Reply::Unlocked(Ok(())) => {
                 self.message = None;
                 match self.after_unlock.take() {
-                    Some(AfterUnlock::Add(text)) => self.add(text),
+                    Some(AfterUnlock::Add(entry)) => self.add(entry),
                     Some(AfterUnlock::Load) | None => self.load(),
                 }
             }
@@ -327,28 +353,67 @@ impl TaskWindow {
             return;
         }
         match self.line.as_ref().map(|line| line.kind) {
-            None => {
+            Some(LineKind::Password) => {}
+            None if !self.typing() => {
                 self.after_unlock = Some(then);
                 self.line = Some(TypedLine::new(LineKind::Password));
             }
-            Some(LineKind::Password) => {}
-            Some(LineKind::Search | LineKind::Add) => {
+            _ => {
                 self.message =
                     Some(Message::Problem("Bitwarden is locked: press r after this line to unlock it.".to_owned()))
             }
         }
     }
 
-    fn add(&mut self, text: String) {
+    /// Whether keys go into words rather than to the list or the card.
+    fn typing(&self) -> bool {
+        self.line.is_some() || self.entry.is_some() || self.card.as_ref().is_some_and(|card| card.editing.is_some())
+    }
+
+    /// Sends the task typed; one with no name stays open.
+    fn add(&mut self, entry: Entry) {
+        let Some(sending) = entry.sending(&self.board.names) else {
+            self.message = Some(Message::Problem("A task needs a name.".to_owned()));
+            self.entry = Some(entry);
+            return;
+        };
         self.message = Some(Message::Note("Adding…".to_owned()));
-        self.after_unlock = Some(AfterUnlock::Add(text.clone()));
-        self.send(Request::Add { text });
+        self.after_unlock = Some(AfterUnlock::Add(entry));
+        self.send(Request::Add(Box::new(sending)));
+    }
+
+    /// What was added as Todoist understood it, date and place included.
+    fn added_text(&self, task: &Task) -> String {
+        let mut parts = vec![format!("Added: {}", task.content)];
+        parts.extend(task.due.as_ref().map(|due| self.due_text(due).0));
+        parts.push(self.board.place(task, false));
+        parts.retain(|part| !part.is_empty());
+        parts.join("  ·  ")
+    }
+
+    fn due_text(&self, due: &todoist::Due) -> (String, bool) {
+        let today = chrono::Local::now().date_naive();
+        let tomorrow = today.succ_opt().unwrap_or(today);
+        due_text(due, &today.format("%Y-%m-%d").to_string(), &tomorrow.format("%Y-%m-%d").to_string())
+    }
+
+    /// Makes `change` on screen at once and sends it.
+    fn change(&mut self, task: &Task, change: Change) {
+        let changed = self.changes.change(task, &change);
+        self.board.set_task(&changed);
+        self.send(Request::Change { id: task.id.clone(), change });
+    }
+
+    fn show_pending_changes(&mut self) {
+        for task in self.changes.pending() {
+            self.board.set_task(&task);
+        }
     }
 
     /// The window came back into view: a stale load is redone.
     fn refresh_if_stale(&mut self, cx: &mut Context<Self>) {
         let stale = self.loaded_at.is_none_or(|at| at.elapsed() > STALE);
-        if stale && !self.loading && self.mode == Mode::Full && self.line.is_none() {
+        if stale && !self.loading && self.mode == Mode::Full && !self.typing() {
             self.load();
             cx.notify();
         }
@@ -365,9 +430,6 @@ impl TaskWindow {
 
     /// The rows on screen, or why there are none.
     fn shown(&self) -> Result<Option<Vec<Shown>>, String> {
-        let today = chrono::Local::now().date_naive();
-        let tomorrow = today.succ_opt().unwrap_or(today);
-        let (today, tomorrow) = (today.format("%Y-%m-%d").to_string(), tomorrow.format("%Y-%m-%d").to_string());
         let (tasks, in_own_project) = match self.searching() {
             Some(query) => (Some(self.board.search(query)), false),
             None => {
@@ -396,7 +458,8 @@ impl TaskWindow {
                 .map(|task| Shown {
                     depth: depth(task),
                     place: self.board.place(task, in_own_project),
-                    due: task.due.as_ref().map(|due| due_text(due, &today, &tomorrow)),
+                    due: task.due.as_ref().map(|due| self.due_text(due)),
+                    person: Field::Person.value(task, &self.board.names, chrono::NaiveDate::default()),
                     task: task.clone(),
                 })
                 .collect(),
@@ -446,12 +509,19 @@ impl TaskWindow {
         let Some(key) = self.board.list_of_task(&id) else { return };
         self.selected = Some(key);
         self.query.clear();
-        self.line = None;
+        self.stop_typing();
         if let Some(index) = self.rows().iter().position(|row| row.task.id == id) {
             self.cursor = index;
             self.scroll_to_cursor = true;
             self.wanted_task = None;
         }
+    }
+
+    /// Another list is shown: whatever was open over the last one closes.
+    fn stop_typing(&mut self) {
+        self.line = None;
+        self.entry = None;
+        self.card = None;
     }
 
     fn list_index(&self) -> usize {
@@ -462,7 +532,7 @@ impl TaskWindow {
         if let Some(list) = self.board.lists.get(index) {
             self.selected = Some(list.key.clone());
             self.query.clear();
-            self.line = None;
+            self.stop_typing();
             self.cursor = 0;
             self.scroll_to_cursor = true;
         }
@@ -471,10 +541,20 @@ impl TaskWindow {
     // ── Keys ─────────────────────────────────────────────────────────────
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Delete and Ctrl with an arrow mean something only in words.
+        if self.line.is_none() && self.edit_words(&event.keystroke) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let Some(input) = input_of(&event.keystroke) else { return };
         cx.stop_propagation();
         let shown = self.rows();
-        if self.line.is_some() {
+        if self.line.is_none() && self.entry.is_some() {
+            self.type_into_entry(input, window, cx);
+        } else if self.line.is_none() && self.card.is_some() {
+            self.press_in_card(input, cx);
+        } else if self.line.is_some() {
             self.type_into_line(input, &shown, window, cx);
         } else {
             let keys: Vec<Key> = match input {
@@ -515,8 +595,6 @@ impl TaskWindow {
                 let line = self.line.take().expect("a line is open");
                 match line.kind {
                     LineKind::Search => self.query.clear(),
-                    LineKind::Add if self.mode == Mode::AddOnly => window.remove_window(),
-                    LineKind::Add => {}
                     LineKind::Password => self.after_unlock = None,
                 }
             }
@@ -524,8 +602,6 @@ impl TaskWindow {
                 let line = self.line.take().expect("a line is open");
                 match line.kind {
                     LineKind::Search => self.query = line.text,
-                    LineKind::Add if line.text.trim().is_empty() => {}
-                    LineKind::Add => self.add(line.text),
                     LineKind::Password => {
                         self.message = Some(Message::Note("Unlocking Bitwarden…".to_owned()));
                         self.send(Request::Unlock { password: line.text });
@@ -533,6 +609,158 @@ impl TaskWindow {
                 }
             }
         }
+    }
+
+    /// Gives the words being typed a key only they use; true if it was one.
+    fn edit_words(&mut self, stroke: &Keystroke) -> bool {
+        if let Some(entry) = &mut self.entry {
+            let taken = entry.line.take_stroke(stroke);
+            entry.changed();
+            return taken;
+        }
+        let editing = self.card.as_mut().and_then(|card| card.editing.as_mut());
+        editing.is_some_and(|editing| editing.line.take_stroke(stroke))
+    }
+
+    fn type_into_entry(&mut self, input: Input, window: &mut Window, cx: &mut Context<Self>) {
+        let names = &self.board.names;
+        let Some(entry) = &mut self.entry else { return };
+        if let Some(list) = entry.choosing(names) {
+            let last = list.rows.len() - 1;
+            let takes = list.rows[entry.row.min(last)].insert.is_some();
+            match input {
+                Input::Key(Key::Ctrl('j' | 'n') | Key::Down) => return entry.row = (entry.row + 1).min(last),
+                Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return entry.row = entry.row.saturating_sub(1),
+                Input::Key(Key::Escape) => return entry.close_list(&list),
+                Input::Key(Key::Tab) if takes => return entry.choose(&list, entry.row, names),
+                // A name typed whole needs no choosing: Enter adds the task.
+                Input::Key(Key::Enter) if takes && !(list.complete && entry.row == 0) => {
+                    return entry.choose(&list, entry.row, names);
+                }
+                _ => {}
+            }
+        }
+        if input == Input::Key(Key::Ctrl('t')) {
+            return entry.toggle_date(names);
+        }
+        let before = entry.line.text().to_owned();
+        let outcome = entry.line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
+        if entry.line.text() != before {
+            entry.changed();
+            // Why the last try failed has been read by now.
+            self.message = None;
+        }
+        match outcome {
+            LineOutcome::Typing => {}
+            LineOutcome::Cancelled => {
+                self.entry = None;
+                self.message = None;
+                if self.mode == Mode::AddOnly {
+                    window.remove_window();
+                }
+            }
+            LineOutcome::Entered => {
+                let entry = self.entry.take().expect("a task is being typed");
+                if !entry.line.text().trim().is_empty() {
+                    self.add(entry);
+                } else if self.mode == Mode::AddOnly {
+                    self.entry = Some(entry);
+                }
+            }
+        }
+    }
+
+    fn choose_in_entry(&mut self, row: usize, _: &mut Window, _: &mut Context<Self>) {
+        let names = &self.board.names;
+        if let Some(entry) = &mut self.entry
+            && let Some(list) = entry.choosing(names)
+        {
+            entry.choose(&list, row, names);
+        }
+    }
+
+    fn press_in_card(&mut self, input: Input, cx: &mut Context<Self>) {
+        let Some(card) = &mut self.card else { return };
+        let Some(task) = self.board.task(&card.task).cloned() else { return self.card = None };
+        let rows = card.choices(&task, &self.board.names).len();
+        let at = card.at;
+        let Some(editing) = &mut card.editing else {
+            match input {
+                Input::Key(Key::Down | Key::Tab | Key::Ctrl('j' | 'n')) => card.step(1),
+                Input::Key(Key::Up | Key::ShiftTab | Key::Ctrl('k' | 'p')) => card.step(-1),
+                Input::Key(Key::Enter | Key::Right) => self.edit_field(at),
+                Input::Key(Key::Escape | Key::Left) => self.card = None,
+                Input::Text(text) => match text.as_str() {
+                    "j" => card.step(1),
+                    "k" => card.step(-1),
+                    "g" => card.at = 0,
+                    "G" => card.at = FIELDS.len() - 1,
+                    "e" | "i" | "l" => self.edit_field(at),
+                    "h" | "q" => self.card = None,
+                    "o" => open_address(&task_address(&task.id)),
+                    _ => {}
+                },
+                _ => {}
+            }
+            return;
+        };
+        if rows > 0 {
+            match input {
+                Input::Key(Key::Ctrl('j' | 'n') | Key::Down) => return editing.row = (editing.row + 1).min(rows - 1),
+                Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return editing.row = editing.row.saturating_sub(1),
+                _ => {}
+            }
+        }
+        let before = editing.line.text().to_owned();
+        let outcome = editing.line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
+        if editing.line.text() != before {
+            editing.row = 0;
+        }
+        match outcome {
+            LineOutcome::Typing => {}
+            LineOutcome::Cancelled => {
+                card.editing = None;
+                self.message = None;
+            }
+            LineOutcome::Entered => self.enter_in_card(None),
+        }
+    }
+
+    fn edit_field(&mut self, at: usize) {
+        let Some(card) = &mut self.card else { return };
+        let Some(task) = self.board.task(&card.task) else { return };
+        self.message = None;
+        card.at = at;
+        card.edit(task, &self.board.names);
+    }
+
+    /// Enter in the card's open row, or a click on row `clicked` of its list.
+    fn enter_in_card(&mut self, clicked: Option<usize>) {
+        let Some(card) = &mut self.card else { return };
+        let Some(task) = self.board.task(&card.task).cloned() else { return };
+        self.message = None;
+        match card.enter(&task, &self.board.names, clicked) {
+            Entered::Done(change) => {
+                card.editing = None;
+                if let Some(change) = change {
+                    self.change(&task, change);
+                }
+            }
+            Entered::More(change) => {
+                if let Some(editing) = &mut card.editing {
+                    // Back to every label, on the row it was on if none was typed.
+                    let typed = !editing.line.text().is_empty();
+                    editing.row = clicked.unwrap_or(if typed { 0 } else { editing.row });
+                    editing.line = Default::default();
+                }
+                self.change(&task, change);
+            }
+            Entered::Refused(why) => self.message = Some(Message::Problem(format!("{why}."))),
+        }
+    }
+
+    fn choose_in_card(&mut self, row: usize, _: &mut Window, _: &mut Context<Self>) {
+        self.enter_in_card(Some(row));
     }
 
     fn act(&mut self, action: Action, shown: &[Shown], window: &mut Window) {
@@ -556,7 +784,16 @@ impl TaskWindow {
             }
             Action::GoToList(number) => self.select_list(number - 1),
             Action::Search => self.open_line(TypedLine { kind: LineKind::Search, text: self.query.clone() }),
-            Action::Add => self.open_line(TypedLine::new(LineKind::Add)),
+            Action::Add => {
+                self.message = None;
+                self.entry = Some(Entry::default());
+            }
+            Action::Edit => {
+                if let Some(task) = selected {
+                    self.message = None;
+                    self.card = Some(Card::new(&task.id));
+                }
+            }
             Action::Done => {
                 if let Some(task) = selected
                     && self.changes.tick(&task.id)
@@ -571,10 +808,7 @@ impl TaskWindow {
                         Some(at) => _ = labels.remove(at),
                         None => labels.push(label.clone()),
                     }
-                    let id = task.id.clone();
-                    self.changes.label(&id, &task.labels, &labels);
-                    self.board.set_labels(&id, &labels);
-                    self.send(Request::SetLabels { id, labels });
+                    self.change(task, Change::Labels(labels));
                 }
             }
             Action::Open => {
@@ -708,7 +942,7 @@ impl TaskWindow {
     fn task_row(&self, index: usize, row: &Shown, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = index == self.cursor;
         let done = self.changes.is_ticked(&row.task.id);
-        let colour = priority_colour(row.task.priority);
+        let colour = rgb(priority_colour(row.task.priority));
         let circle = ring(div().id(("tick", index)).flex_none().size(px(15.0)).rounded_full(), colour)
             .when(done, |circle| circle.bg(colour))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -735,6 +969,10 @@ impl TaskWindow {
                     .text_color(colour.map_or(rgb(MUTED), colour_of))
                     .child(format!("@{label}")),
             );
+        }
+        if !row.person.is_empty() {
+            let colour = draw::part_colour(Part::Person);
+            second = second.child(div().flex_none().text_color(rgb(colour)).child(format!("+{}", row.person)));
         }
         if !row.place.is_empty() {
             second = second.child(div().flex_1().min_w_0().truncate().text_color(rgb(MUTED)).child(row.place.clone()));
@@ -774,6 +1012,147 @@ impl TaskWindow {
             }))
     }
 
+    /// What the add window's line understands, while no list covers it.
+    fn help(&self) -> Div {
+        let rows = [
+            ("tomorrow 5pm", "when it is due, in words", Part::Date),
+            ("#", "a project, or one of its sections", Part::Project),
+            ("/", "a section of that project", Part::Section),
+            ("@", "a label", Part::Label),
+            ("+", "a person in a shared project", Part::Person),
+            ("p1", "to p4, the priority", Part::Priority(4)),
+            ("//", "a description, up to the end", Part::Description),
+        ];
+        let rows = rows.map(|(sign, means, part)| {
+            div()
+                .flex()
+                .flex_row()
+                .gap(px(14.0))
+                .child(div().w(px(110.0)).flex().justify_end().text_color(rgb(draw::part_colour(part))).child(sign))
+                .child(div().text_color(rgb(MUTED)).child(means))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(6.0))
+            .pl(px(60.0))
+            .text_size(px(13.0))
+            .children(rows)
+    }
+
+    /// The task's parts, a row for each, the open one with its list under it.
+    fn card(&self, card: &Card, task: &Task, wide: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        const TITLES: f32 = 96.0;
+        let today = chrono::Local::now().date_naive();
+        let side = if wide { SIDEBAR_WIDTH } else { 0.0 };
+        let room = window.viewport_size().width.as_f32() - side - TITLES - 72.0;
+        let mut rows = div().id("card").size_full().overflow_y_scroll().flex().flex_col().p(px(12.0)).gap(px(2.0));
+        for (at, field) in FIELDS.into_iter().enumerate() {
+            let selected = at == card.at;
+            let editing = card.editing.as_ref().filter(|_| selected);
+            let value = field.value(task, &self.board.names, today);
+            let value = match editing {
+                Some(editing) => {
+                    // A date is coloured once it reads as one; Todoist takes others too.
+                    let text = editing.line.text();
+                    let date = (field == Field::Date).then(|| crate::dates::find(text, |_| false)).flatten();
+                    let parts: Vec<_> = date.into_iter().map(|range| (range, Part::Date)).collect();
+                    draw::typed_line(text, editing.line.cursor(), &parts, 14.5, room, window)
+                }
+                None => {
+                    let (text, colour) = if value.is_empty() { ("—".to_owned(), MUTED) } else { (value, TEXT) };
+                    div().flex_1().min_w_0().max_h(px(120.0)).overflow_hidden().text_color(rgb(colour)).child(text)
+                }
+            };
+            rows = rows.child(
+                div()
+                    .id(("field", at))
+                    .flex_none()
+                    .min_h(px(34.0))
+                    .flex()
+                    .flex_row()
+                    .gap(px(12.0))
+                    .px(px(12.0))
+                    .py(px(7.0))
+                    .rounded(px(6.0))
+                    .text_size(px(14.5))
+                    .when(selected, |row| row.bg(rgb(SELECTED)))
+                    .when(!selected, |row| row.hover(|style| style.bg(faded(SELECTED, 0.5))))
+                    .child(div().flex_none().w(px(TITLES)).text_color(rgb(MUTED)).child(field.title()))
+                    .child(value)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let open = this.card.as_ref().is_some_and(|card| card.at == at && card.editing.is_some());
+                        if !open {
+                            this.edit_field(at);
+                        }
+                        cx.notify();
+                    })),
+            );
+            if let Some(editing) = editing {
+                let choices = card.choices(task, &self.board.names);
+                if !choices.is_empty() {
+                    let choices = choices.into_iter().map(|choice| Row {
+                        takes: choice.change.is_some(),
+                        name: choice.name,
+                        detail: choice.detail,
+                        colour: choice.colour,
+                        indented: choice.indented,
+                        has: choice.has,
+                    });
+                    let list = draw::list(choices.collect(), editing.row, Self::choose_in_card, cx);
+                    rows = rows.child(div().flex_none().pl(px(TITLES + 16.0)).pr(px(12.0)).child(list));
+                }
+            }
+        }
+        rows
+    }
+
+    /// The new task's line, in the status line's place.
+    fn entry_line(&self, entry: &Entry, window: &mut Window) -> Div {
+        let (before, colour) = match &self.message {
+            Some(Message::Problem(problem)) => (problem.clone(), PROBLEM),
+            _ => ("New task:".to_owned(), MUTED),
+        };
+        let run = window.text_style().to_run(before.len());
+        let taken = window.text_system().shape_line(before.clone().into(), px(13.5), &[run], None).width.as_f32();
+        let room = window.viewport_size().width.as_f32() - 2.0 * PADDING - taken - 8.0;
+        let parts = entry.reading(&self.board.names).parts;
+        div()
+            .flex_none()
+            .h(px(STATUS_HEIGHT))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(PADDING))
+            .bg(rgb(BAR))
+            .child(div().flex_none().text_size(px(13.5)).text_color(rgb(colour)).child(before))
+            .child(draw::typed_line(entry.line.text(), entry.line.cursor(), &parts, 14.0, room, window))
+    }
+
+    /// The list open over the new task's line.
+    fn entry_list(&self, entry: &Entry, list: Choosing, cx: &mut Context<Self>) -> Div {
+        let row = entry.row.min(list.rows.len() - 1);
+        let rows = list.rows.into_iter().map(|choice| Row {
+            takes: choice.insert.is_some(),
+            name: choice.name,
+            detail: choice.detail,
+            colour: choice.colour,
+            indented: choice.indented,
+            has: false,
+        });
+        div()
+            .absolute()
+            .left(px(8.0))
+            .bottom(px(6.0))
+            .w(px(420.0))
+            .max_w(gpui::relative(0.97))
+            .occlude()
+            .child(draw::list(rows.collect(), row, Self::choose_in_entry, cx))
+    }
+
     fn status(&self, shown: Option<&[Shown]>) -> Status {
         let right = match shown {
             Some(rows) if !rows.is_empty() => format!("{} / {}", (self.cursor + 1).min(rows.len()), rows.len()),
@@ -788,10 +1167,6 @@ impl TaskWindow {
             };
             let left = match line.kind {
                 LineKind::Search => format!("/{}", line.text),
-                LineKind::Add => match problem {
-                    Some(problem) => format!("{problem} New task: {}", line.text),
-                    None => format!("New task: {}", line.text),
-                },
                 LineKind::Password => {
                     let again = match problem {
                         Some(problem) => format!("{problem} Try again: "),
@@ -808,6 +1183,14 @@ impl TaskWindow {
                 Message::Problem(text) => (text.clone(), PROBLEM),
             };
             return Status { left, colour, typing: false, right };
+        }
+        if let Some(task) = self.card.as_ref().and_then(|card| self.board.task(&card.task)) {
+            return Status {
+                left: format!("Editing: {}", task.content),
+                colour: MUTED,
+                typing: false,
+                right: String::new(),
+            };
         }
         if self.keys.waiting() == "t" {
             let labels: Vec<String> =
@@ -836,9 +1219,22 @@ impl TaskWindow {
     }
 
     fn hints(&self, has_rows: bool) -> Hints {
+        if self.line.is_none() {
+            if let Some(entry) = &self.entry {
+                return if entry.choosing(&self.board.names).is_some() { Hints::Choosing } else { Hints::Adding };
+            }
+            if let Some(card) = &self.card {
+                return match (&card.editing, card.field()) {
+                    (None, _) => Hints::Card,
+                    (Some(_), Field::Name) => Hints::Changing,
+                    (Some(_), Field::Description) => Hints::Describing,
+                    (Some(_), Field::Labels) => Hints::Labelling,
+                    (Some(_), _) => Hints::ChoosingInCard,
+                };
+            }
+        }
         match self.line.as_ref().map(|line| line.kind) {
             Some(LineKind::Search) => Hints::Searching,
-            Some(LineKind::Add) => Hints::Adding,
             Some(LineKind::Password) => Hints::Unlocking,
             None if has_rows => Hints::Tasks,
             None => Hints::Empty,
@@ -846,9 +1242,15 @@ impl TaskWindow {
     }
 
     /// The middle of the window, under which the bars sit.
-    fn view(&self, shown: &Result<Option<Vec<Shown>>, String>, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn view(
+        &self,
+        shown: &Result<Option<Vec<Shown>>, String>,
+        wide: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.mode == Mode::AddOnly {
-            return note("A new task for Todoist, in Quick Add's words", MUTED);
+            return self.help().into_any_element();
         }
         if self.board.lists.is_empty() {
             let (text, colour) = match (&self.trouble, self.loading) {
@@ -861,7 +1263,12 @@ impl TaskWindow {
             };
             return note(text, colour);
         }
+        let open = self.card.as_ref().and_then(|card| Some((card, self.board.task(&card.task)?)));
         let tasks = match shown {
+            _ if open.is_some() => {
+                let (card, task) = open.expect("just checked");
+                self.card(card, task, wide, window, cx).into_any_element()
+            }
             Ok(Some(rows)) if !rows.is_empty() => self.tasks(rows.len(), cx).into_any_element(),
             Ok(Some(_)) if self.searching().is_some() => note("No tasks found", MUTED),
             Ok(Some(_)) => note("No tasks", MUTED),
@@ -894,7 +1301,14 @@ impl Render for TaskWindow {
         }
         let status = self.status(rows);
         let hints = footer::hints(self.hints(rows.is_some_and(|rows| !rows.is_empty())));
-        let view = self.view(&shown, size.width.as_f32() >= SIDEBAR_FROM_WIDTH, cx);
+        let view = self.view(&shown, size.width.as_f32() >= SIDEBAR_FROM_WIDTH, window, cx);
+        // The password's line comes before a new task's, which waits under it.
+        let entry = self.entry.as_ref().filter(|_| self.line.is_none());
+        let list = entry.and_then(|entry| Some(self.entry_list(entry, entry.choosing(&self.board.names)?, cx)));
+        let line = match entry {
+            Some(entry) => self.entry_line(entry, window),
+            None => status_line(status),
+        };
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
@@ -903,23 +1317,40 @@ impl Render for TaskWindow {
             .flex_col()
             .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT))
-            .child(div().flex_1().min_h_0().child(view))
-            .child(status_line(status))
+            .child(div().relative().flex_1().min_h_0().child(view).children(list))
+            .child(line)
             .child(hint_row(&hints, window))
     }
 }
 
-fn colour_of([red, green, blue]: [u8; 3]) -> Rgba {
+pub fn colour_of([red, green, blue]: [u8; 3]) -> Rgba {
     rgb(u32::from_be_bytes([0, red, green, blue]))
 }
 
 /// Todoist's priority colours: p1 red, p2 orange, p3 blue, none grey.
-fn priority_colour(priority: u8) -> Rgba {
+pub fn priority_colour(priority: u8) -> u32 {
     match priority {
-        4 => rgb(0xd1453b),
-        3 => rgb(0xeb8909),
-        2 => rgb(0x246fe0),
-        _ => rgb(MUTED),
+        4 => 0xd1453b,
+        3 => 0xeb8909,
+        2 => 0x246fe0,
+        _ => MUTED,
+    }
+}
+
+/// Todoist turned down what it was sent, rather than the token or the task.
+fn is_unreadable(trouble: &Trouble) -> bool {
+    *trouble == Trouble::Todoist(Problem::Status(400))
+}
+
+fn what_changed(change: &Change) -> &'static str {
+    match change {
+        Change::Content(_) => "name",
+        Change::Description(_) => "description",
+        Change::Labels(_) => "labels",
+        Change::Priority(_) => "priority",
+        Change::Due(_) => "date",
+        Change::Assignee(_) => "person",
+        Change::Place { .. } => "project",
     }
 }
 

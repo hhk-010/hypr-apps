@@ -605,7 +605,7 @@ impl RLauncherApp {
                     self.launcher.query_changed();
                 }
                 self.told = Some(format!("Added \u{201c}{}\u{201d}", task.content));
-                self.launcher.task_added(task, today);
+                self.launcher.task_added(*task, today);
                 None
             }
             AccountReply::Copied(Err(trouble))

@@ -18,8 +18,9 @@ use std::time::Duration;
 
 use crate::board::FilterTasks;
 use crate::cache::{self, Snapshot};
+use crate::entry::Sending;
 use bitwarden::{Bitwarden, Token};
-use todoist::{self, Resources, Task, Todoist};
+use todoist::{self, Change, Resources, Task, Todoist};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
@@ -46,16 +47,16 @@ impl Trouble {
 pub enum Request {
     /// The lists, every task and each filter's tasks.
     Load,
+    /// Only the lists, for the names a new task can be given.
+    Lists,
     Close {
         id: String,
     },
-    SetLabels {
+    Change {
         id: String,
-        labels: Vec<String>,
+        change: Change,
     },
-    Add {
-        text: String,
-    },
+    Add(Box<Sending>),
     Unlock {
         password: String,
     },
@@ -69,7 +70,7 @@ pub enum Request {
 impl Request {
     /// A change to Todoist, which quitting waits for rather than lose.
     fn changes_todoist(&self) -> bool {
-        matches!(self, Request::Close { .. } | Request::SetLabels { .. } | Request::Add { .. })
+        matches!(self, Request::Close { .. } | Request::Change { .. } | Request::Add(_))
     }
 }
 
@@ -89,8 +90,9 @@ pub enum Reply {
         id: String,
         result: Result<(), Trouble>,
     },
-    Labelled {
+    Changed {
         id: String,
+        change: Change,
         result: Result<(), Trouble>,
     },
     Added(Result<Task, Trouble>),
@@ -241,17 +243,24 @@ impl Worker {
     fn handle(&mut self, request: Request, send: &dyn Fn(Reply) -> bool) -> bool {
         match request {
             // Nobody is left to see it.
-            Request::Load if self.shared.closing() => true,
+            Request::Load | Request::Lists if self.shared.closing() => true,
             Request::Load => self.load(send),
+            Request::Lists => match self.call(|todoist| todoist.resources()) {
+                Ok(resources) => send(Reply::Resources(resources)),
+                Err(trouble) => send(Reply::LoadFailed(trouble)),
+            },
             Request::Close { id } => {
                 let result = self.call(|todoist| todoist.close(&id));
                 send(Reply::Closed { id, result })
             }
-            Request::SetLabels { id, labels } => {
-                let result = self.call(|todoist| todoist.set_labels(&id, &labels));
-                send(Reply::Labelled { id, result })
+            Request::Change { id, change } => {
+                let result = self.call(|todoist| todoist.change(&id, &change));
+                send(Reply::Changed { id, change, result })
             }
-            Request::Add { text } => send(Reply::Added(self.call(|todoist| todoist.quick_add(&text)))),
+            Request::Add(sending) => send(Reply::Added(self.call(|todoist| match &*sending {
+                Sending::Parts(new) => todoist.create(new),
+                Sending::Words(text) => todoist.quick_add(text),
+            }))),
             Request::Unlock { password } => {
                 send(Reply::Unlocked(self.bitwarden.unlock(&password).map_err(Trouble::Bitwarden)))
             }
@@ -376,6 +385,24 @@ mod tests {
         let saved = cache::load(&cache_file).unwrap();
         assert_eq!((saved.tasks.len(), saved.filters["f"].len()), (1, 1));
         assert_eq!(api.requests()[0].header("authorization"), Some("Bearer t"));
+    }
+
+    #[test]
+    fn a_new_task_goes_as_its_parts_or_as_its_words_and_a_change_says_what_it_was() {
+        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let task = serde_json::json!({ "id": "1", "content": "A", "project_id": "in" });
+        let api = FakeServer::start((0..3).map(|_| Canned::json(200, task.clone())).collect());
+        let folder = tempfile::tempdir().unwrap();
+        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let new = todoist::NewTask { content: "A".into(), ..Default::default() };
+        requests.send(Request::Add(Box::new(Sending::Parts(new)))).unwrap();
+        assert!(matches!(next(&replies), Reply::Added(Ok(_))));
+        requests.send(Request::Add(Box::new(Sending::Words("A #In".into())))).unwrap();
+        assert!(matches!(next(&replies), Reply::Added(Ok(_))));
+        requests.send(Request::Change { id: "1".into(), change: Change::Priority(4) }).unwrap();
+        assert!(matches!(next(&replies), Reply::Changed { change: Change::Priority(4), result: Ok(()), .. }));
+        let targets: Vec<_> = api.requests().iter().map(|request| request.target.clone()).collect();
+        assert_eq!(targets, ["/tasks", "/tasks/quick", "/tasks/1"]);
     }
 
     #[test]

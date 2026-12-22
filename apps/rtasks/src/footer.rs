@@ -13,6 +13,18 @@ pub enum Context {
     Searching,
     /// Typing a new task, in the main window or the add window.
     Adding,
+    /// The same, with a list open to choose from.
+    Choosing,
+    /// A task's card, to change it.
+    Card,
+    /// Typing its name there.
+    Changing,
+    /// Typing its description.
+    Describing,
+    /// Choosing its date, priority, project or person.
+    ChoosingInCard,
+    /// Choosing its labels, of which it can have many.
+    Labelling,
     /// Typing Bitwarden's master password.
     Unlocking,
 }
@@ -24,6 +36,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("j k", "tasks"),
             ("h l", "lists"),
             ("x", "done"),
+            ("e", "edit"),
             ("/", "search"),
             ("a", "add"),
             ("t1", "label 1"),
@@ -42,11 +55,23 @@ pub fn hints(context: Context) -> Vec<Hint> {
         Context::Adding => vec![
             ("Enter", "add"),
             ("tomorrow 5pm", "due"),
-            ("#Project", "project"),
-            ("@label", "label"),
+            ("#", "project"),
+            ("/", "section"),
+            ("@", "label"),
+            ("+", "person"),
             ("p1", "priority"),
             ("Esc", "cancel"),
+            ("Ctrl+t", "not a date"),
+            ("//", "description"),
         ],
+        Context::Choosing => vec![("Enter Tab", "choose"), ("Ctrl+j k", "move"), ("Esc", "close the list")],
+        Context::Card => {
+            vec![("Enter", "change"), ("j k", "move"), ("o", "open in Todoist"), ("Esc", "back to the list")]
+        }
+        Context::Changing => vec![("Enter", "save"), ("Esc", "cancel")],
+        Context::Describing => vec![("Enter", "save"), ("Shift+Enter", "new line"), ("Esc", "cancel")],
+        Context::ChoosingInCard => vec![("Enter", "save"), ("Ctrl+j k", "move"), ("Esc", "cancel")],
+        Context::Labelling => vec![("Enter", "add or remove"), ("Ctrl+j k", "move"), ("Esc", "done")],
         Context::Unlocking => vec![("Enter", "unlock Bitwarden"), ("Esc", "cancel")],
     }
 }
@@ -73,7 +98,15 @@ mod tests {
 
     #[test]
     fn every_line_being_typed_says_how_to_finish_and_leave_it() {
-        for context in [Context::Searching, Context::Adding, Context::Unlocking] {
+        for context in [
+            Context::Searching,
+            Context::Adding,
+            Context::Changing,
+            Context::Describing,
+            Context::ChoosingInCard,
+            Context::Labelling,
+            Context::Unlocking,
+        ] {
             let keys = keys(context);
             assert_eq!(keys.first(), Some(&"Enter"), "{context:?}");
             assert!(keys.contains(&"Esc"), "{context:?}");

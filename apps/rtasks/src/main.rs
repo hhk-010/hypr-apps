@@ -5,11 +5,17 @@
 mod app;
 mod board;
 mod cache;
+mod card;
 mod changes;
 mod config;
+mod dates;
+mod draw;
+mod entry;
 mod footer;
 mod instance;
 mod keys;
+mod line;
+mod names;
 mod paths;
 mod worker;
 
@@ -20,7 +26,6 @@ use std::time::Duration;
 use gpui::{AppContext, Bounds, Platform, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
 use crate::app::{Mode, TaskWindow, Worker};
-use crate::board::Board;
 use crate::worker::Setup;
 
 /// The add window's own app id, so a window rule can float it apart from the
@@ -57,12 +62,10 @@ fn main() {
         Mode::AddOnly => (None, None),
     };
     let (config, config_problem) = config::load(&paths::config_file());
-    let board = match mode {
-        Mode::Full => cache::load(&paths::cache_file())
-            .map(|snapshot| snapshot.into_board(&config.lists.hidden_projects))
-            .unwrap_or_default(),
-        Mode::AddOnly => Board::default(),
-    };
+    // The add window takes its projects, labels and people from it too.
+    let board = cache::load(&paths::cache_file())
+        .map(|snapshot| snapshot.into_board(&config.lists.hidden_projects))
+        .unwrap_or_default();
     let setup = Setup {
         api: todoist::API.to_owned(),
         bitwarden_port: config.bitwarden.port,
@@ -75,8 +78,8 @@ fn main() {
     let worker = Worker { requests, replies, woken };
     let (title, app_id, [width, height], [least_width, least_height]) = match mode {
         Mode::Full => ("rTasks", "rTasks", [900.0, 700.0], [320.0, 240.0]),
-        // The add window: one line, under the main window's name in its title.
-        Mode::AddOnly => ("New task — rTasks", ADD_APP_ID, [640.0, 130.0], [320.0, 100.0]),
+        // The add window: one line, with room over it for the list it opens.
+        Mode::AddOnly => ("New task — rTasks", ADD_APP_ID, [640.0, 320.0], [320.0, 100.0]),
     };
     gpui::Application::with_platform(platform()).run(move |cx| {
         let options = WindowOptions {

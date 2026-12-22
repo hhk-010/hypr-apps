@@ -8,8 +8,8 @@ along the bottom. It replaces the Todoist desktop app, the `todoist-edge`
 Noctalia panel and an old drop-down on Windows, which did the same job three times.
 
 `rTasks --add` opens only a line for one new task, written the way Todoist's
-Quick Add reads it (`Pay rent tomorrow 5pm #Home @Bills p1`), and closes once
-the task is added. It is its own window, so a hotkey can open it over anything.
+Quick Add reads it (`Pay rent tomorrow 5pm #Home @Bills p1`), with a list to
+choose from for `#`, `/`, `@` and `+`, and closes once the task is added. It is its own window, so a hotkey can open it over anything.
 
 `rTasks --task <id>` opens on the task with that Todoist id, selected in the
 first list that holds it; rLauncher's `todo` keyword opens a task this way.
@@ -125,12 +125,13 @@ A digit jumps to that list, as in the Todoist panel, so keys take no counts.
 | `1` to `9`                             | The list with that number                       |
 | `x`                                    | Tick the task off                               |
 | `t` then `1` to `9`                    | Add or remove that label; the status line lists them |
-| `a`                                    | Add a task, in Quick Add's words                |
+| `a`                                    | Add a task, in Quick Add's words (below)        |
+| `e`                                    | Edit the task (below)                           |
 | `/`                                    | Search every task                               |
 | `Enter` or `o`                         | Open the task in Todoist (the app or the website) |
 | `r`                                    | Load again from Todoist                         |
 | `Esc`                                  | Clear the search and any message                |
-| `q`                                    | Quit, once ticks, labels and a new task still on their way have reached Todoist (10 seconds at most) |
+| `q`                                    | Quit, once ticks, changes and a new task still on their way have reached Todoist (10 seconds at most) |
 
 Search finds every task whose name, description, project, section or labels
 hold each word typed, in any case, and narrows as you type; `Ctrl + j` and
@@ -138,23 +139,65 @@ hold each word typed, in any case, and narrows as you type; `Ctrl + j` and
 screen until `Esc`. While typing a search, a task or the master password,
 `Ctrl + u` clears the line and `Esc` or `Backspace` on an empty line closes it.
 
+## Adding a task
+
+The line reads Todoist's Quick Add words, and colours each one it understands
+as it is typed:
+
+| Typed | Gives the task |
+| ----- | -------------- |
+| `today`, `2day`, `tomorrow 5pm`, `next friday`, `23 dec`, `every monday 9am` | Its due date |
+| `#`   | A project, or one of its sections |
+| `/`   | A section of the project named, or of the Inbox |
+| `@`   | A label; a name that isn't one yet makes a new label |
+| `+`   | A person, once a shared project is named |
+| `p1` to `p4` | Its priority |
+| `//`  | A description, which is everything after it |
+
+`#`, `/`, `@` and `+` open a list that narrows as you type. `Down` and `Up`, or
+`Ctrl + j` and `Ctrl + k`, move in it, `Enter`, `Tab` or a click takes a row, and
+`Esc` closes only the list. A name typed whole needs no choosing: `Enter` then
+adds the task. `Ctrl + t` makes a date plain words again, for a task called
+"Read Monday's notes", and a second press makes it a date. The arrows, `Home`,
+`End` and `Delete` move and edit inside the line, with `Ctrl` a word at a time.
+
+A date rTasks does not colour is still sent for Todoist to read, unless the
+line holds something only rTasks can send: a name with a space, a person, or
+words made plain with `Ctrl + t`. When Todoist refuses the task, the line comes
+back as it was typed, with the reason in front of it.
+
+## Editing a task
+
+`e` opens the task in place of the list: its name, description, date, priority,
+project and section, labels, and the person it is assigned to. `j` and `k` move
+through them, `Enter` or a click changes one, and `Esc` goes back to the list.
+`o` opens the task in Todoist.
+
+A name or description is typed (`Shift + Enter` starts a new line in a
+description), and a date is typed in Todoist's words or chosen; emptied, the
+task has none. The others open a list that works as the ones above; `Enter` on a
+label adds or removes it and leaves the list open for the next. Only a task in a
+shared project can be assigned. Each change is sent as it is made, so there is
+nothing to save at the end.
+
 The mouse works too: a click picks a list or a task, a click on a task's circle
 ticks it off, and a double click opens it in Todoist.
 
 ## What a task shows
 
 Each task shows its circle in its priority's colour (p1 red, p2 orange, p3
-blue), its name, and under it the due date, its labels and where it sits. The
+blue), its name, and under it the due date, its labels, the person it is
+assigned to and where it sits. The
 due date reads `Today` or `Tomorrow`, with the time if it has one, or Todoist's
 own words (`23 Dec`, `every sunday`), with `↻` when it repeats and in red when
 overdue. In a project, subtasks sit indented under their parent and the place
 is just the section; in labels, filters and search the place is
 `Project › Section › Parent`.
 
-A task ticked off fades at once and goes at the next load; a label added or
-removed shows at once. A load already under way when you tick or label a task
-does not undo that on screen, and a run of changes is followed by one load,
-not one each. If Todoist refuses either, the status line says why and the task
+A task ticked off fades at once and goes at the next load; any other change
+shows at once. A load already under way when you tick or change a task does
+not undo that on screen, and a run of changes is followed by one load,
+not one each. If Todoist refuses one, the status line says why and the task
 goes back as it was. A due time set in a time zone of its own reads in local
 time.
 
@@ -170,7 +213,13 @@ afterwards, asks for the master password.
 | `src/app.rs`       | The window, drawn with GPUI: state, replies, keys and painting |
 | `src/worker.rs`    | The thread that does every call to Bitwarden and Todoist, and counts the changes quitting waits for |
 | `src/board.rs`     | Pure: the lists, a list's tasks in Todoist's order, search, a task's place and due date |
-| `src/changes.rs`   | Pure: ticks and label changes not yet shown back by a load |
+| `src/changes.rs`   | Pure: ticks and changes to tasks not yet shown back by a load |
+| `src/entry.rs`     | Pure: what a new task's line says, the list open under it, and what is sent |
+| `src/dates.rs`     | Pure: finding a due date in words, to colour it |
+| `src/names.rs`     | Pure: the projects, sections, labels and people a task can be given |
+| `src/card.rs`      | Pure: the card a task is edited on, its lists and the change each choice makes |
+| `src/line.rs`      | Pure: a typed line with a cursor in it |
+| `src/draw.rs`      | Painting a coloured line and a list to choose from |
 | `src/keys.rs`      | Pure: what each key does (GPUI's keystrokes are sorted by `crates/viewer`) |
 | `src/footer.rs`    | Pure: the key hints for what is on screen |
 | `src/cache.rs`     | The last full load, kept for a fresh start |
@@ -189,9 +238,13 @@ for both on a local port and keeps what it was sent. They cover the API calls
 (paging, the token header, a turned-down token), reading the token from
 Bitwarden (a missing item, a locked vault, unlocking), the worker thread's
 order of replies and its cache, and, without a window, the lists, their order,
-subtasks, search, due dates, the keys and how GPUI's key presses are read.
+subtasks, search, due dates, the keys, how GPUI's key presses are read, what a
+new task's line says and lists, and every change the card makes.
 
 The window itself runs under a headless sway, as rView's does, with `grim` for
 screenshots and `wtype` for keys. With no graphics card, Mesa's software Vulkan
 (lavapipe, in Debian's and Ubuntu's `mesa-vulkan-drivers`) draws it. sway's
-headless seat has no pointer, so the mouse is not tested that way.
+headless seat has no pointer, so the mouse is not tested that way. GPUI can also
+draw the window with no compositor, clicks included: `HeadlessAppContext` with
+`gpui_renderer_wgpu`'s `WgpuHeadlessRenderer`, both behind their `test-support`
+features, which bring in too many crates to keep here.

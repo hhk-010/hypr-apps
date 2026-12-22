@@ -184,7 +184,7 @@ The parts that span several files:
   whose pinned `unicode-properties` clashes with egui's in the one lockfile. It takes only `viewer`'s egui-free
   parts (`default-features = false`).
 - **One thread does every network call** (`worker.rs`), as rPDF's document thread: the window sends `Request`s
-  (`Load`, `Close`, `SetLabels`, `Add`, `Unlock`) and takes `Reply`s whenever the worker wakes it: the worker's
+  (`Load`, `Lists`, `Close`, `Change`, `Add`, `Unlock`) and takes `Reply`s whenever the worker wakes it: the worker's
   wake sends on an `async-channel` that a task spawned on the window awaits. A load answers in steps,
   `Resources`, `Tasks`, a `Filter` per saved filter, then `Loaded`, so the lists show before the tasks. Loads
   waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
@@ -195,8 +195,15 @@ The parts that span several files:
   and a JSON reason, so its agent has `http_status_as_error(false)`.
 - **Todoist's API v1** (`crates/todoist`, shared with rLauncher): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
   `GET /tasks/filter` a page of 200 at a time with `next_cursor`, `POST /tasks/{id}/close`, `POST /tasks/{id}`
-  for labels and `POST /tasks/quick` for quick add. The `todoist-edge` Noctalia panel in the linux-dotfiles repo
+  and `/move` for a `Change`, a sync `item_update` to take a date away (a null date elsewhere means unchanged),
+  `POST /tasks` for a new task with ids and `POST /tasks/quick` for quick add. The `todoist-edge` Noctalia panel in the linux-dotfiles repo
   made the same calls first.
+- **Adding and editing are pure too.** `entry.rs` reads the new task's line into coloured parts, gives the list open
+  under `#` `/` `@` `+`, and decides how it is sent: as its `Words` through Quick Add when Todoist should read them,
+  or as `Parts` with ids when a name has a space, a person is named, or a date was found (`dates.rs`) or made plain.
+  `card.rs` is the edit card: each field's choices and the one `Change` each makes, sent on its own. `changes.rs` keeps
+  the task as Todoist has it plus the unanswered changes, so a load does not undo them and a refusal undoes only its
+  own. `draw.rs` paints the coloured line and the lists for both.
 - **`board.rs`, `keys.rs` and `footer.rs` are pure**: the lists and their order, a project's tasks by section with
   subtasks under their parent, search, a task's place and due date; the keys (a digit jumps to a list, so there
   are no counts; `t` waits for a label's number; `viewer::gpui::input_of` sorts GPUI's `Keystroke`s into keys,
@@ -212,7 +219,9 @@ The parts that span several files:
 - **Testing:** `crates/fake-server` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
   real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,
   lavapipe) where there is no GPU, since GPUI draws through Vulkan; with no `bw` it shows the cache and says `bw`
-  is missing. sway's headless seat has no pointer, so clicks cannot be tested there.
+  is missing. sway's headless seat has no pointer, so clicks cannot be tested there; GPUI's `HeadlessAppContext`
+  with `gpui_renderer_wgpu`'s `WgpuHeadlessRenderer` (`test-support` features, in a scratch copy: they add dozens of
+  crates) draws the window with no compositor, takes keys and clicks, and saves screenshots.
 
 ## rShelf architecture
 

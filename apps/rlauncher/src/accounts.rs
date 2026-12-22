@@ -52,7 +52,7 @@ pub enum Reply {
     /// The text that was sent, and the task Todoist made of it.
     Added {
         text: String,
-        outcome: Result<Task, Trouble>,
+        outcome: Result<Box<Task>, Trouble>,
     },
 }
 
@@ -232,7 +232,7 @@ impl Worker {
                 Reply::Closed { id, outcome }
             }
             Request::Add(text) => {
-                let outcome = self.todoist(|todoist| todoist.quick_add(&text));
+                let outcome = self.todoist(|todoist| todoist.quick_add(&text)).map(Box::new);
                 Reply::Added { text, outcome }
             }
         })

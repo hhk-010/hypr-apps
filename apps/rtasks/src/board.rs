@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::TimeZone;
 
+use crate::names::Names;
 use todoist::{Due, Resources, Task};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,6 +48,8 @@ pub struct Board {
     pub lists: Vec<List>,
     /// Every label's name, in Todoist's order: what `t` and a number toggle.
     pub labels: Vec<String>,
+    /// What a task can be given by name.
+    pub names: Names,
     projects: HashMap<String, String>,
     /// A section's name and its place among its project's sections.
     sections: HashMap<String, (String, i64)>,
@@ -62,6 +65,7 @@ impl Board {
     /// `hidden`, by id), the labels, then the filters, personal before shared.
     /// Tasks and filter results already on `self` stay until new ones arrive.
     pub fn take_resources(&mut self, resources: Resources, hidden: &[String]) {
+        self.names = Names::of(&resources);
         let mut projects: Vec<_> = resources.projects.into_iter().filter(|p| !p.is_deleted && !p.is_archived).collect();
         projects.sort_by(|a, b| a.order.compare(&b.order));
         let mut labels: Vec<_> = resources.labels.into_iter().filter(|label| !label.is_deleted).collect();
@@ -116,16 +120,16 @@ impl Board {
         self.filters.insert(id.to_owned(), found);
     }
 
-    /// Gives the task `labels` at once, wherever it shows, before Todoist
+    /// Shows the task as `changed` at once, wherever it shows, before Todoist
     /// has been told; the next load brings Todoist's own answer.
-    pub fn set_labels(&mut self, id: &str, labels: &[String]) {
+    pub fn set_task(&mut self, changed: &Task) {
         let filtered = self.filters.values_mut().filter_map(|found| match found {
             FilterTasks::Found(tasks) => Some(tasks),
             _ => None,
         });
         for tasks in self.tasks.iter_mut().chain(filtered) {
-            for task in tasks.iter_mut().filter(|task| task.id == id) {
-                task.labels = labels.to_vec();
+            for task in tasks.iter_mut().filter(|task| task.id == changed.id) {
+                *task = changed.clone();
             }
         }
     }
@@ -251,8 +255,16 @@ impl Board {
         parts.join(" › ")
     }
 
-    fn task(&self, id: &str) -> Option<&Task> {
-        self.tasks.as_ref()?.get(*self.task_at.get(id)?)
+    /// A task by its id. A filter shared in a team may hold one that is not
+    /// among this account's own.
+    pub fn task(&self, id: &str) -> Option<&Task> {
+        let own = self.task_at.get(id).and_then(|at| self.tasks.as_ref()?.get(*at));
+        own.or_else(|| {
+            self.filters.values().find_map(|found| match found {
+                FilterTasks::Found(tasks) => tasks.iter().find(|task| task.id == id),
+                _ => None,
+            })
+        })
     }
 }
 
@@ -363,6 +375,7 @@ pub mod tests {
             ],
             filters: vec![Filter { id: "f".into(), name: "Today".into(), query: "today".into(), ..Filter::default() }],
             workspace_filters: vec![Filter { id: "w".into(), name: "Team".into(), ..Filter::default() }],
+            ..Resources::default()
         }
     }
 
@@ -454,11 +467,11 @@ pub mod tests {
     }
 
     #[test]
-    fn new_labels_show_at_once_in_labels_and_filters() {
+    fn a_changed_task_shows_at_once_in_labels_and_filters() {
         let mut board = board();
         board.take_tasks(vec![task("1", "dev")]);
         board.take_filter("f", FilterTasks::Found(vec![task("1", "dev")]));
-        board.set_labels("1", &["Review".to_owned()]);
+        board.set_task(&Task { labels: vec!["Review".to_owned()], ..task("1", "dev") });
         let review = board.list(&ListKey { kind: Kind::Label, id: "Review".into() }).unwrap();
         assert_eq!(ids(&board.tasks_of(review).unwrap().unwrap()), ["1"]);
         let today = board.list(&ListKey { kind: Kind::Filter, id: "f".into() }).unwrap();

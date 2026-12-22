@@ -10,7 +10,7 @@ rather than for sharing.
 | [rLauncher](apps/rlauncher/) | Raycast              | Apps, files, sums, web search, keywords, clipboard  |
 | [rPDF](apps/rpdf/)           | MuPDF                | Read PDFs with Vim keys                             |
 | [rView](apps/rview/)         | mpv, image viewers   | Pictures and videos with the same keys              |
-| [rTasks](apps/rtasks/)       | Todoist's app        | Todoist's lists, search and quick add with Vim keys |
+| [rTasks](apps/rtasks/)       | Todoist's app        | Todoist's lists, search, quick add and editing with Vim keys |
 | [rShelf](apps/rshelf/)       | Obsidian Bases       | The vault's anime, books, games and movies          |
 | [rAgents](apps/ragents/)     | Claude Code scripts  | What each Claude Code session does, and the limits  |
 | [rDictate](apps/rdictate/)   | The dictate script   | Hold a key, talk, and it is typed                   |
