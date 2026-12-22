@@ -2,15 +2,9 @@
 
 pub mod formats;
 pub mod store;
-#[cfg(target_os = "linux")]
 mod wayland;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
 pub use wayland::{system, watcher};
-#[cfg(windows)]
-pub use win32::{system, watcher};
 
 use std::path::{Path, PathBuf};
 
@@ -50,23 +44,6 @@ mod tests {
         blocks.iter().find(|(each, _)| *each == format).map(|(_, bytes)| bytes.as_slice())
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn a_picture_is_put_back_as_an_image_and_as_its_file_for_terminals() {
-        use windows::Win32::System::Ole::{CF_DIB, CF_HDROP};
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("742.png");
-        let image = RgbaImage::from_pixel(3, 2, Rgba([10, 20, 30, 255]));
-        std::fs::write(&file, formats::encode_png(&image).unwrap()).unwrap();
-        let content = ClipContent::Image { width: 3, height: 2, hash: 0 };
-        let blocks = blocks_for(&content, &file).unwrap();
-        let dib = format_of(&blocks, u32::from(CF_DIB.0)).expect("a bitmap for programs without PNG");
-        assert_eq!(win32::formats::dib_to_image(dib).unwrap(), image);
-        let files = format_of(&blocks, u32::from(CF_HDROP.0)).expect("the file, pasted as a path");
-        assert_eq!(win32::formats::decode_file_list(files).unwrap(), [file]);
-    }
-
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_picture_is_put_back_as_an_image_and_as_its_file_for_terminals() {
         let folder = tempfile::tempdir().unwrap();
@@ -84,6 +61,6 @@ mod tests {
     #[test]
     fn a_picture_whose_file_is_gone_is_an_error() {
         let content = ClipContent::Image { width: 3, height: 2, hash: 0 };
-        assert!(blocks_for(&content, &PathBuf::from(crate::paths::native(r"C:\no such folder\1.png"))).is_err());
+        assert!(blocks_for(&content, Path::new("/no such folder/1.png")).is_err());
     }
 }

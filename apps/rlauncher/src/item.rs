@@ -9,9 +9,8 @@ pub struct Item {
     /// The detail next to the title: a folder, what a command does, or the
     /// calculation a result came from.
     pub subtitle: String,
-    /// What opens it: an AppsFolder id for an app on Windows, its desktop
-    /// entry's path on Linux, a full path for a file or
-    /// folder, an address for the browser, a command line for another
+    /// What opens it: the desktop entry's path for an app, a full path for a
+    /// file or folder, an address for the browser, a command line for another
     /// program's command. For a calculation, what is copied.
     pub target: String,
     /// The keys that do the same outside the launcher, shown so they can be
@@ -49,25 +48,10 @@ pub enum ItemKind {
     NewTask,
 }
 
-#[cfg(windows)]
-const TRASH_TITLE: &str = "Empty Recycle Bin";
-#[cfg(windows)]
-const TRASH_QUESTION: &str = "Press Enter again to empty the Recycle Bin for good";
-#[cfg(windows)]
-const SUSPEND_TITLE: &str = "Sleep";
-#[cfg(windows)]
-const RESTART_SUBTITLE: &str = "Close every app and start Windows again";
-#[cfg(windows)]
-const SIGN_OUT_SUBTITLE: &str = "Close every app and end your Windows session";
-#[cfg(target_os = "linux")]
 const TRASH_TITLE: &str = "Empty Trash";
-#[cfg(target_os = "linux")]
 const TRASH_QUESTION: &str = "Press Enter again to empty the Trash for good";
-#[cfg(target_os = "linux")]
 const SUSPEND_TITLE: &str = "Suspend";
-#[cfg(target_os = "linux")]
 const RESTART_SUBTITLE: &str = "Close every app and start the PC again";
-#[cfg(target_os = "linux")]
 const SIGN_OUT_SUBTITLE: &str = "Close every app and leave Hyprland";
 
 /// Things rLauncher does itself, listed next to the apps.
@@ -331,45 +315,37 @@ fn parent_folder(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
-    use crate::paths::native;
-
-    fn path(windows_path: &str) -> PathBuf {
-        PathBuf::from(native(windows_path))
-    }
 
     #[test]
     fn path_items_split_name_and_folder() {
-        let item = Item::path(&path(r"D:\Docs\Report.pdf"), false);
+        let item = Item::path(Path::new("/Docs/Report.pdf"), false);
         assert_eq!(item.kind, ItemKind::File);
         assert_eq!(item.title, "Report.pdf");
-        assert_eq!(item.subtitle, native(r"D:\Docs"));
-        assert_eq!(item.target, native(r"D:\Docs\Report.pdf"));
+        assert_eq!(item.subtitle, "/Docs");
+        assert_eq!(item.target, "/Docs/Report.pdf");
     }
 
     #[test]
     fn a_root_is_named_after_itself() {
-        let root = if cfg!(windows) { r"D:\" } else { "/" };
-        let item = Item::path(Path::new(root), true);
+        let item = Item::path(Path::new("/"), true);
         assert_eq!(item.kind, ItemKind::Folder);
-        assert_eq!(item.title, root);
+        assert_eq!(item.title, "/");
         assert_eq!(item.subtitle, "");
     }
 
     #[test]
     fn usage_key_ignores_case_and_separates_kinds() {
-        let file = Item::path(&path(r"D:\Docs\A.txt"), false);
-        let same = Item::path(&path(r"d:\docs\a.TXT"), false);
-        let folder = Item::path(&path(r"D:\Docs\A.txt"), true);
+        let file = Item::path(Path::new("/Docs/A.txt"), false);
+        let same = Item::path(Path::new("/docs/a.TXT"), false);
+        let folder = Item::path(Path::new("/Docs/A.txt"), true);
         assert_eq!(file.usage_key(), same.usage_key());
         assert_ne!(file.usage_key(), folder.usage_key());
     }
 
     #[test]
     fn only_lasting_items_are_counted_and_only_paths_have_a_folder() {
-        let file = Item::path(Path::new(r"D:DocsA.txt"), false);
+        let file = Item::path(Path::new("/Docs/A.txt"), false);
         let search = Item::web("Search the web for \"a\"", "google.com", "https://example.com/?q=a");
         let sum = Item::calculation("2 + 2", "4", "4");
         assert!(file.is_counted() && file.is_on_disk());

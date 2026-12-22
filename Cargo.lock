@@ -5324,7 +5324,6 @@ dependencies = [
  "hyprland",
  "image",
  "nucleo-matcher",
- "raw-window-handle",
  "resvg 0.51.0",
  "rustix 1.1.6",
  "rustls",
@@ -5336,7 +5335,6 @@ dependencies = [
  "walkdir",
  "wayland-client",
  "wayland-protocols-wlr",
- "windows",
  "winit",
 ]
 

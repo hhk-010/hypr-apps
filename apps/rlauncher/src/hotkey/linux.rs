@@ -8,8 +8,7 @@
 //! key bound twice runs its command twice: two toggles open the window and
 //! close it again. So each bind carries a description naming the copy that
 //! made it. Before binding, a copy takes away the binds it made earlier, and
-//! leaves alone a key that the user or another copy has bound, as Windows
-//! refuses a hotkey another program holds.
+//! leaves alone a key that the user or another copy has bound.
 //!
 //! The default copy's binds stay when it quits, so the hotkey starts it again.
 //! A copy with its own home takes its binds away when it quits, because its
@@ -421,7 +420,7 @@ fn bind_keys(hotkey: Hotkey) -> Option<Keys> {
     Some(Keys { mask: held.fold(0, |mask, (_, bit, _)| mask | bit), key: key_name(hotkey.key)? })
 }
 
-/// The XKB name of a key, from the Windows key code `parse` gives it.
+/// The XKB name of a key, from the key code `parse` gives it.
 fn key_name(key: u32) -> Option<String> {
     if is_function_key(key) {
         return Some(format!("F{}", key - VK_F1 + 1));

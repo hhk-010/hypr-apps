@@ -12,11 +12,7 @@ use crate::paths;
 use crate::web::SearchUrl;
 
 /// Written on first run, so every option is documented where it is edited.
-/// Each system has its own, since paths and keys are written differently.
-#[cfg(windows)]
 pub const DEFAULT_CONFIG: &str = include_str!("../config.default.toml");
-#[cfg(target_os = "linux")]
-pub const DEFAULT_CONFIG: &str = include_str!("../config.default.linux.toml");
 
 const MIN_WINDOW_WIDTH: f32 = 420.0;
 const MIN_WINDOW_HEIGHT: f32 = 240.0;
@@ -185,11 +181,7 @@ impl Default for HotkeyConfig {
 impl Default for FilesConfig {
     fn default() -> Self {
         Self {
-            folders: if cfg!(windows) {
-                owned(&[r"~\Desktop", r"~\Documents", r"~\Downloads"])
-            } else {
-                owned(&["~/Desktop", "~/Documents", "~/Downloads"])
-            },
+            folders: owned(&["~/Desktop", "~/Documents", "~/Downloads"]),
             max_depth: 5,
             exclude: owned(&[".git", "node_modules", "target", "__pycache__", ".venv", "dist", "build"]),
             include_hidden: false,
@@ -202,9 +194,7 @@ impl Default for FilesConfig {
 /// Where the dotfiles' leader keys list their commands.
 impl Default for CommandsConfig {
     fn default() -> Self {
-        let file =
-            if cfg!(windows) { r"~\.config\leader-keys\commands.json" } else { "~/.config/leader-keys/commands.json" };
-        Self { files: owned(&[file]) }
+        Self { files: owned(&["~/.config/leader-keys/commands.json"]) }
     }
 }
 
@@ -371,8 +361,8 @@ mod tests {
 
     #[test]
     fn partial_file_keeps_other_defaults() {
-        let config = Config::parse("[files]\nfolders = ['D:\\Projects']\nmax_depth = 2").unwrap();
-        assert_eq!(config.files.folders, vec![r"D:\Projects".to_owned()]);
+        let config = Config::parse("[files]\nfolders = ['/srv/projects']\nmax_depth = 2").unwrap();
+        assert_eq!(config.files.folders, vec!["/srv/projects".to_owned()]);
         assert_eq!(config.files.max_depth, 2);
         assert_eq!(config.files.exclude, FilesConfig::default().exclude);
         assert_eq!(config.hotkeys, HotkeyConfig::default());
@@ -459,7 +449,7 @@ search_url = 'calc.exe'",
 
     #[test]
     fn roots_expand_and_drop_blanks_and_repeats() {
-        let (a, b) = (paths::native(r"C:\a"), paths::native(r"C:\b"));
+        let (a, b) = ("/a".to_owned(), "/b".to_owned());
         let files = FilesConfig {
             folders: vec![a.clone(), String::new(), "  ".to_owned(), a.clone(), b.clone()],
             ..FilesConfig::default()

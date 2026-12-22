@@ -1,50 +1,34 @@
 # rLauncher
 
-A small keyboard launcher for Windows, and for Linux under Hyprland: open apps,
-find files and folders in the folders you choose, do a quick sum, search the
-web or one site, and browse what you copied.
+A small keyboard launcher for Linux under Hyprland: open apps, find files and
+folders in the folders you choose, do a quick sum, search the web or one site,
+and browse what you copied.
 It opens as a single search bar where Raycast opens, a little above the middle
-of the screen, and grows a list downwards as you type. There is no settings window; everything is one
-commented config file.
+of the screen, and grows a list downwards as you type. There is no settings
+window; everything is one commented config file.
 
 ## Install
 
 rLauncher is a Rust program, so it needs [Rust](https://rustup.rs). From this
 folder:
 
-```powershell
-.\install.ps1
-```
-
-The script builds the optimised program, copies it to
-`%LOCALAPPDATA%\Programs\rLauncher`, adds a Start Menu shortcut and starts it in
-the background, so the hotkeys work straight away. Run it again after a change
-to update the installed copy. It is a PowerShell script, so from another shell
-such as Git Bash run `pwsh -File install.ps1`.
-
-- To start rLauncher when you sign in, set `start_at_login = true` in the
-  config.
-- `.\install.ps1 -Uninstall` removes the program, the shortcut and the sign-in
-  entry. It keeps the config and the clipboard history.
-
-On Linux, from this folder:
-
 ```sh
 ./install.sh
 ```
 
-It builds the program, copies it to `~/.local/lib/rLauncher`, links it into
-`~/.local/bin`, adds a desktop entry to the app menu and starts it in the
-background. `./install.sh --uninstall` removes all of that and keeps the config
-and the clipboard history. See [Linux and Hyprland](#linux-and-hyprland) for
+It builds the optimised program, copies it to `~/.local/lib/rLauncher`, links it
+into `~/.local/bin`, adds a desktop entry to the app menu and starts it in the
+background, so the hotkeys work straight away. Run it again after a change to
+update the installed copy. `./install.sh --uninstall` removes all of that and
+keeps the config and the clipboard history. See [Hyprland](#hyprland) for
 starting it at sign-in.
 
 To try a build without installing it (Cargo builds into the workspace's
 `target` folder, two levels up):
 
-```powershell
+```sh
 cargo build --release
-..\..\target\release\rLauncher.exe
+../../target/release/rLauncher
 ```
 
 ## Command line
@@ -61,14 +45,8 @@ to the copy that is already running:
 | `rLauncher --background` | Start without opening the window, as at sign-in |
 | `rLauncher --quit`       | Stop the running copy                           |
 
-The flags let another tool own the keys: bind a key in AutoHotkey or a window
-manager to `rLauncher --clipboard` and set that hotkey to `""` in the config.
-On Windows the install does not put rLauncher on `PATH`, so another tool calls
-it by its full path; on Linux it is in `~/.local/bin`.
-
-This PC builds with the GNU toolchain
-(`rustup default stable-x86_64-pc-windows-gnu`), which needs no Visual Studio
-Build Tools. The MSVC toolchain works too.
+The flags let another tool own the keys: bind a key in Hyprland's
+config to `rLauncher --clipboard` and set that hotkey to `""` in the config.
 
 ## Keys
 
@@ -88,9 +66,8 @@ Build Tools. The MSVC toolchain works too.
 | `Esc`                          | Clear the query, then close                 |
 
 Both hotkeys are set in the config. The footer of the window shows what the keys
-do with the selected row. Typing a `\` or `/` searches whole paths, so
-`docs\rep` finds `D:\Docs\Report.pdf`, and `docs/rep` finds
-`~/Docs/Report.pdf` on Linux.
+do with the selected row. Typing a `/` or `\` searches whole paths, so
+`docs/rep` finds `~/Docs/Report.pdf`.
 
 The launcher also lists its own commands:
 
@@ -102,36 +79,34 @@ The launcher also lists its own commands:
 | Reindex Apps and Files  | Scan the search folders again now             |
 | Quit rLauncher          | Stop rLauncher until it is started again      |
 | Lock                    | Lock the screen and keep every app open       |
-| Sleep                   | Save power until a key is pressed             |
-| Restart                 | Close every app and start Windows again       |
+| Suspend                 | Save power until a key is pressed             |
+| Restart                 | Close every app and start the PC again        |
 | Shut Down               | Close every app and turn the PC off           |
-| Sign Out                | Close every app and end your Windows session  |
-| Empty Recycle Bin       | Delete everything in it for good, every drive |
+| Sign Out                | Close every app and leave Hyprland            |
+| Empty Trash             | Delete everything in it for good, every drive |
 
-On Linux, Sleep is called **Suspend**; it, Restart and Shut Down go through
-`systemctl`, Sign Out ends Hyprland, and the last command is **Empty Trash**,
-which uses `gio trash --empty` and otherwise empties the Trash in your home
-folder. Lock runs `loginctl lock-session`, which asks whatever locks the screen
+Suspend, Restart and Shut Down go through `systemctl`, Sign Out ends Hyprland,
+and Empty Trash uses `gio trash --empty` and otherwise empties the Trash in your
+home folder. Lock runs `loginctl lock-session`, which asks whatever locks the screen
 for the session to do so: hypridle's `lock_cmd`, or the shell's lock screen if
 it listens for that.
 
 The ones that cannot be undone (Clear Clipboard History, Restart, Shut Down,
-Sign Out and emptying the bin) ask first and run on a second `Enter`; anything else you do in between takes the question
-back. Restart, Shut Down and Sign Out let an app with unsaved work ask about it,
-as the Start menu does.
+Sign Out and Empty Trash) ask first and run on a second `Enter`; anything else
+you do in between takes the question back. An app that holds one of systemd's
+inhibitor locks can still object to Restart and Shut Down; Sign Out ends every
+app at once.
 
 ## Commands from other programs
 
 Another program can list its commands for the launcher in a JSON file. Each one
 is found by name, and by its subtitle too, so `toggle` lists a whole group. Its
 keys are drawn beside it, so a command whose shortcut you forgot shows it, and
-`Enter` runs its command line. The dotfiles' AutoHotkey leader lists every
-command it has this way, in `~\.config\leader-keys\commands.json`, which is the
-file rLauncher reads by default:
+`Enter` runs its command line. This is the file rLauncher reads by default:
 
 ```toml
 [commands]
-files = ['~\.config\leader-keys\commands.json']
+files = ['~/.config/leader-keys/commands.json']
 ```
 
 A file holds a list of commands; `subtitle` and `keys` may be left out:
@@ -143,13 +118,13 @@ A file holds a list of commands; `subtitle` and `keys` may be left out:
       "title": "Pomodoro start / pause",
       "subtitle": "toggle",
       "keys": ["t", "p"],
-      "command": "\"C:\\Tools\\AutoHotkey64.exe\" \"D:\\run-leader-command.ahk\" t p"
+      "command": "~/.local/bin/run-leader-command t p"
     }
   ]
 }
 ```
 
-On Linux `command` is a line for `sh`, so quote a path with spaces as you
+`command` is a line for `sh`, so quote a path with spaces as you
 would in a terminal.
 
 A file is read again when the window opens after it changed. One that does not
@@ -158,12 +133,9 @@ the log. These commands only show up for a search, never among the suggestions.
 
 ## Config
 
-The config lives at `%APPDATA%\rLauncher\config.toml`, or
-`~/.config/rLauncher/config.toml` on Linux. rLauncher writes it on first run
-with every option explained; [config.default.toml](config.default.toml) is that
-file, and [config.default.linux.toml](config.default.linux.toml) its Linux
-twin, which differs only in paths and comments. Run **Open rLauncher
-Config** from the launcher to edit it.
+The config lives at `~/.config/rLauncher/config.toml`. rLauncher writes it on
+first run with every option explained; [config.default.toml](config.default.toml)
+is that file. Run **Open rLauncher Config** from the launcher to edit it.
 
 An edit takes effect the next time the window opens, hotkeys included. A mistake
 never stops rLauncher: it falls back to the defaults and names the problem and
@@ -174,7 +146,7 @@ most:
 
 ```toml
 [files]
-folders = ['D:\Projects', '~\Documents', '~\Downloads']
+folders = ['~/Projects', '~/Documents', '~/Downloads']
 max_depth = 5
 exclude = [".git", "node_modules", "target", "*.tmp"]
 ```
@@ -187,11 +159,8 @@ The window is compact by default: a search bar that grows to fit its results.
 Set `compact = false` under `[window]` to have it always open at full height,
 listing your most used apps.
 
-The colours follow the system, read again each time the window opens. On
-Windows that is the light or dark mode set for apps and the accent colour, in
-the shade Windows uses for accent text. On Linux it is Noctalia's palette when
-Noctalia writes it for rLauncher (see [Linux and Hyprland](#linux-and-hyprland)),
-else the desktop's light or dark preference and accent from GNOME's settings,
+The colours follow the system, read again each time the window opens: Noctalia's
+palette when Noctalia writes it for rLauncher (see [Hyprland](#hyprland)), else the desktop's light or dark preference and accent from GNOME's settings,
 which Noctalia keeps in step. The colours under `[theme]` are the dark look
 when the system names only light or dark; set `follow_system = false` to use
 them as they are:
@@ -243,7 +212,7 @@ search_url = "https://duckduckgo.com/?q={query}"
 
 A keyword and a space search one place only: `gg rust` searches Google, `yt
 lofi` YouTube, `file report` only your files, and `power` lists the battery's
-charge and time left above Lock, Sleep, Restart, Shut Down and Sign Out. On Linux, `nvim` lists the git
+charge and time left above Lock, Suspend, Restart, Shut Down and Sign Out. `nvim` lists the git
 repositories under `~/Projects` and opens the chosen one in Neovim, and `tmux`
 lists tmux's sessions and attaches to one. The keyword then sits in the search bar as a chip, and
 `Backspace` in the empty query takes it away again. Each keyword is also a row
@@ -279,13 +248,12 @@ With nothing typed after it, a `scope` lists what it holds: the apps, the comman
 you have opened before, most opened first. A `list` lists every line its
 command prints, the ones opened most first.
 
-A `list` runs through `sh` on Linux and `cmd` on Windows, on a thread of its
-own and again each time the keyword starts, so tmux's sessions are always the
+A `list` runs through `sh`, on a thread of its own and again each time the keyword starts, so tmux's sessions are always the
 current ones. The item reaches `run` quoted, and a line that is a full path is
 shown as a name and its folder. If the command prints nothing and fails, the
 window shows what it said. A list stops at 10,000 lines, and a command still
 running after 10 seconds is stopped with what it printed so far. The two
-Linux defaults open a new Ghostty window; change that in `run` if your
+defaults open a new Ghostty window; change that in `run` if your
 terminal is another:
 
 ```toml
@@ -320,7 +288,7 @@ run = "python3 ~/projects/hhk-vault/.claude/scripts/expenses.py add \"$(date +%F
 
 ## Passwords and tasks
 
-On Linux, `pw` searches your Bitwarden vault and `todo` your Todoist tasks.
+`pw` searches your Bitwarden vault and `todo` your Todoist tasks.
 Both go through `bw serve`, the Bitwarden CLI's local API, on the port set
 under `[bitwarden]`; rLauncher starts it there if nothing answers, though
 Noctalia's Bitwarden plugin normally runs it already. A locked vault turns the
@@ -353,34 +321,33 @@ clear_after_seconds = 30
 
 ## Clipboard history
 
-rLauncher records text, pictures, and files copied in Explorer or a Linux file
-manager, which covers PDFs, documents and anything else: for files it keeps the
+rLauncher records text, pictures, and files copied in a file manager,
+which covers PDFs, documents and anything else: for files it keeps the
 paths, not copies.
 `Enter` puts the entry back on the clipboard and pastes it into the window you
 came from.
 
-- History is stored unencrypted in `%LOCALAPPDATA%\rLauncher\clipboard`. Set
+- History is stored unencrypted in `~/.local/share/rLauncher/clipboard`. Set
   `enabled = false` under `[clipboard]` to record nothing.
 - Copies that a password manager marks as private are skipped.
 - Copying the same thing again moves it to the top instead of repeating it.
-- A picture goes back on the clipboard as an image and as its stored file.
-  Windows Terminal pastes only text and files, so in a terminal `Enter` pastes
-  the picture's path, which Claude Code turns into an attached image. On Linux
-  the file's path goes along as text, for the same reason.
-- On Linux it watches the clipboard through the wlr-data-control protocol,
+- A picture goes back on the clipboard as an image, as its stored file and as
+  that file's path in text. A terminal pastes only text, so there `Enter` pastes
+  the path, which Claude Code turns into an attached image.
+- It watches the clipboard through the wlr-data-control protocol,
   which Hyprland offers. A Wayland clipboard holds no data of its own, so an
   entry put back stays pasteable while rLauncher runs.
 
 ## Where things are kept
 
-| What                    | Windows                                  | Linux                                     |
-| ----------------------- | ---------------------------------------- | ----------------------------------------- |
-| Config                  | `%APPDATA%\rLauncher\config.toml`        | `~/.config/rLauncher/config.toml`         |
-| Clipboard history       | `%LOCALAPPDATA%\rLauncher\clipboard`     | `~/.local/share/rLauncher/clipboard`      |
-| How often you open what | `%LOCALAPPDATA%\rLauncher\usage.json`    | `~/.local/share/rLauncher/usage.json`     |
-| Problems, if any        | `%LOCALAPPDATA%\rLauncher\rLauncher.log` | `~/.local/share/rLauncher/rLauncher.log`  |
+| What                    | Where                                    |
+| ----------------------- | ---------------------------------------- |
+| Config                  | `~/.config/rLauncher/config.toml`        |
+| Clipboard history       | `~/.local/share/rLauncher/clipboard`     |
+| How often you open what | `~/.local/share/rLauncher/usage.json`    |
+| Problems, if any        | `~/.local/share/rLauncher/rLauncher.log` |
 
-On Linux, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move them as usual.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` move them as usual.
 
 Setting the `RLAUNCHER_HOME` environment variable moves all of it into that one
 folder and makes the copy independent of the real one. Use it to try a change
@@ -388,19 +355,16 @@ without touching your config, history or running instance.
 
 ## Tests
 
-```powershell
+```sh
 cargo test                                   # unit tests and the program tests
 cargo test --test program                    # only the program tests
-cargo test -- --ignored --test-threads=1     # the real clipboard and the window
+cargo test -- --ignored                      # the real clipboard
 cargo clippy --all-targets -- -D warnings
 ```
 
-The unit tests sit at the bottom of each file in `src`. On Windows they also
-read this PC's app list and a few system icons. Check that a change still builds
-for Windows from Linux with
-`cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu`.
+The unit tests sit at the bottom of each file in `src`.
 
-[tests/program.rs](tests/program.rs) starts the built `rLauncher.exe` the way
+[tests/program.rs](tests/program.rs) starts the built `rLauncher` the way
 sign-in, a hotkey tool and `--quit` do, and checks what a user would see: the
 first run writes the config, a second start hands over to the running copy,
 `--quit` stops it, and a broken config does not stop it. Each copy gets its own
@@ -411,31 +375,23 @@ config run on the defaults for the second they are up. The copies stay hidden.
 Under Hyprland those two bind the default hotkeys while they run, one at a time,
 and check that no bind of theirs is left once they have quit.
 
-On Linux the program tests need a Wayland session to open the window in and
-pass without one, saying so; the ignored one there copies with `wl-copy`.
-
-The ignored Windows tests replace whatever is on the clipboard, and one of them
-opens the window under the mouse. They also run
-[tests/manual/clipboard-stress.ps1](tests/manual/clipboard-stress.ps1), whose
-copies end up in the everyday copy's history if it is running. That script
-guards against a bug that only shows with rLauncher running: reading the
-clipboard too eagerly makes other programs' copies fail. It also works on its
-own: start rLauncher, run the script, and expect no failures.
+The program tests need a Wayland session to open the window in and
+pass without one, saying so. The ignored one copies with `wl-copy`, which
+replaces whatever is on the clipboard.
 
 ## How it is put together
 
-Code that differs between the systems sits in a folder named after the file
-that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
-`apps/linux.rs`. The same goes for `shell`, `icons`, `hotkey`, `startup`,
-`system`, `system_theme`, `environment`, `window` and `clipboard`.
+What talks to Hyprland, the desktop or a file format of theirs sits in a folder
+named after the file that uses it: `apps.rs` holds the part that is pure, and
+`apps/linux.rs` reads the desktop entries. The same goes for `battery`,
+`hotkey`, `icons`, `system_theme` and `window`.
 
 | File or folder         | Job                                                   |
 | ---------------------- | ----------------------------------------------------- |
 | `src/main.rs`          | Command line, and handing over to a running copy      |
 | `src/config.rs`        | The config file, its defaults and its error messages  |
 | `src/paths.rs`         | Where every file is kept                              |
-| `src/environment.rs`   | Starting from a clean environment (Windows)           |
-| `src/apps.rs`          | Installed apps: the shell's list, or desktop entries  |
+| `src/apps.rs`          | Installed apps, from their desktop entries            |
 | `src/files.rs`         | Walking the search folders                            |
 | `src/indexer.rs`       | Background thread that keeps apps and files fresh     |
 | `src/command_files.rs` | Commands other programs list in JSON files            |
@@ -447,7 +403,7 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/item.rs`          | A result row and its kinds                            |
 | `src/usage.rs`         | How often each item is opened                         |
 | `src/shell.rs`         | Opening apps, files, folders and addresses            |
-| `src/system.rs`        | Lock, sleep, restart, shut down, sign out, empty bin  |
+| `src/system.rs`        | Lock, suspend, restart, shut down, sign out, Trash    |
 | `src/battery.rs`       | The battery's charge and time left, for `power`       |
 | `src/startup.rs`       | Starting at sign-in                                   |
 | `src/system_theme.rs`  | The system's colours, light or dark, and its accent   |
@@ -459,43 +415,23 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/icons.rs`         | Fetching icons on a background thread                 |
 | `src/window.rs`        | Placing, showing and hiding the window, and pasting   |
 | `src/ui/`              | The window: the two views, drawing, keys              |
-| `src/win.rs`           | The Win32 calls the rest shares (Windows)             |
-| `install.ps1`          | Building, installing, updating and uninstalling       |
-| `install.sh`           | The same on Linux                                     |
+| `install.sh`           | Building, installing, updating and uninstalling       |
 
-Four choices are worth knowing before changing the window code on Windows:
+Two choices are worth knowing before changing the window or the clipboard code;
+[Hyprland](#hyprland) has the rest:
 
-- **The window is a tool window.** That keeps it off the taskbar and out of
-  Alt+Tab, and makes tiling window managers such as GlazeWM leave it alone. The
-  windowing library rewrites window styles when it shows or hides the window, so
-  `win::keep_as_tool_window` puts the style back each time.
-- **The window starts off screen.** The library shows a new window once after
-  its first frame. rLauncher lets that happen where nobody sees it, hides the
-  window, and each time it is asked for moves it to the screen under the mouse,
-  with the middle of the search bar 5/12 of the way down, where Raycast puts
-  its bar.
 - **The window is resized to fit what it shows.** The size is asked for whenever
   the wanted one changes and arrives a frame later, so the list is drawn only
   once the window has room for it.
-- **The clipboard is read 150 ms after it changes**, not at once. Many programs
-  copy in two steps, and a read in between makes the second step fail.
+- **The clipboard is read 150 ms after it changes**, not at once, so a
+  burst of copies is recorded once, as its final state.
 
-While hidden and idle rLauncher hands its memory back to Windows, so it holds a
-few megabytes of RAM until the next hotkey press. Most of what it commits is the
-graphics driver.
+While hidden and idle rLauncher hands the memory it no longer uses back to the
+system until the next hotkey press.
 
-A launcher passes its environment to everything it opens. So at start rLauncher
-drops what it inherited and takes the environment a new sign-in gets, as
-Explorer's programs do. That makes it safe to start from any terminal or script:
-the shell's private variables and an out-of-date `PATH` do not reach the
-programs you open. Only `RLAUNCHER_HOME` is carried over. On Linux it keeps the
-environment it was started with, which is the session's: Hyprland starts it at
-sign-in, and `install.sh` starts it through Hyprland too, falling back on its
-own terminal only outside Hyprland.
+## Hyprland
 
-## Linux and Hyprland
-
-On Linux rLauncher is made for Hyprland 0.57 or later, whose config and socket
+rLauncher is made for Hyprland 0.57 or later, whose config and socket
 speak Lua, on Wayland only. It talks to Hyprland through its socket, so nothing
 needs adding to Hyprland's config for it to work:
 
@@ -510,7 +446,7 @@ needs adding to Hyprland's config for it to work:
   as rLauncher's, so a restart replaces the binds it made before instead of
   adding a second set, which would toggle the window twice per key press. A key
   that something else has bound, in `hyprland.lua` or by another copy, is left
-  alone and named in a banner, as on Windows. A copy with its own
+  alone and named in a banner. A copy with its own
   `RLAUNCHER_HOME` takes its binds away when it quits. To bind the keys
   yourself, set both hotkeys to `""` and add to `hyprland.lua`:
 

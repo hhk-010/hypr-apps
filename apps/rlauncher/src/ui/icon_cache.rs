@@ -7,11 +7,11 @@ use std::sync::mpsc::Sender;
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 
-use crate::icons::{FOLDER_NAME, IconPixels, IconRequest, OWN_ICON_EXTENSIONS, app_icon_name};
+use crate::icons::{FOLDER_NAME, IconPixels, IconRequest, OWN_ICON_EXTENSIONS};
 use crate::item::{Item, ItemKind};
 
 /// Where an icon comes from: `key` names it in the cache and `shell_name` is
-/// what the shell is asked about.
+/// what an icon is asked for: a path, which for an app is its desktop entry's.
 #[derive(Debug, PartialEq, Eq)]
 pub struct IconSource {
     pub key: String,
@@ -23,9 +23,7 @@ pub struct IconSource {
 /// until it is read (a script or a program), so it is asked about on its own.
 pub fn source_for_item(item: &Item) -> Option<IconSource> {
     match item.kind {
-        ItemKind::App => {
-            Some(IconSource { key: format!("app:{}", item.target), shell_name: app_icon_name(&item.target) })
-        }
+        ItemKind::App => Some(IconSource { key: format!("app:{}", item.target), shell_name: item.target.clone() }),
         ItemKind::Folder => Some(IconSource { key: "folder".to_owned(), shell_name: FOLDER_NAME.to_owned() }),
         ItemKind::File => Some(source_for_file(Path::new(&item.target))),
         ItemKind::Command(_)
@@ -85,26 +83,11 @@ impl IconCache {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::sync::mpsc::channel;
 
     use super::*;
     use crate::item::Command;
-    use crate::paths::native;
 
-    fn path(windows_path: &str) -> PathBuf {
-        PathBuf::from(native(windows_path))
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn apps_are_keyed_by_id_and_asked_for_through_the_apps_folder() {
-        let source = source_for_item(&Item::app("Notepad", "Microsoft.Notepad!App")).unwrap();
-        assert_eq!(source.key, "app:Microsoft.Notepad!App");
-        assert_eq!(source.shell_name, r"shell:AppsFolder\Microsoft.Notepad!App");
-    }
-
-    #[cfg(target_os = "linux")]
     #[test]
     fn apps_are_keyed_and_asked_for_by_their_desktop_entry() {
         let source = source_for_item(&Item::app("Firefox", "/usr/share/applications/firefox.desktop")).unwrap();
@@ -114,23 +97,13 @@ mod tests {
 
     #[test]
     fn files_of_one_type_share_a_key_whatever_their_case() {
-        let first = source_for_file(&path(r"D:\a\Report.PDF"));
-        let second = source_for_file(&path(r"D:\b\other.pdf"));
+        let first = source_for_file(Path::new("/a/Report.PDF"));
+        let second = source_for_file(Path::new("/b/other.pdf"));
         assert_eq!(first.key, "type:pdf");
         assert_eq!(first.key, second.key);
-        assert_eq!(first.shell_name, native(r"D:\a\Report.PDF"));
+        assert_eq!(first.shell_name, "/a/Report.PDF");
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn programs_and_shortcuts_keep_their_own_icon() {
-        let program = source_for_file(Path::new(r"D:\Tools\App.exe"));
-        let other = source_for_file(Path::new(r"D:\Tools\Other.exe"));
-        assert_eq!(program.key, r"file:d:\tools\app.exe");
-        assert_ne!(program.key, other.key);
-    }
-
-    #[cfg(target_os = "linux")]
     #[test]
     fn desktop_entries_keep_their_own_icon() {
         let entry = source_for_file(Path::new("/home/me/Tools/App.desktop"));
@@ -139,14 +112,14 @@ mod tests {
 
     #[test]
     fn files_without_an_extension_are_each_asked_about() {
-        let license = source_for_file(&path(r"D:\a\LICENSE"));
-        assert_eq!(license.key, format!("file:{}", native(r"D:\a\LICENSE").to_lowercase()));
-        assert_ne!(license.key, source_for_file(&path(r"D:\a\build")).key);
+        let license = source_for_file(Path::new("/a/LICENSE"));
+        assert_eq!(license.key, format!("file:{}", "/a/LICENSE".to_lowercase()));
+        assert_ne!(license.key, source_for_file(Path::new("/a/build")).key);
     }
 
     #[test]
     fn folders_share_an_icon_and_commands_have_none() {
-        let folder = source_for_item(&Item::path(&path(r"D:\Docs"), true)).unwrap();
+        let folder = source_for_item(&Item::path(Path::new("/Docs"), true)).unwrap();
         assert_eq!(folder.key, "folder");
         assert_eq!(source_for_item(&Item::command(Command::Quit)), None);
     }
@@ -155,7 +128,7 @@ mod tests {
     fn an_icon_is_requested_once_and_missing_until_it_arrives() {
         let (requests, queue) = channel();
         let mut cache = IconCache::new(requests);
-        let source = || source_for_file(&path(r"D:\a.pdf"));
+        let source = || source_for_file(Path::new("/a.pdf"));
         assert!(cache.get(source()).is_none());
         assert!(cache.get(source()).is_none());
         assert_eq!(queue.try_iter().count(), 1);
@@ -169,6 +142,6 @@ mod tests {
         let pixels = IconPixels { width: 1, height: 1, rgba: vec![9, 9, 9, 255] };
         cache.store(&ctx, "type:pdf".to_owned(), Some(pixels));
         cache.store(&ctx, "type:zip".to_owned(), None);
-        assert!(cache.get(source_for_file(&path(r"D:\a.pdf"))).is_some());
+        assert!(cache.get(source_for_file(Path::new("/a.pdf"))).is_some());
     }
 }

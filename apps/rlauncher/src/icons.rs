@@ -1,24 +1,16 @@
-//! Fetches the icon the system shows for an app or a file: Explorer's on
-//! Windows, the icon theme's on Linux. That can be slow, so icons are loaded
-//! on their own thread and arrive as events.
+//! Fetches the icon theme's icon for an app or a file. That can be slow, so
+//! icons are loaded on their own thread and arrive as events.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-#[cfg(target_os = "linux")]
 mod linux;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
-pub use linux::{FOLDER_NAME, OWN_ICON_EXTENSIONS, app_icon_name, load, prepare_thread};
-#[cfg(windows)]
-pub use win32::{FOLDER_NAME, OWN_ICON_EXTENSIONS, app_icon_name, load, prepare_thread};
+pub use linux::{FOLDER_NAME, OWN_ICON_EXTENSIONS, load};
 
 use crate::events::{UiEvent, UiSender};
 
-/// RGBA with colour already multiplied by alpha, as the Windows shell
-/// provides it.
+/// RGBA with colour already multiplied by alpha.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IconPixels {
     pub width: usize,
@@ -29,7 +21,7 @@ pub struct IconPixels {
 pub struct IconRequest {
     /// Names the icon in the cache; several items can share one.
     pub key: String,
-    /// A path, or on Windows `shell:AppsFolder\<id>` for an app.
+    /// What to find an icon for: a path, or [`FOLDER_NAME`].
     pub shell_name: String,
 }
 
@@ -37,7 +29,6 @@ pub struct IconRequest {
 pub fn spawn_loader(ui: UiSender) -> Sender<IconRequest> {
     let (requests, queue) = channel::<IconRequest>();
     thread::spawn(move || {
-        prepare_thread();
         let mut waiting = Vec::new();
         while let Some(request) = newest_request(&queue, &mut waiting) {
             let pixels = load(&request.shell_name);

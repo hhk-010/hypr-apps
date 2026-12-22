@@ -146,7 +146,7 @@ impl Searcher {
     }
 
     /// A query with a slash is matched against whole paths, so `docs\rep`
-    /// finds `D:\Docs\Report.pdf`. Either slash stands for the system's own.
+    /// finds `~/Docs/Report.pdf`. Either slash stands for the system's own.
     fn rank_paths<'a>(&mut self, catalog: &'a Catalog, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
         let pattern = fuzzy_pattern(&query.replace(['/', '\\'], std::path::MAIN_SEPARATOR_STR));
         catalog
@@ -258,14 +258,9 @@ fn most_opened_first<'a>(items: impl IntoIterator<Item = &'a Item>, usage: &Usag
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::Path;
 
     use super::*;
-    use crate::paths::native;
-
-    fn path(windows_path: &str) -> PathBuf {
-        PathBuf::from(native(windows_path))
-    }
 
     fn catalog() -> Catalog {
         Catalog {
@@ -276,11 +271,11 @@ mod tests {
                 Item::app("Notepad", "notepad"),
             ],
             files: vec![
-                Item::path(&path(r"D:\Docs\Calculus notes.pdf"), false),
-                Item::path(&path(r"D:\Docs\Report.pdf"), false),
-                Item::path(&path(r"D:\Projects\chrome-extension"), true),
-                Item::path(&path(r"D:\Projects\chrome-extension\notes.txt"), false),
-                Item::path(&path(r"D:\Docs\Résumé.docx"), false),
+                Item::path(Path::new("/Docs/Calculus notes.pdf"), false),
+                Item::path(Path::new("/Docs/Report.pdf"), false),
+                Item::path(Path::new("/Projects/chrome-extension"), true),
+                Item::path(Path::new("/Projects/chrome-extension/notes.txt"), false),
+                Item::path(Path::new("/Docs/Résumé.docx"), false),
             ],
             ..Catalog::default()
         }
@@ -427,14 +422,14 @@ mod tests {
     #[test]
     fn an_empty_query_in_a_scope_lists_what_it_holds_and_only_files_opened_before() {
         let mut usage = Usage::default();
-        let report = Item::path(&path(r"D:\Docs\Report.pdf"), false);
+        let report = Item::path(Path::new("/Docs/Report.pdf"), false);
         usage.record(&report.usage_key());
         let suggested = |scope| Searcher::default().search_in(Some(scope), &catalog(), &usage, "", 20);
         assert_eq!(titles(&suggested(Scope::Files)), ["Report.pdf"]);
         assert_eq!(titles(&suggested(Scope::Apps)), ["Calculator", "Google Chrome", "Notepad", "Visual Studio Code"]);
         assert_eq!(suggested(Scope::Commands).len(), Command::ALL.len());
         let power = suggested(Scope::Power);
-        assert_eq!(titles(&power)[..2], ["Lock", if cfg!(windows) { "Sleep" } else { "Suspend" }]);
+        assert_eq!(titles(&power)[..2], ["Lock", "Suspend"]);
         assert_eq!(titles(&power)[2..], ["Restart", "Shut Down", "Sign Out"]);
     }
 
@@ -459,13 +454,13 @@ mod tests {
             let results = search(query);
             assert_eq!(titles(&results), ["Report.pdf"], "{query}");
         }
-        assert!(search(r"ext\notes")[0].target.ends_with(&native(r"chrome-extension\notes.txt")));
+        assert!(search(r"ext\notes")[0].target.ends_with("chrome-extension/notes.txt"));
     }
 
     #[test]
     fn opening_an_item_often_lifts_it_above_a_better_kind() {
         let mut usage = Usage::default();
-        let file = Item::path(&path(r"D:\Docs\Calculus notes.pdf"), false);
+        let file = Item::path(Path::new("/Docs/Calculus notes.pdf"), false);
         for _ in 0..MAX_COUNTED_OPENS {
             usage.record(&file.usage_key());
         }
@@ -488,8 +483,7 @@ mod tests {
     }
 
     /// Times indexing and searching a real folder of yours:
-    /// `$env:RLAUNCHER_BENCH_FOLDER = 'D:\Projects'`
-    /// `cargo test --release -- --ignored --nocapture times_a_real_folder`
+    /// `RLAUNCHER_BENCH_FOLDER=~/Projects cargo test --release -- --ignored --nocapture times_a_real_folder`
     #[test]
     #[ignore = "a benchmark, run by hand"]
     fn times_a_real_folder() {

@@ -480,7 +480,7 @@ mod tests {
     fn catalog() -> Catalog {
         Catalog {
             apps: vec![Item::app("Alpha", "a"), Item::app("Beta", "b"), Item::app("Gamma", "g")],
-            files: vec![Item::path(Path::new(r"D:\Docs\alphabet.txt"), false)],
+            files: vec![Item::path(Path::new("/Docs/alphabet.txt"), false)],
             commands: Vec::new(),
             external: Vec::new(),
             keywords: keywords::items(&keywords::defaults()),

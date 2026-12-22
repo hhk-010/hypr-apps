@@ -79,7 +79,6 @@ impl Services {
 }
 
 struct WindowState {
-    handle: isize,
     shown: bool,
     /// Whether the window has had the keyboard since it was last shown. It
     /// only hides on losing focus it once had, never while waiting for it.
@@ -182,7 +181,6 @@ impl RLauncherApp {
             icons: IconCache::new(icons::spawn_loader(ui)),
             mode: Mode::Launcher,
             window: WindowState {
-                handle: window::handle(cc),
                 shown: false,
                 focus_seen: false,
                 previous: 0,
@@ -200,7 +198,7 @@ impl RLauncherApp {
     fn style_window(&self, ctx: &egui::Context) {
         theme::install_fonts(ctx);
         self.theme.apply(ctx);
-        window::style(self.window.handle, self.colours().border);
+        window::style();
         sync_start_at_login(&self.config);
     }
 
@@ -277,7 +275,7 @@ impl RLauncherApp {
     }
 
     fn place_window(&self, ctx: &egui::Context) {
-        window::place(self.window.handle, self.shape(ctx));
+        window::place(self.shape(ctx));
     }
 
     /// The window's size as last asked for, and what placing it needs.
@@ -300,7 +298,7 @@ impl RLauncherApp {
         self.window.shown = false;
         self.history.release_pictures();
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-        window::hidden(self.window.handle);
+        window::hidden();
         self.window.idle_since = Some(Instant::now());
     }
 
@@ -318,16 +316,6 @@ impl RLauncherApp {
                 self.window.idle_since = None;
                 window::release_unused_memory();
             }
-        }
-    }
-
-    /// The windowing library shows the window by itself once the first frame
-    /// is painted, even when rLauncher starts in the background. The window
-    /// starts off screen so that is never seen, and is hidden again here.
-    fn hide_if_shown_uninvited(&mut self, ctx: &egui::Context) {
-        if !self.window.shown && window::is_visible(self.window.handle) {
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-            ctx.request_repaint();
         }
     }
 
@@ -411,7 +399,6 @@ impl RLauncherApp {
         let colours = self.colours();
         self.theme = Theme::from(&colours);
         self.theme.apply(ctx);
-        window::restyle(self.window.handle, colours.border);
     }
 
     fn colours(&self) -> Colours {
@@ -842,7 +829,7 @@ impl RLauncherApp {
         if self.window.size != Some(size) {
             self.window.size = Some(size);
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
-            window::resized(self.window.handle, self.shape(ctx));
+            window::resized(self.shape(ctx));
             ctx.request_repaint();
         }
     }
@@ -913,7 +900,6 @@ impl eframe::App for RLauncherApp {
         if handled_any && !self.window.shown {
             self.window.idle_since = Some(Instant::now());
         }
-        self.hide_if_shown_uninvited(ctx);
         self.release_memory_once_idle(ctx);
     }
 

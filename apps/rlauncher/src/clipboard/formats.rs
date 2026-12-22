@@ -1,6 +1,6 @@
 //! Converts between the clipboard's formats and plain Rust values, for the
-//! formats both systems use. Pure byte work with no system calls, so every
-//! branch can be tested.
+//! formats the clipboard entries use. Pure byte work with no system
+//! calls, so every branch can be tested.
 
 use std::io::Cursor;
 

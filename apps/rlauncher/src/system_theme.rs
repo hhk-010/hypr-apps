@@ -1,24 +1,17 @@
 //! The system's colours, so rLauncher looks like the rest of the desktop and
-//! follows it from light to dark. Each system says less or more: Windows and a
-//! plain Linux desktop name light or dark and an accent, while Noctalia writes
-//! its whole palette for rLauncher through a template.
+//! follows it from light to dark. A plain desktop names only light or dark and
+//! an accent, while Noctalia writes its whole palette for rLauncher through a
+//! template.
 
 use crate::config::{Colours, Rgb, ThemeConfig};
 
-#[cfg(target_os = "linux")]
 mod linux;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
 pub use linux::read;
-#[cfg(windows)]
-pub use win32::read;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SystemTheme {
-    /// Every colour, from a shell that themes its apps. Windows has none.
-    #[cfg_attr(windows, allow(dead_code))]
+    /// Every colour, from a shell that themes its apps.
     Palette(Colours),
     /// Only light or dark, and the accent if the system has one.
     Mode { light: bool, accent: Option<Rgb> },

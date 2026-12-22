@@ -15,7 +15,6 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::{APP_ID, Area, Heights, Shape, placement};
-use crate::config::Rgb;
 use crate::log;
 use hyprland::{self, Hyprland, lua_string, window_selector};
 
@@ -54,14 +53,9 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { address: None, shown: false, shape: None });
 
-/// The window's identity is its Hyprland address, found by its process.
-pub fn handle(_cc: &eframe::CreationContext<'_>) -> isize {
-    0
-}
-
 /// Asks Hyprland to keep the window floating and out of sight from the
 /// moment it appears, then waits for it to appear.
-pub fn style(_handle: isize, _border: Rgb) {
+pub fn style() {
     if !hyprland::is_running() {
         return;
     }
@@ -70,9 +64,6 @@ pub fn style(_handle: isize, _border: Rgb) {
     }
     thread::spawn(find_window);
 }
-
-/// Hyprland draws the border, so a new theme changes nothing here.
-pub fn restyle(_handle: isize, _border: Rgb) {}
 
 /// The rules a config reload drops, so the hotkey thread adds them again
 /// after each one.
@@ -106,8 +97,8 @@ fn find_window() {
     log::warn("Hyprland never showed the window");
 }
 
-/// Opens the window on the monitor under the mouse, as on Windows.
-pub fn place(_handle: isize, shape: Shape) {
+/// Opens the window on the monitor under the mouse.
+pub fn place(shape: Shape) {
     let mut state = STATE.lock().unwrap();
     state.shown = true;
     state.shape = Some(shape);
@@ -126,7 +117,7 @@ pub fn bring_forward() {
 
 /// Sizes the window as egui asked. Hyprland decides a floating window's
 /// size, so it is asked too; it keeps the top edge where it is.
-pub fn resized(_handle: isize, shape: Shape) {
+pub fn resized(shape: Shape) {
     let state = STATE.lock().unwrap();
     let Some(address) = state.address.as_deref().filter(|_| state.shown) else { return };
     let resize = resize_dispatcher(address, shape);
@@ -135,7 +126,7 @@ pub fn resized(_handle: isize, shape: Shape) {
     }
 }
 
-pub fn hidden(_handle: isize) {
+pub fn hidden() {
     let mut state = STATE.lock().unwrap();
     state.shown = false;
     act(&state, "hide", hide);
@@ -150,12 +141,6 @@ fn act(state: &State, what: &str, action: fn(&Hyprland, &State) -> Result<()>) {
     if let Err(problem) = Hyprland::connect().and_then(|hyprland| action(&hyprland, state)) {
         log::warn(format!("{what}: {problem:#}"));
     }
-}
-
-/// Hyprland draws a window only on a workspace someone looks at, so it is
-/// never shown uninvited.
-pub fn is_visible(_handle: isize) -> bool {
-    false
 }
 
 fn show(hyprland: &Hyprland, state: &State) -> Result<()> {

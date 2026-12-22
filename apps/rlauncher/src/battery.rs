@@ -1,15 +1,9 @@
 //! The battery's state, for the power keyword: how full it is, whether it
 //! charges, and how long until it is empty or full.
 
-#[cfg(target_os = "linux")]
 mod linux;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
 pub use linux::read;
-#[cfg(windows)]
-pub use win32::read;
 
 use crate::item::Item;
 

@@ -1,15 +1,8 @@
-//! The installed apps: on Windows the shell folder the Start menu lists, on
-//! Linux the desktop entries every app menu lists.
+//! The installed apps: the desktop entries every app menu lists.
 
-#[cfg(target_os = "linux")]
 pub mod linux;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
 pub use linux::installed;
-#[cfg(windows)]
-pub use win32::installed;
 
 use crate::item::Item;
 

@@ -386,7 +386,7 @@ mod tests {
     }
 
     fn files(paths: &[&str]) -> ClipContent {
-        ClipContent::Files { paths: paths.iter().map(|path| PathBuf::from(crate::paths::native(path))).collect() }
+        ClipContent::Files { paths: paths.iter().map(PathBuf::from).collect() }
     }
 
     fn view_with(folder: &TempDir, copies: &[&str]) -> HistoryView {
@@ -415,10 +415,10 @@ mod tests {
     #[test]
     fn image_and_file_labels_say_what_they_are() {
         assert_eq!(label_for(&ClipContent::Image { width: 1920, height: 1080, hash: 0 }), "Image 1920 × 1080");
-        assert_eq!(label_for(&files(&[r"D:\Docs\Report.pdf"])), "Report.pdf");
-        assert_eq!(label_for(&files(&[r"D:\a.pdf", r"D:\b.docx", r"D:\c.txt"])), "a.pdf and 2 more");
+        assert_eq!(label_for(&files(&["/Docs/Report.pdf"])), "Report.pdf");
+        assert_eq!(label_for(&files(&["/a.pdf", "/b.docx", "/c.txt"])), "a.pdf and 2 more");
         assert_eq!(label_for(&files(&[])), "No files");
-        let root = if cfg!(windows) { r"D:\" } else { "/" };
+        let root = "/";
         assert_eq!(label_for(&ClipContent::Files { paths: vec![PathBuf::from(root)] }), root);
     }
 
@@ -436,7 +436,7 @@ mod tests {
     fn images_and_files_are_found_by_kind_and_name() {
         assert!(matches(&haystack_for(&ClipContent::Image { width: 800, height: 600, hash: 0 }), "image"));
         assert!(matches(&haystack_for(&ClipContent::Image { width: 800, height: 600, hash: 0 }), "800x600"));
-        let copied = haystack_for(&files(&[r"D:\Docs\Annual Report.PDF"]));
+        let copied = haystack_for(&files(&["/Docs/Annual Report.PDF"]));
         assert!(matches(&copied, "annual pdf") && matches(&copied, "file") && matches(&copied, "docs"));
     }
 

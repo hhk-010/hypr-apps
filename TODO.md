@@ -16,7 +16,7 @@ and clippy passing after each.
       rule first, so the items below need no Windows check: the intro above, "What this is" in CLAUDE.md, and the
       `--target x86_64-pc-windows-gnu` lines in CLAUDE.md, `/work-through-todo` and `/repo-audit` (its two workflow
       scripts too).
-- [ ] rLauncher, the largest: `win.rs`, every `win32.rs`, `clipboard/win32/`, `install.ps1`, and
+- [x] rLauncher, the largest: `win.rs`, every `win32.rs`, `clipboard/win32/`, `install.ps1`, and
       `clipboard-stress.ps1` with the test in `tests/program.rs` that runs it. Where a facade (`foo.rs`) is left with
       only `foo/linux.rs`, fold the two into one file unless the shared half is worth keeping apart. Make
       `config.default.linux.toml` the one `config.default.toml`.

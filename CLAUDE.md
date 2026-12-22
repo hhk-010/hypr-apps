@@ -38,7 +38,6 @@ cargo test -p rlauncher --test program          # only the tests that run the bu
 cargo test -- --ignored --test-threads=1        # real clipboard and on-screen window; run on purpose
 cargo clippy --all-targets -- -D warnings       # must pass
 cargo fmt
-.\apps\rlauncher\install.ps1                    # build release, install, restart the installed copy
 .\apps\rpdf\get-pdfium.ps1                      # once: rPDF's tests and debug builds load PDFium from apps\rpdf\pdfium
 .\apps\rpdf\install.ps1                         # build release, copy rPDF.exe + pdfium.dll, register "Open with"
 cargo run -p rpdf -- some.pdf
@@ -74,29 +73,26 @@ get-pdfium.ps1" (or `.sh`). PDFium is pinned in three places that must move toge
 `get-pdfium.ps1`, `build` and `sha256` in `get-pdfium.sh`, and the `pdfium_<build>` feature of `pdfium-render` in
 `apps/rpdf/Cargo.toml`.
 
-The installed rLauncher is normally running (`%LOCALAPPDATA%\Programs\rLauncher\rLauncher.exe`). To run a
+The installed rLauncher is normally running (`~/.local/lib/rLauncher/rLauncher`). To run a
 development build beside it, set `RLAUNCHER_HOME` to a scratch folder: that moves config, data and log there
 and gives the copy its own identity, so it neither reads the real files nor hands over to the real instance.
 The ignored tests replace the clipboard contents, and the clipboard one adds entries to the real copy's history.
 
 ## rLauncher architecture
 
-`apps/rlauncher/README.md` has a file-by-file table and the window quirks (tool window, starts off screen,
-resizes a frame late, clipboard read 150 ms after a change). Read it before changing `src/ui/` or `src/win.rs`.
+`apps/rlauncher/README.md` has a file-by-file table and the window quirks (resizes a frame late, hidden
+on a special workspace, clipboard read 150 ms after a change). Read it before changing `src/ui/` or `src/window/`.
 The parts that span several files:
 
 - **One instance per home.** `main.rs` turns the flags into a `Request`. If `hotkey::is_running()` finds the
-  hidden message window titled `rLauncherMessages:<instance id>` (id from `paths::instance_id()`), the new
-  process posts a `WM_APP_*` message to it and exits. Otherwise it starts the window. A second start and a
-  global hotkey both end up in the same `toggle` on the hotkey thread.
+  lock beside the running copy's socket taken (named after `paths::instance_id()`), the new process
+  sends its request there and exits. Otherwise it starts the window. A second start and a global hotkey both end up
+  in the same `handle` on the hotkey thread.
 - **Threads talk to the window only through `UiEvent`.** The hotkey listener, indexer, clipboard watcher and
   icon loader each hold a `UiSender` (`events.rs`), which sends and also wakes egui. `RLauncherApp::logic` in
   `ui/app.rs` drains the events; it runs while the window is hidden, whereas `ui` returns early then.
   `ui/app.rs` owns all state and the two views, `LauncherView` and `HistoryView`, which match the two `Mode`s.
-- **`environment::start_fresh()` must run before any thread starts.** It replaces the inherited environment
-  with a fresh sign-in one, keeping only `RLAUNCHER_HOME`, so anything launched does not inherit a terminal's
-  variables.
-- **All file locations come from `paths.rs`.** Never build `%APPDATA%` or `%LOCALAPPDATA%` paths elsewhere,
+- **All file locations come from `paths.rs`.** Never build an XDG path elsewhere,
   or `RLAUNCHER_HOME` stops isolating a copy.
 - **Config never stops the program.** `config.default.toml` is compiled in with `include_str!` and written on
   the first run. A unit test checks it matches `Config::default()`, so a new option needs the struct field, its
@@ -105,11 +101,9 @@ The parts that span several files:
   the service that uses it, so a new option must be wired in there to apply without a restart.
 - **Clipboard history** is `history.json` plus an `images/` folder under the data dir. It is held in an
   `Arc<Mutex<ClipboardStore>>` shared by the watcher thread and the window.
-- **Win32 calls live in `win.rs`.** Window handles cross threads as plain `isize`.
-- **Windows and Hyprland.** A module that differs per system is a facade `foo.rs` holding the shared code, with
-  `foo/win32.rs` and `foo/linux.rs` behind `cfg` and re-exported (never `foo/windows.rs`, which clashes with the
-  `windows` crate). The clipboard's Linux side is `clipboard/wayland/`, through wlr-data-control. `ui/` calls
-  only `window.rs`, never `win.rs` or the `hyprland` crate. On Linux every window and key action is a request on
+- **Hyprland.** `foo.rs` holds a module's pure code and re-exports what talks to the desktop from
+  `foo/linux.rs`. The clipboard goes through wlr-data-control in `clipboard/wayland/`. `ui/` calls
+  only `window.rs`, never the `hyprland` crate. Every window and key action is a request on
   Hyprland's Lua IPC socket (`crates/hyprland`, shared with rTasks, the GPUI popups, rAgents and rDictate): the window finds its own address in `j/clients` by pid, hides by
   moving to the special workspace `special:rlauncher`, and is shown by the hotkey thread itself
   (`window::bring_forward`), because eframe runs `logic` for a hidden Wayland window only every 250 ms. Hotkeys
@@ -117,7 +111,7 @@ The parts that span several files:
   `$XDG_RUNTIME_DIR`; Hyprland drops them on a config reload, so `configreloaded` on the event socket binds
   them again. Hyprland keeps duplicate binds, so each bind's description names its copy (`hotkey::linux::owner`):
   a copy replaces its own earlier binds, leaves keys bound by anything else alone, and one with its own
-  `RLAUNCHER_HOME` unbinds on Quit. Linux's defaults are `config.default.linux.toml`.
+  `RLAUNCHER_HOME` unbinds on Quit.
 - **Keywords** (`keywords.rs`) are `[[keywords]]` in the config: a key and a space start one, which
   `LauncherView` keeps beside the query and shows as a chip; Backspace on an empty query leaves it. A keyword
   has a `url` (one site), a `scope` (`Searcher::search_in` over part of the `Catalog`, or `power`, which puts
@@ -127,7 +121,7 @@ The parts that span several files:
   (`keywords::hand_over`) and `UiEvent::HandedOver` brings back the last line printed, shown in the calm
   `told` message, or stderr as a warning. Each keyword is also a `Keyword` row in the catalog, and `?` lists
   them all.
-- **`pw` and `todo`** are the scopes `passwords` and `tasks` (Linux). One thread (`accounts.rs`) does every
+- **`pw` and `todo`** are the scopes `passwords` and `tasks`. One thread (`accounts.rs`) does every
   call to `bw serve` and Todoist, through `crates/bitwarden` and `crates/todoist`, and answers as
   `UiEvent::Accounts`; it holds the Todoist token in memory only and reads it again once on a 401 or 403.
   `LauncherView` keeps the rows and an `AccountState`: while the vault is locked the search bar is masked, Enter

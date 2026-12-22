@@ -91,12 +91,12 @@ Give each finding the id "${u.key}-N" (N counting from 1) and set app to the app
 const UNITS = {
   launcherUi: {
     key: 'launcher-ui',
-    scope: `rLauncher's window, UI and input. In apps/rlauncher: src/ui/, window.rs and window/, win.rs, hotkey.rs and hotkey/, main.rs, events.rs, system_theme.rs and system_theme/, icons.rs and icons/, environment.rs and environment/, startup.rs and startup/, log.rs, and tests/program.rs. Another reviewer has the rest of rLauncher (clipboard, accounts, keywords, search, config, paths and the other services).`,
+    scope: `rLauncher's window, UI and input. In apps/rlauncher: src/ui/, window.rs and window/, hotkey.rs and hotkey/, main.rs, events.rs, system_theme.rs and system_theme/, icons.rs and icons/, startup.rs, log.rs, and tests/program.rs. Another reviewer has the rest of rLauncher (clipboard, accounts, keywords, search, config, paths and the other services).`,
     extra: `Read apps/rlauncher/README.md first: its file table and window quirks (tool window, off-screen start, late resize, the hidden Wayland window's logic running only every 250 ms) explain code that looks wrong but is deliberate.`,
   },
   launcherServices: {
     key: 'launcher-services',
-    scope: `rLauncher's services and data. In apps/rlauncher: src/clipboard/ (store, watcher, the Wayland and Win32 sides), accounts.rs, keywords.rs, search.rs, item.rs, calculator.rs, config.rs, paths.rs, indexer.rs, files.rs, apps.rs and apps/, command_files.rs, usage.rs, web.rs, battery.rs and battery/, shell.rs and shell/, system.rs and system/, plus config.default.toml, config.default.linux.toml and noctalia/. Another reviewer has the window, UI and hotkeys.`,
+    scope: `rLauncher's services and data. In apps/rlauncher: src/clipboard/ (store, watcher, the Wayland side), accounts.rs, keywords.rs, search.rs, item.rs, calculator.rs, config.rs, paths.rs, indexer.rs, files.rs, apps.rs and apps/, command_files.rs, usage.rs, web.rs, battery.rs and battery/, shell.rs, system.rs, plus config.default.toml and noctalia/. Another reviewer has the window, UI and hotkeys.`,
     extra: `Read apps/rlauncher/README.md first. Look hard at secrets: a Bitwarden password or the Todoist token must never reach a web search, the clipboard history, the log or a file, and a copied secret must be cleared as configured. The clipboard history (history.json and images/) is shared between the watcher thread and the window: check its locking, its growth and what a crash mid-write leaves behind.`,
   },
   viewers: {

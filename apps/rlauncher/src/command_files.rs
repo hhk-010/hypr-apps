@@ -7,7 +7,7 @@
 //! ```json
 //! { "commands": [
 //!     { "title": "Pomodoro start / pause", "subtitle": "toggle", "keys": ["t", "p"],
-//!       "command": "\"C:\\Tools\\AutoHotkey64.exe\" \"D:\\run-leader-command.ahk\" t p" }
+//!       "command": "~/.local/bin/run-leader-command t p" }
 //! ] }
 //! ```
 

@@ -1,6 +1,5 @@
 #!/bin/sh
-# Builds rLauncher and installs it for the current user, the Linux twin of
-# install.ps1: the program goes to ~/.local/lib/rLauncher, a link to it in
+# Builds rLauncher and installs it for the current user: the program goes to ~/.local/lib/rLauncher, a link to it in
 # ~/.local/bin, a desktop entry lists it in the app menu, and it is started in
 # the background. Noctalia's template for its colours goes beside the program. Run it again after a change to update the installed copy.
 #

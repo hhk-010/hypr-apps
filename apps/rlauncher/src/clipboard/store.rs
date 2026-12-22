@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn history_survives_a_restart() {
         let folder = tempfile::tempdir().unwrap();
-        let files = Captured::Files(vec![PathBuf::from(r"D:\Docs\Report.pdf")]);
+        let files = Captured::Files(vec![PathBuf::from("/Docs/Report.pdf")]);
         {
             let store = open(&folder, limits());
             record(&store, &text("kept")).unwrap();
@@ -452,7 +452,6 @@ mod tests {
         assert_eq!(fs::read(store.image_file(store.entries()[0].id)).unwrap(), png);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_whose_name_is_not_unicode_is_left_out_and_saving_goes_on() {
         use std::os::unix::ffi::OsStrExt;

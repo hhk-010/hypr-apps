@@ -175,24 +175,19 @@ impl Keyword {
     }
 }
 
-/// The keywords a new config starts with. On Linux these include the git
-/// repositories under `~/Projects`, opened in Neovim, and tmux's sessions.
+/// The keywords a new config starts with, among them the git repositories
+/// under `~/Projects`, opened in Neovim, and tmux's sessions.
 pub fn defaults() -> Vec<Keyword> {
-    let mut keywords = vec![
+    vec![
         Keyword::web("gg", "Google", "https://www.google.com/search?q={query}"),
         Keyword::web("yt", "YouTube", "https://www.youtube.com/results?search_query={query}"),
         Keyword::scope("file", "Files", Scope::Files),
         Keyword::scope("power", "Power", Scope::Power),
-    ];
-    if cfg!(target_os = "linux") {
-        keywords.extend([
-            Keyword::list("nvim", "Projects", PROJECTS, "ghostty --working-directory={item} -e nvim"),
-            Keyword::list("tmux", "tmux sessions", "tmux list-sessions -F '#S'", "ghostty -e tmux attach -t {item}"),
-            Keyword::scope("pw", "Passwords", Scope::Passwords),
-            Keyword::scope("todo", "Tasks", Scope::Tasks),
-        ]);
-    }
-    keywords
+        Keyword::list("nvim", "Projects", PROJECTS, "ghostty --working-directory={item} -e nvim"),
+        Keyword::list("tmux", "tmux sessions", "tmux list-sessions -F '#S'", "ghostty -e tmux attach -t {item}"),
+        Keyword::scope("pw", "Passwords", Scope::Passwords),
+        Keyword::scope("todo", "Tasks", Scope::Tasks),
+    ]
 }
 
 /// Every folder with a `.git` in it, down to `~/Projects/group/repository`.
@@ -456,7 +451,6 @@ mod tests {
         assert!(parse(&format!("{list}run = 'open {{item}}'\nscope = 'apps'")).unwrap_err().contains("only one"));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_list_is_what_its_command_prints_without_blank_lines() {
         let list = List { list: "printf 'b\\n\\n  a  \\n'".to_owned(), run: "x {item}".to_owned() };
@@ -465,7 +459,6 @@ mod tests {
         assert_eq!(partly.lines(), Ok(vec!["kept".to_owned()]));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_list_that_fails_and_prints_nothing_says_why() {
         let list = List { list: "echo 'no server running' >&2; exit 1".to_owned(), run: "x {item}".to_owned() };
@@ -474,7 +467,6 @@ mod tests {
         assert!(silent.lines().unwrap_err().contains("exit status: 3"));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn the_default_projects_are_the_git_repositories_under_projects() {
         let home = tempfile::tempdir().unwrap();
@@ -489,7 +481,6 @@ mod tests {
         assert_eq!(found, [under("Projects/app"), under("Projects/group/lib")]);
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn each_line_is_a_row_whose_command_has_it_quoted() {
         let list = List { list: String::new(), run: "ghostty --working-directory={item} -e nvim".to_owned() };
@@ -522,7 +513,6 @@ mod tests {
         assert_eq!(blank.unwrap()[0].placeholder(), "Search G");
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn what_is_typed_is_handed_over_as_one_quoted_word() {
         let hand = Hand { run: "add today {query}".to_owned() };
@@ -535,7 +525,6 @@ mod tests {
         assert_eq!(row.target, r"add today '12k food it'\''s lunch'");
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn handing_over_brings_back_the_last_line_printed_or_why_it_failed() {
         assert_eq!(hand_over("printf 'Updated\\nTotal: 12,000 IQD\\n\\n'"), Ok("Total: 12,000 IQD".to_owned()));
@@ -547,7 +536,6 @@ mod tests {
         assert!(hand_over("exit 4").unwrap_err().contains("exit status: 4"));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_hand_command_that_hangs_is_stopped_and_says_so() {
         let started = Instant::now();
@@ -556,7 +544,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_command_that_leaves_something_running_in_the_background_is_not_waited_for() {
         let started = Instant::now();
@@ -564,7 +551,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_list_command_that_prints_without_end_is_stopped_at_the_line_limit() {
         let printed = run_for(&mut shell::shell_command("yes"), Duration::from_secs(20), 5).unwrap();

@@ -1,21 +1,15 @@
 //! Global hotkeys, and how a second `rLauncher` process tells the running one
-//! what to do. Reading a hotkey is shared; Windows registers it with the
-//! system and Hyprland binds it to a command that runs rLauncher again.
+//! what to do. A hotkey is read here, and `linux.rs` has Hyprland bind it
+//! to a command that runs rLauncher again.
 
-#[cfg(target_os = "linux")]
 mod linux;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
 pub use linux::{HotkeyService, is_running, send_to_running_instance};
-#[cfg(windows)]
-pub use win32::{HotkeyService, is_running, send_to_running_instance};
 
 use crate::events::Mode;
 
-/// Hotkeys are kept in Windows' terms, its modifier bits and key codes; the
-/// Linux side turns them into Hyprland's names.
+/// Hotkeys are kept as Windows' modifier bits and key codes, from when
+/// rLauncher ran there too; `linux.rs` turns them into Hyprland's names.
 pub const MOD_ALT: u32 = 0x1;
 pub const MOD_CONTROL: u32 = 0x2;
 pub const MOD_SHIFT: u32 = 0x4;

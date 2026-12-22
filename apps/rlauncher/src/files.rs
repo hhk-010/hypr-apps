@@ -2,19 +2,12 @@
 //! Nothing outside those folders is ever read.
 
 use std::collections::HashSet;
-#[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
 use walkdir::{DirEntry, WalkDir};
 
 use crate::config::FilesConfig;
 use crate::item::Item;
-
-#[cfg(windows)]
-const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
-#[cfg(windows)]
-const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
 
 /// Walks every search folder and returns what it finds, at most
 /// `max_entries` items. A folder that is missing or unreadable is skipped.
@@ -36,10 +29,7 @@ struct Found {
 impl Found {
     fn add(&mut self, entry: &DirEntry) {
         let item = Item::path(entry.path(), is_folder(entry));
-        // Windows' disks ignore case and Linux's do not, so there `Notes.md`
-        // and `notes.md` are two files.
-        let key = if cfg!(windows) { item.target.to_lowercase() } else { item.target.clone() };
-        if self.seen.insert(key) {
+        if self.seen.insert(item.target.clone()) {
             self.items.push(item);
         }
     }
@@ -71,25 +61,7 @@ fn is_wanted(entry: &DirEntry, config: &FilesConfig) -> bool {
     if config.exclude.iter().any(|pattern| matches_pattern(&name, pattern)) {
         return false;
     }
-    config.include_hidden || !is_hidden(entry, &name)
-}
-
-/// A dot hides a name on both systems; Windows also has the hidden and
-/// system attributes.
-fn is_hidden(entry: &DirEntry, name: &str) -> bool {
-    name.starts_with('.') || has_hidden_attribute(entry)
-}
-
-#[cfg(windows)]
-fn has_hidden_attribute(entry: &DirEntry) -> bool {
-    let hidden_or_system = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
-    let attributes = entry.metadata().map(|metadata| metadata.file_attributes()).unwrap_or(0);
-    attributes & hidden_or_system != 0
-}
-
-#[cfg(target_os = "linux")]
-fn has_hidden_attribute(_entry: &DirEntry) -> bool {
-    false
+    config.include_hidden || !name.starts_with('.')
 }
 
 /// An exclude entry is a whole name, `*.ext` or `prefix*`; case is ignored.
@@ -151,7 +123,6 @@ mod tests {
         assert_eq!(names(&items), expected);
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn files_whose_names_differ_only_in_case_are_both_listed() {
         let root = tempfile::tempdir().unwrap();
@@ -184,16 +155,6 @@ mod tests {
         let root = sample_tree();
         let config = FilesConfig { include_hidden: true, ..config_for(&[root.path()]) };
         assert!(names(&index(&config)).contains(&".secret".to_owned()));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn hidden_attribute_hides_a_file() {
-        let root = sample_tree();
-        let hidden = root.path().join("a.txt");
-        assert!(std::process::Command::new("attrib").arg("+h").arg(&hidden).status().unwrap().success());
-        let found = names(&index(&config_for(&[root.path()])));
-        assert!(!found.contains(&"a.txt".to_owned()));
     }
 
     #[test]

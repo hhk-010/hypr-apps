@@ -11,7 +11,7 @@ const QUERY_PLACEHOLDER: &str = "{query}";
 const WEB_SCHEMES: [&str; 2] = ["https://", "http://"];
 
 /// A search engine's address with `{query}` where the words go. Only web
-/// addresses are accepted, because the result is handed to Windows to open.
+/// addresses are accepted, because the result is handed to `xdg-open`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchUrl(String);
 

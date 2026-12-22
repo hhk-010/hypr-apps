@@ -1,17 +1,10 @@
 //! The launcher window's dealings with the system that shows it: where it
 //! goes, how it hides, and pasting into the window it was opened from.
-//! Windows moves and hides the window itself; on Hyprland the compositor
-//! does, asked through its socket.
+//! Hyprland does the moving and hiding, asked through its socket.
 
-#[cfg(target_os = "linux")]
 mod linux;
-#[cfg(windows)]
-mod win32;
 
-#[cfg(target_os = "linux")]
 pub use linux::*;
-#[cfg(windows)]
-pub use win32::*;
 
 /// The name the window is known by: its Wayland app id, which Hyprland's
 /// window rules match as its class.
@@ -39,7 +32,7 @@ pub struct Area {
     pub bottom: i32,
 }
 
-/// The window's two heights, in the units the system places windows in: its
+/// The window's two heights, in the units Hyprland places windows in: its
 /// search bar, which sits on top, and the tallest the whole window gets.
 #[derive(Debug, Clone, Copy)]
 pub struct Heights {

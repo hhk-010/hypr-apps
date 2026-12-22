@@ -29,16 +29,9 @@ const DIVIDER_STRENGTH: f32 = 0.55;
 
 /// The system font, so text looks like the rest of the desktop, and its
 /// semibold weight, for the few things that should stand out: the
-/// calculator's result, the active view's name and the key caps. On Windows
-/// these are font files; on Linux, fontconfig patterns for the font the
-/// desktop uses.
-#[cfg(windows)]
-const UI_FONT: &str = "segoeui.ttf";
-#[cfg(windows)]
-const STRONG_FONT: &str = "seguisb.ttf";
-#[cfg(target_os = "linux")]
+/// calculator's result, the active view's name and the key caps. These are
+/// fontconfig patterns for the font the desktop uses.
 const UI_FONT: &str = "sans-serif";
-#[cfg(target_os = "linux")]
 const STRONG_FONT: &str = "sans-serif:weight=semibold";
 const STRONG_FAMILY: &str = "strong";
 /// Set once the semibold font is loaded; until then strong text is regular.
@@ -160,14 +153,7 @@ fn strong_family() -> FontFamily {
     }
 }
 
-#[cfg(windows)]
-fn font_file(file: &str) -> Option<PathBuf> {
-    let windows = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    Some(PathBuf::from(windows).join("Fonts").join(file))
-}
-
 /// The file fontconfig picks for `pattern`, as every other program gets it.
-#[cfg(target_os = "linux")]
 fn font_file(pattern: &str) -> Option<PathBuf> {
     let output = std::process::Command::new("fc-match").args(["--format=%{file}", pattern]).output().ok()?;
     let file = String::from_utf8(output.stdout).ok()?;
@@ -189,14 +175,6 @@ mod tests {
         assert!(Theme::from(&system_theme::LIGHT).light);
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn the_windows_fonts_are_where_they_are_expected() {
-        assert!(font_file(UI_FONT).unwrap().is_file());
-        assert!(font_file(STRONG_FONT).unwrap().is_file());
-    }
-
-    #[cfg(target_os = "linux")]
     #[test]
     fn fontconfig_names_a_font_file_when_it_is_installed() {
         if std::process::Command::new("fc-match").arg("--version").output().is_err() {

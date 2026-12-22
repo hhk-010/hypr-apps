@@ -1,9 +1,6 @@
 //! rLauncher: a small keyboard launcher for apps, files in chosen folders, and
 //! clipboard history.
 
-// No console window; problems go to the log file instead.
-#![windows_subsystem = "windows"]
-
 mod accounts;
 mod apps;
 mod battery;
@@ -11,7 +8,6 @@ mod calculator;
 mod clipboard;
 mod command_files;
 mod config;
-mod environment;
 mod events;
 mod files;
 mod hotkey;
@@ -29,8 +25,6 @@ mod system_theme;
 mod ui;
 mod usage;
 mod web;
-#[cfg(windows)]
-mod win;
 mod window;
 
 use std::env;
@@ -40,9 +34,6 @@ use eframe::egui::ViewportBuilder;
 use config::LoadedConfig;
 use events::Mode;
 use hotkey::Remote;
-
-/// Well outside any monitor layout.
-const OFF_SCREEN: [f32; 2] = [-30000.0, -30000.0];
 
 /// What the command line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,10 +84,10 @@ fn main() {
     if request == Request::Quit {
         return;
     }
-    environment::start_fresh();
     // Todoist's HTTPS needs rustls' cryptography chosen once, before any call.
     // rustls marks ring's provider as old for lacking post-quantum key exchange;
-    // the provider that has it, aws-lc-rs, would need CMake and NASM on Windows.
+    // it was chosen over the provider that has it, aws-lc-rs, because that one
+    // needed CMake and NASM on Windows, where rLauncher ran until December 2026.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let loaded = config::load_or_create(&paths::config_file());
@@ -105,21 +96,17 @@ fn main() {
     }
 }
 
-/// Creates the window and runs until rLauncher quits. On Windows the window is
-/// made far off screen because the windowing library shows it once at start;
-/// rLauncher hides it again and moves it into view each time it is asked for.
-/// Hyprland ignores the position and hides it by a window rule instead, which
-/// matches the app id. A Wayland window that cannot be resized is held at its
-/// first size, so there it stays resizable; Hyprland floats it, so no one
-/// drags its edges.
+/// Creates the window and runs until rLauncher quits. Hyprland hides it from
+/// the start by a window rule, which matches the app id. A Wayland window that
+/// cannot be resized is held at its first size, so it stays resizable;
+/// Hyprland floats it, so no one drags its edges.
 fn run(loaded: LoadedConfig, first_mode: Option<Mode>) -> eframe::Result {
     let window = &loaded.config.window;
     let viewport = ViewportBuilder::default()
         .with_title("rLauncher")
         .with_inner_size([window.width, window.height])
-        .with_position(OFF_SCREEN)
         .with_decorations(false)
-        .with_resizable(cfg!(target_os = "linux"))
+        .with_resizable(true)
         .with_app_id(window::APP_ID)
         .with_taskbar(false)
         .with_always_on_top()

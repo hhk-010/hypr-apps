@@ -2,7 +2,7 @@
 name = "rlauncher"
 version = "0.1.0"
 edition = "2024"
-description = "A small keyboard launcher for Windows and Hyprland: apps, files in chosen folders, clipboard history."
+description = "A small keyboard launcher for Hyprland: apps, files in chosen folders, clipboard history."
 
 # The program keeps the capital L of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -16,46 +16,20 @@ anyhow = "1.0.105"
 bitwarden = { path = "../../crates/bitwarden" }
 # Today's date in local time, which decides the tasks due today or overdue.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "system_fonts"] }
+# rLauncher is made for Hyprland, a Wayland compositor with no X server.
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "system_fonts", "wayland"] }
+# Every window and key action is a request to Hyprland; shared with rTasks.
+hyprland = { path = "../../crates/hyprland" }
 image = { version = "0.25.10", default-features = false, features = ["png", "bmp"] }
 nucleo-matcher = "0.3.1"
-raw-window-handle = "0.6.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # HTTPS for Todoist with rustls on ring, installed as the process default in
-# main.rs; ring's C builds with the GNU toolchain, unlike aws-lc-rs.
+# main.rs, which says why ring.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 todoist = { path = "../../crates/todoist" }
 toml = "1.2.3"
 walkdir = "2.5.1"
-
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.62.2"
-features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Dwm",
-    "Win32_Graphics_Gdi",
-    "Win32_Security",
-    "Win32_System_Com",
-    "Win32_System_DataExchange",
-    "Win32_System_Environment",
-    "Win32_System_Memory",
-    "Win32_System_Ole",
-    "Win32_System_Power",
-    "Win32_System_Registry",
-    "Win32_System_Shutdown",
-    "Win32_System_Threading",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_Shell_Common",
-    "Win32_UI_WindowsAndMessaging",
-]
-
-# On Linux rLauncher is made for Hyprland, a Wayland compositor with no X server.
-[target.'cfg(target_os = "linux")'.dependencies]
-# Every window and key action on Linux is a request to Hyprland; shared with rTasks.
-hyprland = { path = "../../crates/hyprland" }
-eframe = { version = "0.37.0", default-features = false, features = ["wayland"] }
 # Icon themes are mostly SVG.
 resvg = { version = "0.51.0", default-features = false }
 # Polling the Wayland connection with a timeout, and the pipes clipboard data
@@ -69,9 +43,7 @@ wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
 # Wayland library at run time, so building needs no Wayland headers.
 winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-hyprland = { path = "../../crates/hyprland", features = ["fake"] }
-
 [dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }
+hyprland = { path = "../../crates/hyprland", features = ["fake"] }
 tempfile = "3.27.0"

@@ -26,8 +26,8 @@ the same name in lower case, as Cargo requires.
 ## Layout
 
 The repo is one Cargo workspace. Every folder in `apps/` is a program with its
-own README, `install.sh` and tests; the four that also run on Windows (rLauncher,
-rPDF, rView, rTasks) have an `install.ps1` too. Cargo builds all of them into the shared
+own README, `install.sh` and tests; rPDF, rView and rTasks still have the
+`install.ps1` from when they ran on Windows too. Cargo builds all of them into the shared
 `target` folder at the root, and the release settings in the root `Cargo.toml`
 apply to all of them.
 
@@ -69,8 +69,7 @@ system's mpv package, and a plain `cargo test` tests everything. rLauncher needs
 Hyprland 0.57 or later, whose config and IPC are Lua; its README explains the
 hotkeys and window rules it sets up.
 
-To install or update an app, run its `install.ps1` on Windows, for example
-`.\apps\rlauncher\install.ps1`, or its `install.sh` on Linux, for example
+To install or update an app, run its `install.sh`, for example
 `./apps/rlauncher/install.sh`.
 
 ## Configs and keys

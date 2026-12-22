@@ -34,14 +34,6 @@ const DATA: &str = "application/octet-stream";
 /// How much of a file is read to tell text from anything else.
 const SNIFF_BYTES: usize = 512;
 
-/// An app is asked for by its desktop entry, which names its icon.
-pub fn app_icon_name(entry: &str) -> String {
-    entry.to_owned()
-}
-
-/// Nothing to set up on Linux.
-pub fn prepare_thread() {}
-
 /// The icon for a desktop entry, a folder, or a file of the type `name` has.
 pub fn load(name: &str) -> Option<IconPixels> {
     let path = Path::new(name);

@@ -3,11 +3,10 @@
 //! also gives it its own identity, so these tests neither touch nor talk to the
 //! copy in everyday use.
 //!
-//! Two Windows tests reach outside that home and are ignored: one copies to
-//! the real clipboard and the other opens the window on screen. Run them on
-//! purpose, one at a time: `cargo test -- --ignored --test-threads=1`.
+//! One test reaches outside that home and is ignored, since it copies to the
+//! real clipboard. Run it on purpose: `cargo test -- --ignored`.
 //!
-//! On Linux the window needs a Wayland session, so without one the tests say
+//! The window needs a Wayland session, so without one the tests say
 //! so and pass.
 
 use std::fs;
@@ -18,22 +17,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
-#[cfg(windows)]
-use windows::Win32::Foundation::{HWND, RECT};
-#[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetWindowRect, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible,
-};
-#[cfg(windows)]
-use windows::core::{HSTRING, PCWSTR, w};
 
 /// Long enough for a debug build to open its window on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(30);
 const POLL_EVERY: Duration = Duration::from_millis(50);
-/// rLauncher parks its window at -30000 until it is first asked for; no
-/// monitor layout reaches this far left.
-#[cfg(windows)]
-const OFF_SCREEN_BEYOND: i32 = -20000;
 
 /// Keeps a test copy to itself: no global hotkeys, no folders to scan, no
 /// clipboard reads, and a window that stays open when it loses the focus.
@@ -121,19 +108,8 @@ impl Home {
         assert!(!self.is_running());
     }
 
-    /// Looks for the copy the way a second rLauncher does: by the hidden
-    /// message window named after its home.
-    #[cfg(windows)]
-    fn is_running(&self) -> bool {
-        let instance = self.path().to_string_lossy().to_lowercase();
-        let title = HSTRING::from(format!("rLauncherMessages:{instance}"));
-        let found = unsafe { FindWindowExW(Some(HWND_MESSAGE), None, w!("STATIC"), &title) };
-        found.is_ok_and(|window| !window.is_invalid())
-    }
-
     /// Looks for the copy the way a second rLauncher does: by the socket
     /// named after its home.
-    #[cfg(target_os = "linux")]
     fn is_running(&self) -> bool {
         let instance = self.path().to_string_lossy().to_lowercase();
         let hash = instance
@@ -149,7 +125,6 @@ impl Home {
 
     /// The binds this copy left in Hyprland, which should be none once it has
     /// quit: its home is about to go. Outside Hyprland there are none.
-    #[cfg(target_os = "linux")]
     fn binds_left(&self) -> Vec<String> {
         if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
             return Vec::new();
@@ -159,11 +134,6 @@ impl Home {
         let owner = format!("rLauncher at {}: ", self.path().display());
         let descriptions = binds.as_array().unwrap().iter().filter_map(|bind| bind["description"].as_str());
         descriptions.filter(|description| description.starts_with(&owner)).map(str::to_owned).collect()
-    }
-
-    #[cfg(windows)]
-    fn binds_left(&self) -> Vec<String> {
-        Vec::new()
     }
 }
 
@@ -186,17 +156,6 @@ impl Instance {
         });
         status.unwrap()
     }
-
-    /// The launcher window itself, which exists from start even while hidden.
-    #[cfg(windows)]
-    fn window(&self) -> HWND {
-        let mut window = None;
-        wait_for("the window to be created", || {
-            window = window_of_process(self.child.id());
-            window.is_some()
-        });
-        window.unwrap()
-    }
 }
 
 impl Drop for Instance {
@@ -216,42 +175,11 @@ fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
 
 /// The window needs a display; without one a test cannot start rLauncher.
 fn has_display() -> bool {
-    if cfg!(windows) || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         return true;
     }
     eprintln!("skipped: no Wayland session to open the window in");
     false
-}
-
-/// The top-level window titled rLauncher that belongs to `process`. Other
-/// copies, the everyday one included, have windows with the same title.
-#[cfg(windows)]
-fn window_of_process(process: u32) -> Option<HWND> {
-    let mut after = None;
-    loop {
-        let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), w!("rLauncher")) };
-        let window = found.ok().filter(|window| !window.is_invalid())?;
-        let mut owner = 0;
-        unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
-        if owner == process {
-            return Some(window);
-        }
-        after = Some(window);
-    }
-}
-
-#[cfg(windows)]
-fn is_visible(window: HWND) -> bool {
-    unsafe { IsWindowVisible(window) }.as_bool()
-}
-
-/// Shown where it can be seen. The window starts far off screen and is
-/// briefly visible there, which does not count.
-#[cfg(windows)]
-fn is_on_screen(window: HWND) -> bool {
-    let mut area = RECT::default();
-    let placed = unsafe { GetWindowRect(window, &mut area) }.is_ok();
-    is_visible(window) && placed && area.left > OFF_SCREEN_BEYOND
 }
 
 #[test]
@@ -262,10 +190,7 @@ fn first_run_writes_the_documented_config() {
     let _turn = DEFAULT_HOTKEYS.lock().unwrap_or_else(PoisonError::into_inner);
     let home = Home::empty();
     let copy = home.start();
-    #[cfg(windows)]
     let documented = include_str!("../config.default.toml");
-    #[cfg(target_os = "linux")]
-    let documented = include_str!("../config.default.linux.toml");
     assert_eq!(fs::read_to_string(home.config_file()).unwrap(), documented);
     home.quit(copy);
     assert_eq!(home.binds_left(), Vec::<String>::new());
@@ -330,49 +255,8 @@ fn a_broken_config_is_left_alone_and_does_not_stop_it() {
     assert_eq!(home.binds_left(), Vec::<String>::new());
 }
 
-#[cfg(windows)]
-#[test]
-#[ignore = "opens the window on screen"]
-fn the_flag_a_hotkey_tool_sends_opens_and_closes_the_window() {
-    let home = Home::quiet();
-    let copy = home.start();
-    let window = copy.window();
-    assert!(home.run("--clipboard").success());
-    wait_for("the window to open", || is_on_screen(window));
-    assert!(home.run("--clipboard").success());
-    wait_for("the window to close", || !is_visible(window));
-    home.quit(copy);
-}
-
-/// Runs the stress script from `tests/manual` against a copy of its own and
-/// checks that the last copy reached the history. The copies also replace
-/// what is on the clipboard and land in the everyday copy's history.
-#[cfg(windows)]
-#[test]
-#[ignore = "copies to the real clipboard"]
-fn copies_are_all_recorded_and_none_of_them_fail() {
-    let home = Home::with_config(&QUIET_CONFIG.replace("enabled = false", "enabled = true"));
-    let copy = home.start();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("manual").join("clipboard-stress.ps1");
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .args(["-CopiesPerRound", "10"])
-        .output()
-        .unwrap();
-    let report = String::from_utf8_lossy(&output.stdout);
-    assert!(report.contains("PASS"), "{report}");
-    // The script's last copy is the tenth of the round with no gap.
-    let last_copy = "rLauncher stress, gap 0 ms, copy 10";
-    wait_for("the last copy to be recorded", || {
-        fs::read_to_string(home.history_file()).is_ok_and(|history| history.contains(last_copy))
-    });
-    home.quit(copy);
-}
-
 /// Copies with `wl-copy`, as any Wayland program would, and checks that the
 /// copy reached the history. It replaces what is on the clipboard.
-#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "copies to the real clipboard"]
 fn a_copy_in_another_program_is_recorded() {
