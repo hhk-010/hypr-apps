@@ -19,9 +19,8 @@ async-channel = "2.5.0"
 # Today's date in local time, which decides "Today", "Tomorrow" and overdue.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The window, drawn with GPUI (Zed's UI framework) rather than egui, as a try
-# of it on a new app. Wayland only on Linux, as the other apps; on Windows the
-# manifest makes it sharp on a scaled screen, and is built with MinGW's windres.
-gpui = { version = "0.3.0", default-features = false, features = ["wayland", "windows-manifest"] }
+# of it on a new app. Wayland only on Linux, as the other apps.
+gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
 # HTTPS with rustls on ring, installed as the process default for the
 # todoist crate's calls; see main.rs.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
@@ -43,6 +42,10 @@ gpui_platform_linux = { version = "0.3.0", default-features = false, features = 
 resident = { path = "../../crates/resident", features = ["popup"] }
 
 [target.'cfg(windows)'.dependencies]
+# The manifest makes the window sharp on a scaled screen, and is built with
+# MinGW's windres. Asked for on Windows only, so that on Linux rTasks wants the
+# same gpui as the popups and the two share one build of it.
+gpui = { version = "0.3.0", default-features = false, features = ["windows-manifest"] }
 gpui_platform_windows = { version = "0.3.0", default-features = false, features = ["d3d11"] }
 
 [dev-dependencies]
