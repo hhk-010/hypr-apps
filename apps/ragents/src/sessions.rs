@@ -276,7 +276,7 @@ fn entry(
         .unwrap_or_default();
     let project = folder_name(&folder);
     let prompt = match event.prompt.as_deref() {
-        Some(prompt) if event.hook_event_name == "UserPromptSubmit" => first_line(prompt),
+        Some(prompt) if event.hook_event_name == "UserPromptSubmit" && !is_claudes_own(prompt) => first_line(prompt),
         _ => previous.and_then(|session| session.prompt.clone()),
     };
     Session {
@@ -296,6 +296,13 @@ fn entry(
 
 fn folder_name(folder: &str) -> String {
     folder.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned()
+}
+
+/// Whether Claude Code sent this prompt to itself, as it does when a command
+/// in the background ends. It starts a turn like any other, but the prompt
+/// worth showing is still the last one typed.
+fn is_claudes_own(prompt: &str) -> bool {
+    prompt.trim_start().starts_with("<task-notification>")
 }
 
 pub fn first_line(prompt: &str) -> Option<String> {
@@ -455,6 +462,17 @@ mod tests {
         assert_eq!(sessions.apply(&HookEvent::default(), &Place::default(), None, 1), None);
         assert_eq!(sessions.apply(&event("PreCompact"), &Place::default(), None, 1), None);
         assert_eq!(sessions.apply(&event("SessionEnd"), &Place::default(), None, 1), None);
+    }
+
+    #[test]
+    fn a_background_commands_end_starts_a_turn_but_keeps_the_prompt_typed() {
+        let mut sessions = Sessions::default();
+        let prompt = |text: &str| HookEvent { prompt: Some(text.to_owned()), ..event("UserPromptSubmit") };
+        sessions.apply(&prompt("Fix the bar"), &in_tmux(), Some("app-1".to_owned()), 1);
+        sessions.apply(&event("Stop"), &in_tmux(), Some("app-1".to_owned()), 2);
+        sessions.apply(&prompt("<task-notification>"), &in_tmux(), Some("app-1".to_owned()), 3);
+        let (_, session) = sessions.iter().next().unwrap();
+        assert_eq!((session.state, session.prompt.as_deref()), (State::Working, Some("Fix the bar")));
     }
 
     #[test]
