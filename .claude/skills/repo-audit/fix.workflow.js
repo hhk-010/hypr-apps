@@ -20,6 +20,9 @@ const P = args
 if (!P || !P.report || !P.base || !P.branch || !P.trailer || !P.groups) {
   throw new Error('args must be the plan from plan.py, with report, base, branch, trailer and groups set')
 }
+if (!Array.isArray(P.dirty)) {
+  throw new Error('plan.dirty must list the files with uncommitted changes (plan.py fills it), even if there are none')
+}
 if (P.unsorted && P.unsorted.length) {
   throw new Error(`plan.unsorted still holds ${P.unsorted.length} findings: give each to crates, apps or shared first`)
 }
@@ -116,12 +119,14 @@ rlauncher, rpdf, rview and rtasks also build for Windows and must keep doing so.
 const COMMIT = `Commit messages follow CLAUDE.md: an imperative subject with no prefix that says what changed for the user, and a body in plain English that says why and lists the finding ids it covers. End every message with a blank line and then exactly these lines:
 ${P.trailer}`
 
-const ALONE = `Never run git add -A or git add . at the root: .claude/ and audit/ hold files that are not to be committed. Add the files you changed by name or by their folder. Never push.`
+const DIRTY = `These files had uncommitted changes before the run started. They are hhk's work: never edit, stage or commit them: ${P.dirty.length ? P.dirty.join(', ') : 'none'}.`
+
+const ALONE = `Add and commit the files you changed by name (git add <file>..., then git commit -m <message> -- <file>...), never a whole folder or git add -A: hhk's own uncommitted work may sit beside yours. ${DIRTY} Never push.`
 
 const tree = folders => `Other agents are working in this same working tree at the same time, on branch ${P.branch}. So:
 - Change files only under ${folders.join(' and ')}. Never touch another app, crates/, the root Cargo.toml, Cargo.lock, CLAUDE.md, the root README.md, .claude/ or audit/. If a fix needs a change outside your folder, a new or changed dependency, or a change to another app, do not make it: mark the finding skipped and put what it needs in \`needs\`.
 - Build only your own package: cargo test -p <pkg>, cargo clippy -p <pkg> --all-targets -- -D warnings, cargo fmt -p <pkg>. Never a workspace-wide build or a plain cargo fmt: another agent's half-made edit would break it, and you would reformat their files. Cargo waits for the shared target folder's lock, so make several fixes between builds rather than building after each.
-- Commit only your folder: git add <folder>, then git commit -m <message> -- <folder>. If git reports an index.lock, wait a few seconds and try again. Never stash, reset, restore, check out files, rebase or amend: each would take or destroy another agent's work. Never push.`
+- Commit only the files you changed, by name: git add <file>..., then git commit -m <message> -- <file>.... Never add a whole folder: hhk's own uncommitted work may sit in it. ${DIRTY} If git reports an index.lock, wait a few seconds and try again. Never stash, reset, restore, check out files, rebase or amend: each would take or destroy another agent's work. Never push.`
 
 function cratesPrompt() {
   return `${ABOUT}

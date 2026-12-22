@@ -11,6 +11,7 @@ ones the user picks to `suggestions.<app>`.
 
 import json
 import re
+import subprocess
 import sys
 
 # Apps whose fixes one reviewer checks together, because they are alike.
@@ -23,11 +24,17 @@ def folder(path):
     return (m.group(1), m.group(2)) if m else (None, None)
 
 
+def dirty():
+    """The files with uncommitted changes before the run: hhk's work, which no agent may touch or stage."""
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True).stdout
+    return [line[3:] for line in status.splitlines() if line[3:]]
+
+
 def main():
     report = sys.argv[1]
     findings = json.load(open(report))["findings"]
     plan = {"report": report, "branch": "audit-fixes", "base": "", "trailer": "", "crates": [], "apps": {},
-            "groups": GROUPS, "shared": [], "suggestions": {}, "unsorted": []}
+            "groups": GROUPS, "shared": [], "suggestions": {}, "unsorted": [], "dirty": dirty()}
     for f in findings:
         if f["kind"] == "suggestion":
             continue

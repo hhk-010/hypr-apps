@@ -50,6 +50,8 @@ report and decides before anything changes. The scripts are beside this file; `<
      apps goes to a `shared` step. The app agents run side by side in one working tree and may change only their
      own folder. Make two steps if the list is long: one for paths, config and one copy per home, one for the rest;
    - suggestions the user picked go under `suggestions.<app>`.
+   `plan.py` also lists in `dirty` the files with uncommitted changes, from `git status`. Those are the user's
+   work, which no agent touches, so agents commit the files they changed by name, never a whole folder.
 3. **Branch.** Run `git switch -c audit-fixes`. In `plan.json`, set `base` to the output of `git rev-parse HEAD`,
    `branch` to the branch name, and `trailer` to the commit attribution lines from the session's reminder. Leave
    the report and the skill uncommitted. The agents add files only by name or folder, so they never sweep them in.

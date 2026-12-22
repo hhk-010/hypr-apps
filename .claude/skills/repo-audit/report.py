@@ -88,10 +88,10 @@ def main():
 
     lines.append("## Fix first: high and medium bugs\n")
     lines += [block(f) for f in items if f["severity"] != "low" and f["kind"] == "bug"]
-    lines.append("## Medium: speed, memory and consistency\n")
-    lines += [block(f) for f in items if f["severity"] == "medium" and f["kind"] in ("speed", "memory", "consistency")]
-    lines.append("## Medium: suggestions\n")
-    lines += [block(f) for f in items if f["severity"] == "medium" and f["kind"] == "suggestion"]
+    lines.append("## High and medium: speed, memory and consistency\n")
+    lines += [block(f) for f in items if f["severity"] != "low" and f["kind"] in ("speed", "memory", "consistency")]
+    lines.append("## High and medium: suggestions\n")
+    lines += [block(f) for f in items if f["severity"] != "low" and f["kind"] == "suggestion"]
     lines.append("## Low, by app\n\nClick a finding to open it.\n")
     for g in order:
         low = sorted((f for f in items if f["severity"] == "low" and group_of(f) == g),
