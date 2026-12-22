@@ -46,12 +46,15 @@ The microphone is PipeWire's default source, reached through ALSA
 | `--transcribe FILE` | Prints what Whisper hears in a WAV file, to try a model or a prompt.             |
 
 Presses take turns, through a lock beside the socket: a quick tap runs
-`--start` and `--stop` together, and the stop always comes after the start.
+`--start` and `--stop` together, and neither passes the other halfway. The lock
+cannot order them, so a `--start` that arrives within 300 ms of a `--stop` that
+found nothing recording is taken for that tap's own press, come in second, and
+records nothing.
 
 ## What a press does
 
-1. Down: if PipeWire says the microphone is muted, the cue says so and
-   nothing records. Otherwise recording starts, as 16 kHz mono if the device
+1. Down: recording starts at once, and if PipeWire then says the microphone is
+   muted, the cue says so and the recording is dropped. Otherwise recording starts, as 16 kHz mono if the device
    gives it, or as it likes and converted (averaged into one channel, brought
    down to 16 kHz).
 2. Up: a press under `shortest_seconds` is taken for an accident, and a
@@ -65,7 +68,8 @@ Presses take turns, through a lock beside the socket: a quick tap runs
    into it.
 
 A recording still going after `longest_seconds` has lost its key release and is
-stopped and typed. The cue is Noctalia's OSD, the one pill in the middle of the
+stopped, and nothing is typed: whoever pressed has most likely moved on, and
+minutes of the room would land in whatever window has the focus by then. The cue is Noctalia's OSD, the one pill in the middle of the
 screen (`noctalia msg osd-show`): listening, transcribing, typed, or what went
 wrong; on another shell it is a notification.
 

@@ -27,7 +27,7 @@ shortest_seconds = 0.4
 # Whisper would hear words in it ("you", "Thank you."), so it is dropped.
 quiet_peak = 0.01
 # A recording still going after this long has lost its key release (a crash
-# of the shell, a bind reloaded mid-press): it is stopped and typed.
+# of the shell, a bind reloaded mid-press): it is stopped and nothing is typed.
 longest_seconds = 300
 
 [cue]

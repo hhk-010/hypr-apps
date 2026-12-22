@@ -26,6 +26,9 @@ use crate::transcribe::Whisper;
 const LONGEST: u64 = 64;
 /// How often a forgotten recording is looked for.
 const TICK: Duration = Duration::from_secs(1);
+/// How soon after a release that found nothing recording a press is taken for
+/// that release's own press, come in second.
+const OVERTAKEN: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Message {
@@ -86,13 +89,26 @@ pub struct Dictation<S: System> {
     /// The config's problem, said once at the next recording.
     problem: Option<String>,
     since: Option<Instant>,
+    /// When a release last came with nothing recording. The press lock keeps
+    /// a tap's `--start` and `--stop` apart but cannot order them, so a start
+    /// just after such a release is its own press, and must not record until
+    /// `longest_seconds`.
+    stray_stop: Option<Instant>,
 }
 
 impl<S: System> Dictation<S> {
     pub fn new(system: S, config_file: &Path) -> Self {
         let (config, problem) = config::load(config_file);
         let config_changed = modified(config_file);
-        Dictation { system, config, config_file: config_file.to_owned(), config_changed, problem, since: None }
+        Dictation {
+            system,
+            config,
+            config_file: config_file.to_owned(),
+            config_changed,
+            problem,
+            since: None,
+            stray_stop: None,
+        }
     }
 
     pub fn config(&self) -> &Config {
@@ -101,12 +117,14 @@ impl<S: System> Dictation<S> {
 
     pub fn take(&mut self, message: Message, now: Instant) -> Next {
         match message {
+            Message::Start if self.stray_stop.take().is_some_and(|stop| now.duration_since(stop) < OVERTAKEN) => {}
             Message::Start if self.since.is_none() => self.start(now),
+            Message::Stop if self.since.is_none() => self.stray_stop = Some(now),
             Message::Toggle if self.since.is_none() => self.start(now),
-            Message::Stop | Message::Toggle => return self.stop(true),
-            Message::Cancel => return self.stop(false),
+            Message::Stop | Message::Toggle => return self.stop(),
+            Message::Cancel => self.cancel(Cue::Cancelled),
             Message::Quit => {
-                self.stop(false);
+                self.cancel(Cue::Cancelled);
                 return Next::Quit;
             }
             Message::Start => {}
@@ -118,9 +136,16 @@ impl<S: System> Dictation<S> {
     pub fn tick(&mut self, now: Instant) -> Next {
         let longest = Duration::from_secs(self.config.recording.longest_seconds);
         match self.since {
-            Some(since) if now.duration_since(since) >= longest => self.stop(true),
-            _ => Next::Wait,
+            // Whoever is there has most likely moved on, so minutes of the
+            // room are not typed into whatever has the focus now.
+            Some(since) if now.duration_since(since) >= longest => {
+                let minutes = longest.as_secs().div_ceil(60);
+                let unit = if minutes == 1 { "minute" } else { "minutes" };
+                self.cancel(Cue::Problem(format!("Recording stopped after {minutes} {unit}; nothing typed")));
+            }
+            _ => {}
         }
+        Next::Wait
     }
 
     fn start(&mut self, now: Instant) {
@@ -129,11 +154,13 @@ impl<S: System> Dictation<S> {
             self.config_changed = changed;
             (self.config, self.problem) = config::load(&self.config_file);
         }
-        if self.system.muted() {
-            self.say(Cue::Muted);
-            return;
-        }
+        // Recording starts before PipeWire is asked about the mute, so the
+        // time `wpctl` takes does not clip the first word.
         match self.system.listen() {
+            Ok(()) if self.system.muted() => {
+                self.system.heard();
+                self.say(Cue::Muted);
+            }
             Ok(()) => {
                 self.since = Some(now);
                 let cue = self.problem.take().map_or(Cue::Listening, Cue::Problem);
@@ -143,15 +170,19 @@ impl<S: System> Dictation<S> {
         }
     }
 
-    fn stop(&mut self, keep: bool) -> Next {
+    /// Ends a recording and drops what it heard.
+    fn cancel(&mut self, cue: Cue) {
+        if self.since.take().is_some() {
+            self.system.heard();
+            self.say(cue);
+        }
+    }
+
+    fn stop(&mut self) -> Next {
         if self.since.take().is_none() {
             return Next::Wait;
         }
         let samples = self.system.heard();
-        if !keep {
-            self.say(Cue::Cancelled);
-            return Next::Wait;
-        }
         let recording = self.config.recording;
         match audio::judge(&samples, recording.shortest_seconds, recording.quiet_peak) {
             Verdict::TooShort => self.say(Cue::Cancelled),
@@ -317,10 +348,12 @@ mod tests {
         listening: bool,
         sound: Vec<f32>,
         cues: Vec<Cue>,
+        asked_muted_while_listening: Option<bool>,
     }
 
     impl System for Fake {
         fn muted(&mut self) -> bool {
+            self.asked_muted_while_listening = Some(self.listening);
             self.muted
         }
 
@@ -411,13 +444,40 @@ mod tests {
     }
 
     #[test]
-    fn a_forgotten_recording_is_stopped_at_the_longest() {
+    fn a_forgotten_recording_is_stopped_at_the_longest_and_nothing_is_typed() {
         let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
         let start = Instant::now();
         dictation.take(Message::Start, start);
         assert!(matches!(dictation.tick(start + Duration::from_secs(299)), Next::Wait));
-        assert!(matches!(dictation.tick(start + Duration::from_secs(300)), Next::Transcribe(_)));
+        assert!(dictation.system.listening);
+        assert!(matches!(dictation.tick(start + Duration::from_secs(300)), Next::Wait));
+        assert!(!dictation.system.listening);
+        let problem = Cue::Problem("Recording stopped after 5 minutes; nothing typed".to_owned());
+        assert_eq!(dictation.system.cues, vec![Cue::Listening, problem]);
         assert!(matches!(dictation.tick(start + Duration::from_secs(400)), Next::Wait));
+    }
+
+    #[test]
+    fn a_press_that_comes_just_after_its_own_release_records_nothing() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        let now = Instant::now();
+        assert!(matches!(dictation.take(Message::Stop, now), Next::Wait));
+        dictation.take(Message::Start, now + Duration::from_millis(50));
+        assert!(!dictation.system.listening);
+        // A press of its own, later, records as ever.
+        dictation.take(Message::Stop, now + Duration::from_secs(1));
+        dictation.take(Message::Start, now + Duration::from_secs(2));
+        assert!(dictation.system.listening);
+    }
+
+    #[test]
+    fn the_microphone_is_listening_before_the_mute_is_asked_about() {
+        let (_folder, mut dictation) = dictation(Fake { muted: true, ..Fake::default() });
+        dictation.take(Message::Start, Instant::now());
+        assert_eq!(dictation.system.asked_muted_while_listening, Some(true));
+        assert!(!dictation.system.listening);
+        assert!(matches!(dictation.take(Message::Stop, Instant::now()), Next::Wait));
+        assert_eq!(dictation.system.cues, vec![Cue::Muted]);
     }
 
     #[test]
