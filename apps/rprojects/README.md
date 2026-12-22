@@ -112,7 +112,7 @@ defaults stand in and the status line says what was wrong.
 | `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
 | `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's and `a`'s commands, one watching rAgents' state file. |
 | `agents.rs` | rAgents' sessions, and which project each belongs to (the deepest one holding its folder). |
-| `open.rs` | Enter and `a`: Hyprland's workspace and focus, tmux, `tmux-project`. |
+| `open.rs` | Enter and `a`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
 | `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the search, the counts. |
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |
 | `status.rs` | `--status`'s JSON, written as Python's `json.dumps` writes it. |

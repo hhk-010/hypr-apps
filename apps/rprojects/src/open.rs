@@ -6,7 +6,7 @@
 //! the session's tmux window and pane, then opens that pane's tmux session the
 //! same way.
 
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,9 +14,19 @@ use hyprland::{Hyprland, window_selector};
 
 use crate::agents::{Pane, Session};
 use crate::config::Open;
+use crate::git::within;
 
 /// A Code window that tmux-project has only just started takes a moment to map.
 const TERMINAL_WAIT: Duration = Duration::from_secs(2);
+
+/// How long the open command may take. Every Enter and `a` waits in line on
+/// the one action thread, so a tmux-project stuck on a wedged tmux server
+/// must not hold the ones after it for good. Its own wait for a new server
+/// is fifteen seconds.
+const OPEN_LIMIT: Duration = Duration::from_secs(20);
+
+/// How long one tmux call may take, for the same reason.
+const TMUX_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
@@ -55,7 +65,7 @@ fn open(session: &str, folder: &str, config: &Open, hyprland: Option<&Hyprland>)
     {
         let _ = hyprland.dispatch(&format!("hl.dsp.focus({{ workspace = {} }})", config.workspace));
     }
-    run_shell(&command(&config.command, session, folder))
+    run_shell(&command(&config.command, session, folder), OPEN_LIMIT)
         .map_err(|problem| format!("Could not open tmux session {session}: {problem}"))?;
     if let Some(hyprland) = hyprland
         && !config.terminal_class.is_empty()
@@ -76,17 +86,16 @@ fn quoted(text: &str) -> String {
 
 /// Runs the command and waits for it: tmux-project only switches a tmux
 /// client or starts a terminal, so it is quick, and its error is worth showing.
-fn run_shell(command: &str) -> Result<(), String> {
-    let output = Command::new("sh")
-        .args(["-c", command])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
-    if output.status.success() {
+fn run_shell(command: &str, limit: Duration) -> Result<(), String> {
+    let mut shell = Command::new("sh");
+    shell.args(["-c", command]);
+    let Some(finished) = within(shell, limit)? else {
+        return Err(format!("it took longer than {} s", limit.as_secs()));
+    };
+    if finished.status.success() {
         return Ok(());
     }
-    let said = String::from_utf8_lossy(&output.stderr);
+    let said = finished.said;
     Err(said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it failed").trim().to_owned())
 }
 
@@ -113,25 +122,18 @@ fn address_of(clients: &serde_json::Value, class: &str) -> Option<String> {
 }
 
 fn tmux(pane: &Pane, arguments: &[&str]) -> bool {
-    Command::new("tmux")
-        .args(["-S", &pane.socket])
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    let mut tmux = Command::new("tmux");
+    tmux.args(["-S", &pane.socket]).args(arguments);
+    within(tmux, TMUX_LIMIT).is_ok_and(|finished| finished.is_some_and(|finished| finished.status.success()))
 }
 
 /// What tmux says of a pane, in `format`, such as `#{session_name}`.
 fn describe(pane: &Pane, format: &str) -> Option<String> {
-    let output = Command::new("tmux")
-        .args(["-S", &pane.socket, "display-message", "-p", "-t", &pane.pane, format])
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout).trim_end_matches('\n').to_owned();
-    (output.status.success() && !text.is_empty()).then_some(text)
+    let mut tmux = Command::new("tmux");
+    tmux.args(["-S", &pane.socket, "display-message", "-p", "-t", &pane.pane, format]);
+    let finished = within(tmux, TMUX_LIMIT).ok()??;
+    let text = finished.printed.trim_end_matches('\n').to_owned();
+    (finished.status.success() && !text.is_empty()).then_some(text)
 }
 
 #[cfg(test)]
@@ -179,6 +181,14 @@ mod tests {
             None,
         );
         assert_eq!(problem, Err("Could not open tmux session s: no folder".into()));
+    }
+
+    #[test]
+    fn an_open_command_past_its_time_is_stopped_and_said_so() {
+        let started = Instant::now();
+        let problem = run_shell("sleep 5", Duration::from_millis(200));
+        assert_eq!(problem, Err("it took longer than 0 s".into()));
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

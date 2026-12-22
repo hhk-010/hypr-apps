@@ -10,7 +10,7 @@
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -113,14 +113,36 @@ pub fn git(folder: &Path, arguments: &[&str], timeout: Duration) -> Result<Strin
         .args(arguments)
         // A fetch that wants a password fails rather than waiting for one.
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // Its own process group, so a command past its time is stopped with
-        // what it started: ssh under a fetch, the shell under an alias.
-        .process_group(0);
-    let mut child = command.spawn().map_err(|error| format!("git: {error}"))?;
-    // Read on threads, so a full pipe never stops git before it can finish.
+        // Git's messages in English, so `why` finds its `fatal: ` whatever
+        // the user's language. Porcelain output and commit subjects are the
+        // same in every locale.
+        .env("LC_ALL", "C.UTF-8");
+    let Some(finished) = within(command, timeout).map_err(|error| format!("git: {error}"))? else {
+        return Err(format!("git {} took longer than {} s", arguments[0], timeout.as_secs()));
+    };
+    if finished.status.success() {
+        return Ok(finished.printed);
+    }
+    Err(why(&finished.said).map_or_else(|| format!("git {} failed", arguments[0]), str::to_owned))
+}
+
+/// What a command printed, once it ended in time.
+pub struct Finished {
+    pub status: ExitStatus,
+    pub printed: String,
+    pub said: String,
+}
+
+/// Runs `command` with no input and waits at most `timeout` for it, giving
+/// `None` when it took longer. It runs in its own process group, so a command
+/// past its time is stopped with what it started: ssh under a fetch, the shell
+/// under an alias. The stopped command is reaped on a thread of its own, as one
+/// stuck on a hung disk does not die until its read returns, and waiting for
+/// it here would hold the caller past its time after all.
+pub fn within(mut command: Command, timeout: Duration) -> Result<Option<Finished>, String> {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    // Read on threads, so a full pipe never stops the command before it can finish.
     let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
     let printed = thread::spawn(move || read_all(out.as_mut()));
     let said = thread::spawn(move || read_all(err.as_mut()));
@@ -132,31 +154,37 @@ pub fn git(folder: &Path, arguments: &[&str], timeout: Duration) -> Result<Strin
             Ok(None) if started.elapsed() >= timeout => {
                 stop_group(child.id());
                 let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("git {} took longer than {} s", arguments[0], timeout.as_secs()));
+                thread::spawn(move || child.wait());
+                return Ok(None);
             }
             Ok(None) => {
                 thread::sleep(pause);
                 pause = (pause * 2).min(Duration::from_millis(20));
             }
-            Err(error) => return Err(format!("git: {error}")),
+            Err(error) => return Err(error.to_string()),
         }
     };
     let printed = printed.join().unwrap_or_default();
     let said = said.join().unwrap_or_default();
-    if status.success() {
-        return Ok(printed);
-    }
-    Err(why(&said).map_or_else(|| format!("git {} failed", arguments[0]), str::to_owned))
+    Ok(Some(Finished { status, printed, said }))
 }
 
 /// Why git failed, from what it wrote to stderr: its first `fatal:` line, the
 /// cause, as the lines after it are hints ("Stopping at filesystem boundary",
-/// "Please make sure you have the correct access rights"). Without one, its
-/// last line.
+/// "Please make sure you have the correct access rights"). A remote that could
+/// not be read says its cause on the line before instead ("Permission denied
+/// (publickey)", "ERROR: Repository not found"), as ssh or the server wrote it.
+/// Without a `fatal:` line, the last line.
 fn why(said: &str) -> Option<&str> {
-    let lines = || said.lines().map(str::trim).filter(|line| !line.is_empty());
-    lines().find_map(|line| line.strip_prefix("fatal: ")).or_else(|| lines().next_back())
+    let lines: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let Some(at) = lines.iter().position(|line| line.starts_with("fatal: ")) else {
+        return lines.last().copied();
+    };
+    let fatal = &lines[at]["fatal: ".len()..];
+    match lines[..at].last() {
+        Some(cause) if fatal == "Could not read from remote repository." => Some(cause),
+        _ => Some(fatal),
+    }
 }
 
 /// Kills the process group `leader` leads, through kill(1), which std does
@@ -332,6 +360,18 @@ mod tests {
                     fatal: Could not read from remote repository.\n\n\
                     Please make sure you have the correct access rights\nand the repository exists.\n";
         assert_eq!(why(gone), Some("'/gone' does not appear to be a git repository"));
+    }
+
+    #[test]
+    fn a_remote_that_cannot_be_read_says_the_cause_ssh_gave_before_it() {
+        let denied = "git@github.com: Permission denied (publickey).\n\
+                      fatal: Could not read from remote repository.\n\n\
+                      Please make sure you have the correct access rights\n";
+        assert_eq!(why(denied), Some("git@github.com: Permission denied (publickey)."));
+        let missing = "ERROR: Repository not found.\nfatal: Could not read from remote repository.\n";
+        assert_eq!(why(missing), Some("ERROR: Repository not found."));
+        let alone = "fatal: Could not read from remote repository.\n";
+        assert_eq!(why(alone), Some("Could not read from remote repository."));
     }
 
     #[test]
