@@ -38,10 +38,8 @@ cargo test -p rlauncher --test program          # only the tests that run the bu
 cargo test -- --ignored --test-threads=1        # real clipboard and on-screen window; run on purpose
 cargo clippy --all-targets -- -D warnings       # must pass
 cargo fmt
-.\apps\rpdf\get-pdfium.ps1                      # once: rPDF's tests and debug builds load PDFium from apps\rpdf\pdfium
-.\apps\rpdf\install.ps1                         # build release, copy rPDF.exe + pdfium.dll, register "Open with"
 cargo run -p rpdf -- some.pdf
-./apps/rpdf/get-pdfium.sh                       # Linux: PDFium into apps/rpdf/pdfium
+./apps/rpdf/get-pdfium.sh                       # once: rPDF's tests and debug builds load PDFium from apps/rpdf/pdfium
 ./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
 ./apps/rlauncher/install.sh                     # Linux: build release, install to ~/.local, restart it
 .\apps\rview\get-mpv.ps1                         # once: rView's video tests and debug builds load apps\rview\mpv
@@ -68,10 +66,9 @@ they and the ignored clipboard test (which needs `wl-copy`) run under any wlroot
 included. Hyprland itself cannot be faked, so the IPC is tested against `hyprland::fake::FakeHyprland` (`crates/hyprland`,
 feature `fake`).
 
-Without `apps\rpdf\pdfium\pdfium.dll` (`libpdfium.so` on Linux) the rPDF document tests fail with "run
-get-pdfium.ps1" (or `.sh`). PDFium is pinned in three places that must move together: `$Build` and `$Sha256` in
-`get-pdfium.ps1`, `build` and `sha256` in `get-pdfium.sh`, and the `pdfium_<build>` feature of `pdfium-render` in
-`apps/rpdf/Cargo.toml`.
+Without `apps/rpdf/pdfium/libpdfium.so` the rPDF document tests fail with "run get-pdfium.sh". PDFium is pinned in two
+places that must move together: `build` and `sha256` in `get-pdfium.sh`, and the `pdfium_<build>` feature of
+`pdfium-render` in `apps/rpdf/Cargo.toml`.
 
 The installed rLauncher is normally running (`~/.local/lib/rLauncher/rLauncher`). To run a
 development build beside it, set `RLAUNCHER_HOME` to a scratch folder: that moves config, data and log there
@@ -154,13 +151,9 @@ The parts that span several files:
   Typed characters arrive as `Event::Text`; only named keys and Ctrl+letters come from `Event::Key`.
 - **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
   `layout::area_on` place them on a turned, zoomed page.
-- **Windows and Linux.** Only the dialogs differ per system, and they live in `crates/viewer`: `dialog/win32.rs`
-  calls Win32, `dialog/linux.rs` asks the desktop portal through `rfd` and notifies through `notify-send`. On
-  Linux rPDF is built for Wayland only, for Hyprland with the Noctalia shell. Everything else, `LIBRARY` in
-  `document.rs` aside, is shared, so keep system calls in the crate's `dialog/`.
-- **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
-  one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
-  that does not follow a key-down, and a real key's own translated character would be typed twice.
+- **Dialogs** live in `crates/viewer`: `dialog/linux.rs` asks the desktop portal through `rfd` and notifies through
+  `notify-send`. rPDF is built for Wayland only, for Hyprland with the Noctalia shell.
+- **Testing the real window** has no script; do it as rView's is done, below.
 
 ## rView architecture
 

@@ -1,7 +1,6 @@
 #!/bin/sh
-# Builds rPDF and installs it for the current user, the Linux twin of
-# install.ps1: the program and PDFium go to ~/.local/lib/rPDF, a link to the
-# program goes in ~/.local/bin, and a desktop entry puts rPDF in the app menu
+# Builds rPDF and installs it for the current user: the program and PDFium go
+# to ~/.local/lib/rPDF, a link to the program goes in ~/.local/bin, and a desktop entry puts rPDF in the app menu
 # and in the "Open with" list for PDFs. Run it again after a change to update
 # the installed copy.
 #

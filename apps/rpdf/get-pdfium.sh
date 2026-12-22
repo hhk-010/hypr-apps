@@ -1,7 +1,6 @@
 #!/bin/sh
-# Downloads PDFium, the library rPDF draws pages with, into ./pdfium. The Linux
-# twin of get-pdfium.ps1: a development build and the tests load it from there,
-# and install.sh copies it next to the installed program.
+# Downloads PDFium, the library rPDF draws pages with, into ./pdfium. A
+# development build and the tests load it from there, and install.sh copies it next to the installed program.
 #
 # The build is pinned to the one the pdfium-render version in Cargo.toml was
 # written for (its `pdfium_8125` feature), and the download is checked against

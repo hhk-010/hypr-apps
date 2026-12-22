@@ -17,13 +17,7 @@ use crate::layout::Rotation;
 
 /// PDFium's file, and the script that downloads it into `pdfium` in this
 /// folder, where a development build and the tests find it.
-#[cfg(windows)]
-const LIBRARY: &str = "pdfium.dll";
-#[cfg(windows)]
-const GET_PDFIUM: &str = "get-pdfium.ps1";
-#[cfg(target_os = "linux")]
 const LIBRARY: &str = "libpdfium.so";
-#[cfg(target_os = "linux")]
 const GET_PDFIUM: &str = "get-pdfium.sh";
 
 /// A page's size in PDF points, upright.

@@ -2,7 +2,7 @@
 name = "rpdf"
 version = "0.1.0"
 edition = "2024"
-description = "A small PDF viewer for Windows and Linux, driven by Vim keys."
+description = "A small PDF viewer for Linux, driven by Vim keys."
 
 # The program keeps the capitals of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -12,9 +12,9 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.105"
 eframe = { version = "0.37.0", default-features = false }
-# `pdfium_8125` must match the PDFium build get-pdfium.ps1 and get-pdfium.sh
-# download. `thread_safe` lets the one loaded PDFium be shared, which the tests
-# do from several threads.
+# `pdfium_8125` must match the PDFium build get-pdfium.sh downloads.
+# `thread_safe` lets the one loaded PDFium be shared, which the tests do from
+# several threads.
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
 # The keys, the bars, the dialogs and the window, shared with rView.
 viewer = { path = "../../crates/viewer" }

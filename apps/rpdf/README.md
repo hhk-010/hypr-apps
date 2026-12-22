@@ -1,45 +1,21 @@
 # rPDF
 
-A small PDF viewer for Windows and Linux, driven by Vim keys. It shows the
-pages in one column, a status line and a thin row of key hints under them,
-and nothing else: no
-toolbar, no menus, and the table of contents only when `t` asks for it. It draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/),
-the PDF engine in Chrome.
+A small PDF viewer for Linux, driven by Vim keys. It shows the pages in one
+column, a status line and a thin row of key hints under them, and nothing else:
+no toolbar, no menus, and the table of contents only when `t` asks for it. It
+draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/), the PDF
+engine in Chrome.
 
 ## Install
 
-rPDF is a Rust program, so it needs [Rust](https://rustup.rs).
-
-### Windows
-
-From this folder:
-
-```powershell
-.\install.ps1
-```
-
-The script builds the optimised program, downloads PDFium (see below), and
-copies both to `%LOCALAPPDATA%\Programs\rPDF`. It adds a Start Menu shortcut
-and puts rPDF in Explorer's **Open with** list for PDFs. Run it again after a
-change to update the installed copy; close rPDF first, since an open copy
-locks its program file.
-
-- Windows lets only you choose the default app for a file type. To open PDFs in
-  rPDF with a double-click, right-click any PDF, choose **Open with > Choose
-  another app**, pick rPDF and tick **Always**.
-- `.\install.ps1 -Uninstall` removes the program, PDFium, the shortcut and the
-  **Open with** entry.
-
-### Linux
-
-From this folder:
+rPDF is a Rust program, so it needs [Rust](https://rustup.rs). From this folder:
 
 ```sh
 ./install.sh
 ```
 
-The script builds the optimised program, downloads PDFium, and copies both to
-`~/.local/lib/rPDF`. It links the program into `~/.local/bin`, which most
+The script builds the optimised program, downloads PDFium (see below), and
+copies both to `~/.local/lib/rPDF`. It links the program into `~/.local/bin`, which most
 distributions put on the `PATH`, and writes a desktop entry to
 `~/.local/share/applications`, which puts rPDF in the app menu and in the
 **Open with** list for PDFs. Run it again after a change to update the
@@ -50,7 +26,7 @@ installed copy; an open rPDF keeps running the old one.
 - `./install.sh --uninstall` removes the program, PDFium, the link and the
   desktop entry.
 
-On Linux rPDF is a Wayland program, made for Hyprland: it draws no title bar
+rPDF is a Wayland program, made for Hyprland: it draws no title bar
 of its own, as Hyprland expects, and its window class is `rPDF`, for window
 rules. It needs nothing beyond what a Hyprland desktop already has:
 
@@ -65,29 +41,28 @@ rules. It needs nothing beyond what a Hyprland desktop already has:
 
 ### Trying a build without installing it
 
-```powershell
-.\get-pdfium.ps1                 # once; ./get-pdfium.sh on Linux
+```sh
+./get-pdfium.sh                  # once
 cargo run -- some.pdf
 ```
 
 ## PDFium
 
-rPDF loads PDFium while running: `pdfium.dll` on Windows, `libpdfium.so` on
-Linux. [get-pdfium.ps1](get-pdfium.ps1) and [get-pdfium.sh](get-pdfium.sh)
-download a prebuilt copy from
+rPDF loads PDFium, `libpdfium.so`, while running. [get-pdfium.sh](get-pdfium.sh)
+downloads a prebuilt copy from
 [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) into
-`pdfium/`, which git ignores. Both are pinned to build 8125, the one the
-`pdfium_8125` feature in [Cargo.toml](Cargo.toml) is written for, and each
+`pdfium/`, which git ignores. It is pinned to build 8125, the one the
+`pdfium_8125` feature in [Cargo.toml](Cargo.toml) is written for, and the
 download is checked against a known SHA-256 before it is used. To move to a
-newer PDFium, change the build number and hash in both scripts and the feature
-in `Cargo.toml` together.
+newer PDFium, change the build number and hash in the script and the feature in
+`Cargo.toml` together.
 
 The installed program loads the copy next to it. A development build loads the
-one in `pdfium\`.
+one in `pdfium/`.
 
 ## Opening a file
 
-- `rPDF some.pdf` from a terminal or a shortcut, or **Open with** in Explorer.
+- `rPDF some.pdf` from a terminal, or **Open with** in a file manager.
 - Drop a PDF on the window.
 - `o` opens the file dialog.
 
@@ -177,8 +152,8 @@ narrow for them all, the least used drop off the end.
 
 ## Tests
 
-```powershell
-.\get-pdfium.ps1                             # once; the tests load PDFium (./get-pdfium.sh on Linux)
+```sh
+./get-pdfium.sh                              # once; the tests load PDFium
 cargo test -p rpdf
 cargo clippy -p rpdf --all-targets -- -D warnings
 ```
@@ -190,16 +165,8 @@ contents, so the outline tests write their PDF by hand
 search results and the moves between headings have tests of their own that
 need no PDFium.
 
-[tests/manual/keys.ps1](tests/manual/keys.ps1) checks the keys through the real
-window. It opens a PDF in the debug build, posts a round of keys straight to
-rPDF's window (never to the window you are typing in), and saves a picture of
-the window after each one. Run it from Windows PowerShell and look through the
-pictures:
-
-```powershell
-cargo build -p rpdf
-powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
-```
+The real window has no test here. To check it, run it under a headless sway with
+`grim` for pictures and `wtype` for keys.
 
 ## How it is put together
 
@@ -213,8 +180,8 @@ powershell -File tests\manual\keys.ps1 -Pdf 'C:\path\to\a.pdf' -Word 'the'
 | `src/found.rs`    | Search results and which one is current                     |
 | `src/outline.rs`  | The table of contents: moving between headings, the panel   |
 | `src/footer.rs`   | Which key hints the row under the status line shows         |
-| `get-pdfium.ps1`, `get-pdfium.sh` | Downloading the pinned PDFium               |
-| `install.ps1`, `install.sh`       | Building, installing, updating and uninstalling |
+| `get-pdfium.sh`   | Downloading the pinned PDFium                               |
+| `install.sh`      | Building, installing, updating and uninstalling             |
 
 How keys are gathered into counts and presses, the status line and the row of
 hints, the file dialog, the message shown if rPDF crashes, and opening the

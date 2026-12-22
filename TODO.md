@@ -20,7 +20,7 @@ and clippy passing after each.
       `clipboard-stress.ps1` with the test in `tests/program.rs` that runs it. Where a facade (`foo.rs`) is left with
       only `foo/linux.rs`, fold the two into one file unless the shared half is worth keeping apart. Make
       `config.default.linux.toml` the one `config.default.toml`.
-- [ ] rPDF: `install.ps1`, `get-pdfium.ps1` and `tests/manual/keys.ps1`, and the Windows names in `document.rs`. PDFium
+- [x] rPDF: `install.ps1`, `get-pdfium.ps1` and `tests/manual/keys.ps1`, and the Windows names in `document.rs`. PDFium
       is then pinned in two places, not three.
 - [ ] rView: `install.ps1`, `get-mpv.ps1` and `video/win32.rs`. The test in `folder.rs` that checks the extensions
       against `install.ps1`, and its `LINUX_ONLY` list, go; have it check all of `install.sh`'s MIME types instead.

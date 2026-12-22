@@ -26,7 +26,7 @@ the same name in lower case, as Cargo requires.
 ## Layout
 
 The repo is one Cargo workspace. Every folder in `apps/` is a program with its
-own README, `install.sh` and tests; rPDF, rView and rTasks still have the
+own README, `install.sh` and tests; rView and rTasks still have the
 `install.ps1` from when they ran on Windows too. Cargo builds all of them into the shared
 `target` folder at the root, and the release settings in the root `Cargo.toml`
 apply to all of them.
@@ -60,12 +60,10 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 rPDF draws pages with PDFium, and rView plays videos with libmpv, libraries
-that are downloaded rather than kept in git. Run `.\apps\rpdf\get-pdfium.ps1`
-and `.\apps\rview\get-mpv.ps1` once before the first `cargo test`.
+that are not kept in git. Run `./apps/rpdf/get-pdfium.sh`
+once before the first `cargo test`; libmpv comes with the system's mpv package.
 
-All the apps also run on Linux, built for Wayland and the Hyprland compositor.
-There `./apps/rpdf/get-pdfium.sh` downloads PDFium, libmpv comes with the
-system's mpv package, and a plain `cargo test` tests everything. rLauncher needs
+All the apps are built for Wayland and the Hyprland compositor. rLauncher needs
 Hyprland 0.57 or later, whose config and IPC are Lua; its README explains the
 hotkeys and window rules it sets up.
 
