@@ -72,9 +72,12 @@ impl FakeServer {
         format!("http://127.0.0.1:{}", Self::closed_port())
     }
 
+    /// Port 1, which only an administrator could listen on. A port the system
+    /// hands out and takes back at once may be handed to the next server a
+    /// test in parallel starts, whose canned replies the other test's
+    /// requests would then use up.
     pub fn closed_port() -> u16 {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
+        1
     }
 }
 
