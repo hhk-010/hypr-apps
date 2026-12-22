@@ -1,7 +1,7 @@
 # rView
 
-A small viewer for pictures and videos on Windows and Linux, driven by the
-same Vim keys as [rPDF](../rpdf/). It shows one file at a time, a status line
+A small viewer for pictures and videos on Linux, driven by the same
+Vim keys as [rPDF](../rpdf/). It shows one file at a time, a status line
 and a thin row of key hints under it, and nothing else: no toolbar, no menus,
 no thumbnails. `n` and `p` step through the other pictures and videos in the
 same folder. Pictures are decoded by the [image](https://crates.io/crates/image)
@@ -10,31 +10,7 @@ played by [libmpv](https://mpv.io), the library inside mpv.
 
 ## Install
 
-rView is a Rust program, so it needs [Rust](https://rustup.rs).
-
-### Windows
-
-From this folder:
-
-```powershell
-.\install.ps1
-```
-
-The script builds the optimised program, downloads libmpv (see below), and
-copies both to `%LOCALAPPDATA%\Programs\rView`. It adds a Start Menu shortcut
-and puts rView in Explorer's **Open with** list for every kind of picture and
-video it shows. Run it again after a change to update the installed copy; close
-rView first, since an open copy locks its program file.
-
-- Windows lets only you choose the default app for a file type. To open a kind
-  of file in rView with a double-click, right-click one, choose **Open with >
-  Choose another app**, pick rView and tick **Always**.
-- `.\install.ps1 -Uninstall` removes the program, libmpv, the shortcut and the
-  **Open with** entries.
-
-### Linux
-
-From this folder:
+rView is a Rust program, so it needs [Rust](https://rustup.rs). From this folder:
 
 ```sh
 ./install.sh
@@ -49,47 +25,37 @@ running the old one.
 
 - `xdg-mime default rView.desktop image/png` makes rView the app that opens
   PNGs with a double-click; name each type you want, such as `image/jpeg` or
-  `video/mp4`.
+  `video/mp4`. `xdg-mime query filetype some.mkv` says what a file's type is.
 - `./install.sh --uninstall` removes the program, the link and the desktop
   entry.
 
-On Linux rView is a Wayland program, made for Hyprland, like rPDF: it draws no
+rView is a Wayland program, made for Hyprland, like rPDF: it draws no
 title bar of its own and its window class is `rView`, for window rules. Videos
 play through the system's libmpv, which comes with mpv (`pacman -S mpv` on
 Arch); without it rView still shows pictures, and the install says what to
 install. AVIF pictures are decoded by the system's dav1d library, which mpv's
-FFmpeg already needs; building rView on Linux needs it too (`pacman -S dav1d`,
+FFmpeg already needs; building rView needs it too (`pacman -S dav1d`,
 or `libdav1d-dev` on Debian and Ubuntu). The file dialog and crash
 notification work as in rPDF.
 
 ### Trying a build without installing it
 
-```powershell
-.\get-mpv.ps1                    # once on Windows; on Linux, install mpv
+```sh
+./get-mpv.sh                     # says what to install if libmpv is missing
 cargo run -- some.jpg
 ```
 
 ## libmpv
 
 rView loads libmpv while running, as rPDF loads PDFium, so building needs no
-libmpv and a missing one only stops videos.
-
-- **Windows:** [get-mpv.ps1](get-mpv.ps1) downloads one pinned build of
-  [shinchiro's libmpv](https://github.com/shinchiro/mpv-winbuild-cmake), the
-  one mpv's site points to for Windows, from its SourceForge mirror into
-  `mpv\`, which git ignores. It checks the download against a known SHA-256
-  before using it. The archive is 7-Zip: Windows' own `tar` unpacks it, or
-  [7-Zip](https://7-zip.org) if `tar` cannot. To move to a newer build, change
-  `$Build` and `$Sha256` together. The installed program loads the copy next to
-  it; a development build loads the one in `mpv\`.
-- **Linux:** libmpv comes from the system's mpv package, built against the
-  system's FFmpeg and graphics drivers, which a downloaded copy could not
-  match. [get-mpv.sh](get-mpv.sh) downloads nothing; it checks that
-  `libmpv.so.2` is installed and names the package when it is not.
+libmpv and a missing one only stops videos. It comes from the system's mpv
+package, built against the system's FFmpeg and graphics drivers, which a
+downloaded copy could not match. [get-mpv.sh](get-mpv.sh) downloads nothing; it
+checks that `libmpv.so.2` is installed and names the package when it is not.
 
 ## Opening a file
 
-- `rView some.jpg` from a terminal or a shortcut, or **Open with** in the file
+- `rView some.jpg` from a terminal, or **Open with** in the file
   manager. `rView some/folder` opens the folder's first file.
 - Drop a file on the window.
 - `o` opens the file dialog.
@@ -110,8 +76,7 @@ shrunk to fit it; the status line still gives its own size.
 
 An SVG has no pixels of its own, only the size it asks for, so rView draws it
 again whenever the zoom or the window changes and it stays sharp however close
-you look. Text in it uses the system's fonts. AVIF, SVG and SVGZ open on Linux
-only; on Windows they are left to other programs.
+you look. Text in it uses the system's fonts.
 
 ## Keys
 
@@ -176,8 +141,7 @@ too narrow for them all, the least used drop off the end.
 
 ## Tests
 
-```powershell
-.\get-mpv.ps1                                # once on Windows; the video tests load libmpv
+```sh
 cargo test -p rview
 cargo clippy -p rview --all-targets -- -D warnings
 ```
@@ -205,9 +169,9 @@ maths, the keys and the key hints have tests of their own.
 | `src/loader.rs`       | The thread that decodes pictures                             |
 | `src/video.rs`        | Playing a video with libmpv and drawing its frames           |
 | `src/video/mpv.rs`    | The part of libmpv's C interface rView uses, loaded at run time |
-| `src/video/linux.rs`, `src/video/win32.rs` | libmpv's name and OpenGL's functions on each system |
-| `get-mpv.ps1`, `get-mpv.sh` | Downloading libmpv on Windows; checking for it on Linux |
-| `install.ps1`, `install.sh` | Building, installing, updating and uninstalling        |
+| `src/video/system.rs` | libmpv's name and OpenGL's functions                         |
+| `get-mpv.sh`          | Checking that libmpv is installed                            |
+| `install.sh`          | Building, installing, updating and uninstalling              |
 
 Pictures are decoded on a thread of their own, so a large photo never holds up
 the window. The window asks for the picture on screen first and then the next

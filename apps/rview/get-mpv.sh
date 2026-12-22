@@ -1,7 +1,6 @@
 #!/bin/sh
-# Checks that libmpv, the library rView plays videos with, is installed. The
-# Linux twin of get-mpv.ps1, but it downloads nothing: libmpv comes with the
-# system's mpv package, built against the system's FFmpeg and graphics
+# Checks that libmpv, the library rView plays videos with, is installed. It
+# downloads nothing: libmpv comes with the system's mpv package, built against the system's FFmpeg and graphics
 # drivers, which a downloaded copy could not match. Pictures need nothing
 # from it.
 #

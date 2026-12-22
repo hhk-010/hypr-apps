@@ -2,7 +2,7 @@
 name = "rview"
 version = "0.1.0"
 edition = "2024"
-description = "A small viewer for pictures and videos on Windows and Linux, driven by Vim keys."
+description = "A small viewer for pictures and videos on Linux, driven by Vim keys."
 
 # The program keeps the capitals of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -11,8 +11,11 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["glow"] }
-# Only the decoders written in Rust, so building needs no C libraries.
+# The decoders written in Rust, and AVIF through dav1d, the system's AV1
+# decoder (the package that ffmpeg already needs), found with pkg-config when
+# building.
 image = { version = "0.25.10", default-features = false, features = [
+    "avif-native",
     "bmp",
     "gif",
     "ico",
@@ -33,11 +36,6 @@ libloading = "0.8.9"
 raw-window-handle = "0.6.2"
 # The keys, the bars, the dialogs and the window, shared with rPDF.
 viewer = { path = "../../crates/viewer" }
-
-# AVIF through dav1d, the system's AV1 decoder (the package that ffmpeg
-# already needs), found with pkg-config when building. Linux only.
-[target.'cfg(target_os = "linux")'.dependencies]
-image = { version = "0.25.10", default-features = false, features = ["avif-native"] }
 
 [dev-dependencies]
 # Packs an SVG into an .svgz for a test.

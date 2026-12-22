@@ -13,11 +13,6 @@ pub const PICTURES: &[&str] = &[
     "tga", "tif", "tiff", "webp",
 ];
 
-/// Kinds added after Windows was left behind, which `install.ps1` does not
-/// offer rView for: AVIF is decoded only on Linux, by the system's dav1d.
-#[cfg(test)]
-const LINUX_ONLY: &[&str] = &["avif", "svg", "svgz"];
-
 /// Videos, which libmpv plays.
 pub const VIDEOS: &[&str] =
     &["3gp", "avi", "flv", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "ogv", "ts", "webm", "wmv"];
@@ -243,29 +238,48 @@ mod tests {
         assert_eq!(around, ["4.png", "2.png", "1.png"]);
     }
 
+    /// The types shared-mime-info gives each extension, its older names
+    /// included, since xdg-mime does not know that they mean the same.
     #[test]
-    fn the_windows_install_offers_rview_for_every_kind_it_shows() {
-        let script = include_str!("../install.ps1");
-        for extension in PICTURES.iter().chain(VIDEOS).filter(|extension| !LINUX_ONLY.contains(extension)) {
-            assert!(script.contains(&format!("'{extension}'")), "install.ps1 does not list {extension}");
-        }
-    }
-
-    #[test]
-    fn the_linux_install_offers_rview_for_every_kind_it_shows() {
-        let script = include_str!("../install.sh");
-        // One MIME type for each extension, or for the kinds named alike.
-        let types = [
-            ("avif", "image/avif"),
-            ("svg", "image/svg+xml;"),
-            ("svgz", "image/svg+xml-compressed"),
-            ("webp", "image/webp"),
-            ("png", "image/png"),
-            ("mkv", "video/x-matroska"),
-        ];
-        for (extension, kind) in types {
-            assert!(PICTURES.contains(&extension) || VIDEOS.contains(&extension), "{extension} is not shown");
-            assert!(script.contains(kind), "install.sh does not list {kind}");
+    fn the_install_offers_rview_for_every_kind_it_shows() {
+        let script = include_str!("../install.sh").replace("\\\n", "");
+        let types = script.lines().find_map(|line| line.strip_prefix("types=\"")).unwrap().trim_end_matches('"');
+        let offered: Vec<&str> = types.split(';').collect();
+        for extension in PICTURES.iter().chain(VIDEOS) {
+            let kinds: &[&str] = match *extension {
+                "avif" => &["image/avif"],
+                "bmp" => &["image/bmp"],
+                "gif" => &["image/gif"],
+                "ico" => &["image/vnd.microsoft.icon", "image/x-icon"],
+                "jfif" | "jpe" | "jpeg" | "jpg" => &["image/jpeg"],
+                "pbm" => &["image/x-portable-bitmap"],
+                "pgm" => &["image/x-portable-graymap"],
+                "png" => &["image/png"],
+                "pnm" => &["image/x-portable-anymap"],
+                "ppm" => &["image/x-portable-pixmap"],
+                "qoi" => &["image/qoi"],
+                "svg" => &["image/svg+xml"],
+                "svgz" => &["image/svg+xml-compressed"],
+                "tga" => &["image/x-tga"],
+                "tif" | "tiff" => &["image/tiff"],
+                "webp" => &["image/webp"],
+                "3gp" => &["video/3gpp"],
+                "avi" => &["video/vnd.avi", "video/x-msvideo"],
+                "flv" => &["video/x-flv"],
+                "m2ts" | "mts" | "ts" => &["video/mp2t"],
+                "m4v" => &["video/mp4", "video/x-m4v"],
+                "mkv" => &["video/matroska", "video/x-matroska"],
+                "mov" => &["video/quicktime"],
+                "mp4" => &["video/mp4"],
+                "mpeg" | "mpg" => &["video/mpeg"],
+                "ogv" => &["video/ogg"],
+                "webm" => &["video/webm"],
+                "wmv" => &["video/x-ms-wmv"],
+                other => panic!("name {other}'s MIME types here and in install.sh"),
+            };
+            for kind in kinds {
+                assert!(offered.contains(kind), "install.sh does not offer rView for {kind} ({extension})");
+            }
         }
     }
 

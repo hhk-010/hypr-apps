@@ -4,23 +4,16 @@
 //! into the view when it paints. mpv wakes the window for each new frame and
 //! after each change it should look at, so a paused video costs nothing.
 //!
-//! What differs per system, the library's name and how OpenGL's functions are
-//! found, is in `video/linux.rs` and `video/win32.rs`.
+//! The library's name and how OpenGL's functions are found are in
+//! `video/system.rs`.
 
-#[cfg(target_os = "linux")]
-mod linux;
 mod mpv;
-#[cfg(windows)]
-mod win32;
-
-#[cfg(target_os = "linux")]
-use linux as system;
-#[cfg(windows)]
-use win32 as system;
+mod system;
 
 pub use system::wayland_display;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
 
@@ -392,14 +385,9 @@ fn text(text: &str) -> Result<CString, String> {
     CString::new(text).map_err(|error| error.to_string())
 }
 
-/// A path as mpv takes it: its bytes on Linux, UTF-8 on Windows.
+/// A path as mpv takes it: its bytes.
 fn path_text(path: &Path) -> Result<CString, String> {
-    #[cfg(unix)]
-    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec();
-    #[cfg(windows)]
-    let bytes =
-        path.to_str().ok_or_else(|| format!("{} is not a name mpv can open", path.display()))?.as_bytes().to_vec();
-    CString::new(bytes).map_err(|error| error.to_string())
+    CString::new(path.as_os_str().as_bytes()).map_err(|error| error.to_string())
 }
 
 /// `seconds` as the status line shows it: `1:05`, or `1:02:05` past an hour.

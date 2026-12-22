@@ -42,8 +42,6 @@ cargo run -p rpdf -- some.pdf
 ./apps/rpdf/get-pdfium.sh                       # once: rPDF's tests and debug builds load PDFium from apps/rpdf/pdfium
 ./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
 ./apps/rlauncher/install.sh                     # Linux: build release, install to ~/.local, restart it
-.\apps\rview\get-mpv.ps1                         # once: rView's video tests and debug builds load apps\rview\mpv
-.\apps\rview\install.ps1                         # build release, copy rView.exe + libmpv-2.dll, register "Open with"
 ./apps/rview/install.sh                         # Linux: install to ~/.local (libmpv comes from the system's mpv)
 .\apps\rtasks\install.ps1                        # build release, copy rTasks.exe, Start Menu shortcuts
 ./apps/rtasks/install.sh                        # Linux: install to ~/.local, desktop entries for rTasks and New task
@@ -159,8 +157,8 @@ The parts that span several files:
 
 - **One file at a time, from a folder.** `folder.rs` lists the pictures and videos beside the opened file in
   natural order; `n` and `p` move through it. `Kind::of_chosen` decides picture or video: a file opened on purpose
-  with an unknown extension goes to mpv. `PICTURES` and `VIDEOS` must match `$Extensions` in `install.ps1` (a test
-  checks, skipping the Linux-only `LINUX_ONLY`) and the MIME types in `install.sh` (a test checks a few).
+  with an unknown extension goes to mpv. `PICTURES` and `VIDEOS` must match the MIME types in `install.sh`: a test
+  names every extension's types, so a new one fails until both have it.
 - **Pictures** decode on the loader thread (`loader.rs`), as rPDF's document thread: the window sends the list it
   wants (current first, then neighbours) and a newer list replaces the queue; replies carry a generation that `R`
   bumps. `view.rs` is pure: zoom, turn, offset; a `Zoom::Scale` counts screen pixels per picture pixel, so 1 is
@@ -168,15 +166,14 @@ The parts that span several files:
 - **SVGs** (resvg) have no pixels, so `Viewer::vector_redraw` asks the loader to draw one again at the size on
   screen (`Request::redraw`, served before the queue) when the zoom or window changes it by a twentieth.
   `Picture::size` stays the SVG's own size, so zoom and fit treat it like any picture. AVIF uses dav1d from the
-  system through `image`'s `avif-native`, a Linux-only dependency.
+  system through `image`'s `avif-native`.
 - **Videos** go through libmpv's render API (`video.rs`). libmpv is loaded with `libloading` (`video/mpv.rs`
   mirrors the C headers by hand), so builds and picture tests need no libmpv. mpv draws into an FBO rView owns,
   and a `PaintCallback` blits it into the view; `BLOCK_FOR_TARGET_TIME` is off so mpv never stalls the window.
   The render context must exist before the first `loadfile`, and is created on the window's thread because
   eframe keeps a single window's GL context current there; `on_exit` frees the FBO while GL is current.
-  `video/linux.rs` finds GL functions through EGL and passes the Wayland display for hardware decoding;
-  `video/win32.rs` uses WGL with opengl32.dll's fallback. Video tests use `av://lavfi:testsrc` with `vo=null`.
-- **Testing the real window on Linux** works under a headless sway (`WLR_BACKENDS=headless`) with `grim` for
+  `video/system.rs` finds GL functions through EGL and passes the Wayland display for hardware decoding. Video tests use `av://lavfi:testsrc` with `vo=null`.
+- **Testing the real window** works under a headless sway (`WLR_BACKENDS=headless`) with `grim` for
   screenshots and `wtype` for keys. Send each batch of keys from one `wtype` process: each one brings its own
   keymap and the window can read later ones with the wrong one. With no GPU, libva crashes inside mpv's
   hardware-decoding setup (mpv itself crashes the same way), and llvmpipe draws mpv's default scaler black;

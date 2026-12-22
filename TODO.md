@@ -22,7 +22,7 @@ and clippy passing after each.
       `config.default.linux.toml` the one `config.default.toml`.
 - [x] rPDF: `install.ps1`, `get-pdfium.ps1` and `tests/manual/keys.ps1`, and the Windows names in `document.rs`. PDFium
       is then pinned in two places, not three.
-- [ ] rView: `install.ps1`, `get-mpv.ps1` and `video/win32.rs`. The test in `folder.rs` that checks the extensions
+- [x] rView: `install.ps1`, `get-mpv.ps1` and `video/win32.rs`. The test in `folder.rs` that checks the extensions
       against `install.ps1`, and its `LINUX_ONLY` list, go; have it check all of `install.sh`'s MIME types instead.
 - [ ] rTasks: `install.ps1`, `gpui_platform_windows` and the manifest feature, and the `cfg`s in `instance.rs`,
       `main.rs`, `app.rs` and `paths.rs`.

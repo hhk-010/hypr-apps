@@ -1,8 +1,5 @@
 //! rView: a small viewer for pictures and videos driven by Vim keys.
 
-// No console window on Windows; a crash is reported in a message box instead.
-#![windows_subsystem = "windows"]
-
 mod app;
 mod folder;
 mod footer;

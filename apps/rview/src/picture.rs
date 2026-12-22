@@ -238,11 +238,9 @@ pub mod tests {
         assert!(!decode(&path, 4096).unwrap_err().is_empty());
     }
 
-    /// AVIF needs dav1d, which rView takes from the system on Linux only. No
-    /// Rust crate writes AVIF without building an encoder, so this one is a
+    /// AVIF needs dav1d, which rView takes from the system. No Rust crate writes AVIF without building an encoder, so this one is a
     /// file: 16 by 8, its left half red and its right half blue, made with
     /// ffmpeg's libaom-av1.
-    #[cfg(target_os = "linux")]
     #[test]
     fn an_avif_is_decoded() {
         let folder = tempfile::tempdir().unwrap();

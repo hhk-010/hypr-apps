@@ -1,6 +1,5 @@
 #!/bin/sh
-# Builds rView and installs it for the current user, the Linux twin of
-# install.ps1: the program goes to ~/.local/lib/rView, a link to it goes in
+# Builds rView and installs it for the current user: the program goes to ~/.local/lib/rView, a link to it goes in
 # ~/.local/bin, and a desktop entry puts rView in the app menu and in the
 # "Open with" list for the pictures and videos it shows. Run it again after a
 # change to update the installed copy.
@@ -24,12 +23,14 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
-# The types of PICTURES and VIDEOS in src/folder.rs.
+# The types of PICTURES and VIDEOS in src/folder.rs, which a test there checks.
+# .avi and .mkv have two names each, since shared-mime-info renamed theirs and
+# xdg-mime takes the old and the new for different types.
 types="image/bmp;image/gif;image/x-icon;image/vnd.microsoft.icon;image/jpeg;image/png;image/x-portable-anymap;\
 image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/qoi;image/x-tga;image/tiff;image/webp;\
 image/avif;image/svg+xml;image/svg+xml-compressed;\
-video/3gpp;video/x-msvideo;video/x-flv;video/mp2t;video/x-m4v;video/x-matroska;video/quicktime;video/mp4;video/mpeg;\
-video/ogg;video/webm;video/x-ms-wmv;"
+video/3gpp;video/vnd.avi;video/x-msvideo;video/x-flv;video/mp2t;video/x-m4v;video/matroska;video/x-matroska;video/quicktime;\
+video/mp4;video/mpeg;video/ogg;video/webm;video/x-ms-wmv;"
 
 # The menus read a cache of which programs open which types; refresh it when the
 # tool that writes it is installed. Without it the desktop entry still works.

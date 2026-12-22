@@ -4,7 +4,6 @@
 //! mpv's `client.h` and `render.h`, version 2 of the interface.
 
 use std::ffi::{c_char, c_int, c_void};
-use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use libloading::Library;
@@ -106,34 +105,11 @@ pub fn library() -> Result<&'static Mpv, String> {
     MPV.get_or_init(load).as_ref().map_err(Clone::clone)
 }
 
-/// Where libmpv is looked for, in order: beside the program, as the install
-/// puts it; in `mpv/` beside Cargo.toml, where get-mpv puts it for a
-/// development build; then wherever the system keeps libraries.
-fn places() -> Vec<PathBuf> {
-    let beside_program = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.to_owned()));
-    let downloaded = Path::new(env!("CARGO_MANIFEST_DIR")).join("mpv");
-    let mut places = Vec::new();
-    for name in super::system::LIBRARIES {
-        places.extend(beside_program.iter().map(|folder| folder.join(name)));
-        places.push(downloaded.join(name));
-    }
-    places.extend(super::system::LIBRARIES.iter().map(PathBuf::from));
-    places
-}
-
+/// The bare names have the system search for them, where it keeps libraries.
 fn load() -> Result<Mpv, String> {
-    for place in places() {
-        // A bare name has the system search for it; a path must exist.
-        let bare = place.components().count() == 1;
-        if !bare && !place.exists() {
-            continue;
-        }
-        match unsafe { Library::new(&place) } {
-            Ok(library) => {
-                return functions(library).map_err(|error| format!("{} is not libmpv 2: {error}", place.display()));
-            }
-            Err(_) if bare => {}
-            Err(error) => return Err(format!("{} did not load: {error}", place.display())),
+    for name in super::system::LIBRARIES {
+        if let Ok(library) = unsafe { Library::new(name) } {
+            return functions(library).map_err(|error| format!("{name} is not libmpv 2: {error}"));
         }
     }
     Err(format!("libmpv was not found: {}", super::system::GET_MPV))

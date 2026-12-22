@@ -1,4 +1,4 @@
-//! libmpv and OpenGL on Linux. libmpv comes from the system's packages, built
+//! Where libmpv and OpenGL come from. libmpv comes from the system's packages, built
 //! against the system's FFmpeg and graphics drivers, so rView does not ship
 //! one. The window draws through EGL, as every Wayland program does, so
 //! OpenGL's functions are found through EGL too.
