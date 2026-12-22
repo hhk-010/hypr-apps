@@ -116,6 +116,10 @@ impl Shared {
         self.finished.notify_all();
     }
 
+    fn unfinished(&self) -> usize {
+        *self.unfinished.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn closing(&self) -> bool {
         self.closing.load(Ordering::Relaxed)
     }
@@ -204,7 +208,10 @@ fn spawn_with_inbox(
                 if change {
                     shared.count(-1);
                 }
-                if !open {
+                // Removing the window drops its end of the replies, but a
+                // change queued behind this one must still reach Todoist, and
+                // quitting waits for it.
+                if !open && shared.unfinished() == 0 {
                     return;
                 }
             }
@@ -391,6 +398,22 @@ mod tests {
         requests.send(Request::Load).unwrap();
         assert!(replies.recv_timeout(Duration::from_millis(300)).is_err(), "a load after quitting is dropped");
         assert_eq!(api.requests().len(), 1);
+    }
+
+    #[test]
+    fn changes_queued_when_the_window_is_removed_still_reach_todoist() {
+        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let api =
+            FakeServer::start(vec![Canned::json(200, serde_json::json!({})), Canned::json(200, serde_json::json!({}))]);
+        let folder = tempfile::tempdir().unwrap();
+        let (requests, replies, finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        // The window is gone before either answer can be taken.
+        drop(replies);
+        requests.send(Request::Close { id: "1".into() }).unwrap();
+        requests.send(Request::Close { id: "2".into() }).unwrap();
+        drop(requests);
+        assert!(finish.wait(Duration::from_secs(10)), "both changes were done");
+        assert_eq!(api.requests().len(), 2);
     }
 
     #[test]

@@ -108,6 +108,9 @@ pub struct TaskWindow {
     message: Option<Message>,
     /// Ticks and label changes not yet shown back by a load from Todoist.
     changes: Changes,
+    /// A change Todoist accepted is still to be shown back by a load, which
+    /// waits for the last answer of the run.
+    load_owed: bool,
     after_unlock: Option<AfterUnlock>,
     /// `--task`: the task to show selected once it is among the tasks.
     wanted_task: Option<String>,
@@ -170,6 +173,7 @@ impl TaskWindow {
             trouble: None,
             message: config_problem.map(Message::Problem),
             changes: Changes::default(),
+            load_owed: false,
             after_unlock: None,
             wanted_task,
             rows_on_screen: 10,
@@ -184,6 +188,7 @@ impl TaskWindow {
     }
 
     fn load(&mut self) {
+        self.load_owed = false;
         self.loading = true;
         self.send(Request::Load);
     }
@@ -240,8 +245,12 @@ impl TaskWindow {
             Reply::Closed { id, result } => {
                 self.changes.closed(&id, result.is_ok());
                 match result {
-                    Ok(()) => self.load_after_changes(),
-                    Err(trouble) => self.problem(format!("Couldn't tick the task off: {trouble}"), &trouble),
+                    Ok(()) => self.load_after_changes(true),
+                    Err(trouble) => {
+                        self.problem(format!("Couldn't tick the task off: {trouble}"), &trouble);
+                        // An earlier change may have left its load to this answer.
+                        self.load_after_changes(false);
+                    }
                 }
             }
             Reply::Labelled { id, result } => {
@@ -253,7 +262,7 @@ impl TaskWindow {
                     self.problem(format!("Couldn't change the labels: {trouble}"), trouble);
                 }
                 // Todoist's own answer, also to undo a change it refused.
-                self.load_after_changes();
+                self.load_after_changes(true);
             }
             Reply::Added(Ok(task)) => {
                 self.after_unlock = None;
@@ -291,8 +300,11 @@ impl TaskWindow {
 
     /// Loads once the last of a run of changes is answered, rather than once
     /// for each: every load is the sync call, every task and every filter.
-    fn load_after_changes(&mut self) {
-        if !self.changes.waiting() {
+    /// `wanted` is whether this answer needs one; the load an earlier answer
+    /// left to the last is owed even if this one does not.
+    fn load_after_changes(&mut self, wanted: bool) {
+        self.load_owed |= wanted;
+        if self.load_owed && !self.changes.waiting() {
             self.load();
         }
     }
