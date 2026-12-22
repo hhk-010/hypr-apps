@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn viewing_keys() {
+    fn the_viewing_keys_zoom_fit_turn_darken_reload_open_quit_and_step_through_matches() {
         assert_eq!(
             chars("+=-sariRoqnN"),
             [
