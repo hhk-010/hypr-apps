@@ -10,11 +10,10 @@ program with its own `Cargo.toml`, `README.md`, `install.sh` and tests. The rele
 `Cargo.toml`, because Cargo reads profiles from the workspace root. Code shared by two apps goes into a crate under
 `crates/` once a second app needs it, not before.
 
-The four older apps (rLauncher, rPDF, rView, rTasks) also ran on Windows until December 2026. Their Windows code is
-being taken out (`TODO.md`), and the tag `last-windows` keeps it: what is left need not build or be kept in step, and
-no new Windows code is written.
+The four older apps (rLauncher, rPDF, rView, rTasks) also ran on Windows until December 2026. Their Windows code
+was taken out then; the tag `last-windows` is on the last commit that has it. No new Windows code is written.
 
-Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
+Configs and the hotkeys that open the apps belong to the dotfiles repo (`~/linux-dotfiles`), not here.
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces
@@ -26,39 +25,39 @@ keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin). The 
 
 ## Commands
 
-The toolchain is `stable-x86_64-pc-windows-gnu`, because this PC has no MSVC Build Tools. Edition 2024; rustfmt
-uses `max_width = 120`. rTasks' GPUI needs Rust 1.100 or newer (1.97 fails on an unstable `trim_prefix`).
+The toolchain is the system's `rust` package, with no rustup. Edition 2024; rustfmt uses `max_width = 120`. rTasks' GPUI
+needs Rust 1.100 or newer (1.97 fails on an unstable `trim_prefix`).
 
-```powershell
+```sh
 cargo test                                      # every app: unit tests and program tests
 cargo test -p rlauncher                         # one app
 cargo test -p rlauncher calculator::            # tests whose path contains a filter
-cargo test -p rlauncher --test program          # only the tests that run the built exe
+cargo test -p rlauncher --test program          # only the tests that run the built program
 cargo test -- --ignored --test-threads=1        # real clipboard and on-screen window; run on purpose
 cargo clippy --all-targets -- -D warnings       # must pass
 cargo fmt
 cargo run -p rpdf -- some.pdf
 ./apps/rpdf/get-pdfium.sh                       # once: rPDF's tests and debug builds load PDFium from apps/rpdf/pdfium
-./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
-./apps/rlauncher/install.sh                     # Linux: build release, install to ~/.local, restart it
-./apps/rview/install.sh                         # Linux: install to ~/.local (libmpv comes from the system's mpv)
-./apps/rtasks/install.sh                        # Linux: install to ~/.local, desktop entries for rTasks and New task
+./apps/rpdf/install.sh                          # install to ~/.local, add a desktop entry
+./apps/rlauncher/install.sh                     # build release, install to ~/.local, restart it
+./apps/rview/install.sh                         # install to ~/.local (libmpv comes from the system's mpv)
+./apps/rtasks/install.sh                        # install to ~/.local, desktop entries for rTasks and New task
 RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and cache; --add for the add window
-./apps/rshelf/install.sh                        # Linux: install to ~/.local, a desktop entry
+./apps/rshelf/install.sh                        # install to ~/.local, a desktop entry
 RSHELF_HOME=/tmp/rshelf cargo run -p rshelf     # a copy with its own config and covers
-./apps/ragents/install.sh                       # Linux: install to ~/.local, stop the running copy
+./apps/ragents/install.sh                       # install to ~/.local, stop the running copy
 RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, state file and running copy
-./apps/rdictate/install.sh                      # Linux: install to ~/.local, fetch the model, stop the running copy
+./apps/rdictate/install.sh                      # install to ~/.local, fetch the model, stop the running copy
 RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle   # a copy with its own config and running copy
-./apps/rservers/install.sh                      # Linux: install to ~/.local, a desktop entry (same for rprojects, rkeys, rwalls)
+./apps/rservers/install.sh                      # install to ~/.local, a desktop entry (same for rprojects, rkeys, rwalls)
 RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config and running copy; --status for the bar
 RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
 ```
 
-On Linux the toolchain is the host's. rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`;
-they and the ignored clipboard test (which needs `wl-copy`) run under any wlroots compositor, a headless sway
+rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`; they and the ignored clipboard test
+(which needs `wl-copy`) run under any wlroots compositor, a headless sway
 included. Hyprland itself cannot be faked, so the IPC is tested against `hyprland::fake::FakeHyprland` (`crates/hyprland`,
 feature `fake`).
 
@@ -217,7 +216,7 @@ The parts that span several files:
 
 ## rShelf architecture
 
-- **The vault's records, its rules.** rShelf (Linux only) shows the notes in `03 Library/` of the vault and follows
+- **The vault's records, its rules.** rShelf shows the notes in `03 Library/` of the vault and follows
   its `.claude/schema.md`. `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
   changed keys where they stand (books, games, movies, whose fields are hhk's), `compose` writes the sync's owned
   fields first and keeps the rest (anime). The body after the frontmatter is never touched. The ignored test
@@ -278,7 +277,7 @@ The parts that span several files:
 
 ## The GPUI popups: rServers, rProjects, rKeys, rWalls
 
-Linux-only popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
+Popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
 dotfiles' `popup()` by its app id (the bin name), takes its status line, hints and key reader from `viewer::gpui`,
 keeps its logic in pure modules (`board.rs` or `sheet.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
 every network call and process on a thread. A later start of any of the four hands over to the running copy

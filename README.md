@@ -1,7 +1,7 @@
 # personal-apps
 
-Small programs written to replace apps that do too much, for Windows and for
-Linux under Hyprland on Wayland. Each one does only the part that gets used,
+Small programs written to replace apps that do too much, for Linux under
+Hyprland on Wayland. Each one does only the part that gets used,
 follows the same keys as the rest of the desktop, and is built for this PC
 rather than for sharing.
 
@@ -20,7 +20,7 @@ rather than for sharing.
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`,
-`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`. The program file is spelled that way (`rPDF.exe`); its folder and Cargo package are
+`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 ## Layout
@@ -49,10 +49,10 @@ its `config.toml`.
 
 ## Build and test
 
-Rust is installed with the GNU host (`stable-x86_64-pc-windows-gnu`), because
-this PC has no MSVC Build Tools. From the root:
+Rust comes from the system's `rust` package, 1.100 or newer for the apps drawn
+with GPUI. From the root:
 
-```powershell
+```sh
 cargo test                               # every app
 cargo test -p rlauncher                  # one app
 cargo clippy --all-targets -- -D warnings
@@ -71,7 +71,6 @@ To install or update an app, run its `install.sh`, for example
 
 ## Configs and keys
 
-The apps' configs and the hotkeys that open them belong to the dotfiles repos,
-not here: `D:\Projects\windows-dotfiles` on Windows and the linux-dotfiles repo
-on Linux, where the Linux-only apps are configured. They link configs into place
-and bind keys for every program on this PC.
+The apps' configs and the hotkeys that open them belong to the
+linux-dotfiles repo (`~/linux-dotfiles` on this PC), not here. It links configs
+into place and binds keys for every program on this PC.
