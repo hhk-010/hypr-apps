@@ -21,12 +21,15 @@ pub enum Action {
     GoTo(usize),
     /// `/`: a line to search the projects.
     Search,
-    /// Enter or `o`: the project in tmux, as `tmux-project open` opens it.
+    /// Enter or `o`: the project in tmux, as `tmux-project open` opens it, or
+    /// the session the selection is on.
     Open,
     /// `a`: the project's Claude Code session, the waiting one first.
     Agent,
-    /// `w`: the next project with a session waiting for an answer.
+    /// `w`: the next session waiting for an answer.
     NextWaiting,
+    /// `x`: forgets a session that is gone without saying so.
+    Forget,
     /// `f`: fetches the selected project's remotes.
     Fetch,
     /// `F`: fetches every project's.
@@ -67,6 +70,7 @@ impl Keys {
             Key::Char('o') | Key::Enter => Action::Open,
             Key::Char('a') => Action::Agent,
             Key::Char('w') => Action::NextWaiting,
+            Key::Char('x') => Action::Forget,
             Key::Char('f') => Action::Fetch,
             Key::Char('F') => Action::FetchAll,
             Key::Char('r') => Action::Refresh,
@@ -105,12 +109,13 @@ mod tests {
     #[test]
     fn the_project_keys() {
         assert_eq!(
-            actions("/oawfFrq"),
+            actions("/oawxfFrq"),
             [
                 Action::Search,
                 Action::Open,
                 Action::Agent,
                 Action::NextWaiting,
+                Action::Forget,
                 Action::Fetch,
                 Action::FetchAll,
                 Action::Refresh,

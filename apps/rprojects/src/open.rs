@@ -1,10 +1,10 @@
-//! What Enter and `a` do, run on the pool's action thread because each waits
-//! on other programs. Enter opens a project as the dotfiles' leader keys do
+//! What Enter, `a` and `x` do, run on the pool's action thread because each
+//! waits on other programs. Enter opens a project as the dotfiles' leader keys do
 //! (`projects.lua`'s `P.open`): go to the Code workspace, run `tmux-project
 //! open <session> <folder>`, and then focus the Code window, which hides the
-//! popup. `a` goes to a Claude Code session as rAgents' popup does: it chooses
-//! the session's tmux window and pane, then opens that pane's tmux session the
-//! same way.
+//! popup. A Claude Code session is gone to by choosing its tmux window and
+//! pane, then opening that pane's tmux session the same way. `x` has rAgents
+//! forget one, as only rAgents' running copy writes its state file.
 
 use std::process::Command;
 use std::thread;
@@ -28,12 +28,17 @@ const OPEN_LIMIT: Duration = Duration::from_secs(20);
 /// How long one tmux call may take, for the same reason.
 const TMUX_LIMIT: Duration = Duration::from_secs(5);
 
+/// And rAgents, which may have its running copy to start first.
+const FORGET_LIMIT: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
     /// A project's tmux session, by name, in its folder.
     Open { session: String, folder: String },
     /// A Claude Code session's pane.
     GoTo(Session),
+    /// A session that ended without saying so, taken off the list.
+    Forget(Session),
 }
 
 /// Does `act`, and says what was done or what went wrong. `hyprland` is
@@ -56,6 +61,10 @@ pub fn run(act: &Act, config: &Open, hyprland: Option<&Hyprland>) -> Result<Stri
             open(&session, &folder, config, hyprland)?;
             Ok(format!("Went to {} in tmux session {session}", agent.name))
         }
+        Act::Forget(agent) => {
+            forget("rAgents", &agent.key).map_err(|problem| format!("Could not forget {}: {problem}", agent.name))?;
+            Ok(format!("Forgot {}", agent.name))
+        }
     }
 }
 
@@ -73,6 +82,19 @@ fn open(session: &str, folder: &str, config: &Open, hyprland: Option<&Hyprland>)
         focus_class(hyprland, &config.terminal_class);
     }
     Ok(())
+}
+
+/// Has `program`, which is rAgents outside the tests, forget the session with
+/// this key. The list follows once rAgents has written its state file again.
+fn forget(program: &str, key: &str) -> Result<(), String> {
+    let mut command = Command::new(program);
+    command.args(["--forget", key]);
+    let finished = within(command, FORGET_LIMIT).map_err(|problem| format!("{program}: {problem}"))?;
+    match finished {
+        Some(finished) if finished.status.success() => Ok(()),
+        Some(finished) => Err(last_words(&finished.said)),
+        None => Err(format!("{program} took longer than {} s", FORGET_LIMIT.as_secs())),
+    }
 }
 
 /// The command with `{session}` and `{folder}` put in, each quoted for the shell.
@@ -95,8 +117,12 @@ fn run_shell(command: &str, limit: Duration) -> Result<(), String> {
     if finished.status.success() {
         return Ok(());
     }
-    let said = finished.said;
-    Err(said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it failed").trim().to_owned())
+    Err(last_words(&finished.said))
+}
+
+/// The last line of what a failed command said.
+fn last_words(said: &str) -> String {
+    said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it failed").trim().to_owned()
 }
 
 /// Focuses the first window of `class`, waiting a little for one that is
@@ -230,10 +256,27 @@ mod tests {
             folder: "/home/me/notes".into(),
             state: Activity::Waiting,
             at: 0,
+            prompt: None,
             pane: None,
         };
         let problem = run(&Act::GoTo(agent), &config("true".into()), None).unwrap_err();
         assert_eq!(problem, "notes does not run in tmux (/home/me/notes)");
+    }
+
+    #[test]
+    fn a_session_is_forgotten_by_its_key_and_a_refusal_says_why() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("rAgents");
+        let script = |body: &str| {
+            fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+            Command::new("chmod").arg("+x").arg(&program).status().unwrap();
+            forget(&program.to_string_lossy(), "it's app-1")
+        };
+        let asked = folder.path().join("asked");
+        assert_eq!(script(&format!("printf '%s|' \"$@\" > '{}'", asked.display())), Ok(()));
+        assert_eq!(fs::read_to_string(asked).unwrap(), "--forget|it's app-1|");
+        assert_eq!(script("echo 'not running' >&2; exit 1"), Err("not running".into()));
+        assert!(forget("/nowhere/rAgents", "k").unwrap_err().starts_with("/nowhere/rAgents: "));
     }
 
     /// A tmux server of its own, on a socket in a scratch folder.
@@ -257,6 +300,7 @@ mod tests {
             folder: start.clone(),
             state: Activity::Waiting,
             at: 0,
+            prompt: None,
             pane: Some(Pane { socket: socket.clone(), pane }),
         };
         let note = run(&Act::GoTo(agent), &config(stand_in(folder.path())), None).unwrap();

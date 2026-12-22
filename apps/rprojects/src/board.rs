@@ -1,15 +1,18 @@
 //! What the window knows, kept apart from the window so it can be tested:
 //! the projects in the order they were found, what git last said of each,
-//! which reads and fetches are under way, and the Claude Code sessions that
-//! belong to each project. Also the search, which every word typed must match.
+//! which reads and fetches are under way, and the Claude Code sessions, under
+//! the project each belongs to or at the end when it belongs to none. Also the
+//! lines the list is made of, and the search, which every word typed must match.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::agents::{self, Activity, Session};
+use crate::agents::{self, Activity, Agents, Session};
 use crate::git::GitState;
 use crate::paths;
 use crate::projects::Project;
+use crate::usage::Usage;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -27,7 +30,8 @@ pub struct Row {
     pub fetching: bool,
     /// Why the last fetch failed, until the next one works.
     pub fetch_problem: Option<String>,
-    /// The project's Claude Code sessions, most urgent first.
+    /// The project's Claude Code sessions by name, so a line keeps its place
+    /// whatever its session does.
     pub sessions: Vec<Session>,
 }
 
@@ -52,22 +56,37 @@ impl Row {
 
     /// The session `a` goes to: the one waiting, else the most recent busy one.
     pub fn agent(&self) -> Option<&Session> {
-        self.sessions.first()
+        self.sessions.iter().min_by_key(|session| (session.state, Reverse(session.at)))
     }
 
-    pub fn activity(&self) -> Option<Activity> {
-        self.agent().map(|session| session.state)
-    }
-
-    pub fn waiting(&self) -> bool {
-        self.activity() == Some(Activity::Waiting)
-    }
-
-    fn matches(&self, words: &[String]) -> bool {
+    /// What the search looks in: the name, the branch and the folder.
+    fn words(&self) -> String {
         let branch = self.state().map_or("", |state| state.branch.as_str());
-        let haystack = format!("{} {} {}", self.project.name, branch, self.shown_folder).to_lowercase();
-        words.iter().all(|word| haystack.contains(word.as_str()))
+        format!("{} {} {}", self.project.name, branch, self.shown_folder)
     }
+}
+
+/// One line of the list, each of which the selection can be on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    /// `Board::rows[_]`.
+    Project(usize),
+    /// A session under the project `row`, or in no project, by its place in
+    /// `Row::sessions` or `Board::elsewhere`.
+    Session { row: Option<usize>, at: usize },
+}
+
+/// What a line is of, which holds while lines come and go above it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Subject {
+    Project(PathBuf),
+    /// By rAgents' key.
+    Session(String),
+}
+
+fn has_words(text: &str, words: &[String]) -> bool {
+    let text = text.to_lowercase();
+    words.iter().all(|word| text.contains(word.as_str()))
 }
 
 /// The counts the header shows.
@@ -77,6 +96,7 @@ pub struct Summary {
     /// Uncommitted changes or unpushed commits, as the bar counts them.
     pub with_work: usize,
     pub behind: usize,
+    /// Sessions, not projects.
     pub waiting: usize,
     pub reading: usize,
     pub fetching: usize,
@@ -87,9 +107,12 @@ pub struct Board {
     pub rows: Vec<Row>,
     /// Whether the projects have been looked for yet.
     pub found: bool,
-    sessions: Vec<Session>,
-    /// Why rAgents' sessions could not be read, if they could not.
-    pub agents_problem: Option<String>,
+    agents: Agents,
+    /// The sessions in no project's folder, by name.
+    pub elsewhere: Vec<Session>,
+    /// Why rAgents' state file could not be read, if it could not.
+    agents_problem: Option<String>,
+    home: PathBuf,
     generation: u64,
 }
 
@@ -106,6 +129,7 @@ impl Board {
             })
             .collect();
         self.found = true;
+        self.home = home.to_owned();
         self.place_sessions();
     }
 
@@ -170,38 +194,108 @@ impl Board {
         Some(index)
     }
 
-    pub fn take_sessions(&mut self, sessions: Result<Vec<Session>, String>) {
-        match sessions {
-            Ok(sessions) => {
-                self.sessions = sessions;
+    pub fn take_agents(&mut self, agents: Result<Agents, String>) {
+        match agents {
+            Ok(agents) => {
+                self.agents = agents;
                 self.agents_problem = None;
             }
-            // The sessions last read stay: rAgents rewrites the file often,
-            // and a read can land in the middle of a write.
+            // What was last read stays, rather than every session going at once.
             Err(problem) => self.agents_problem = Some(problem),
         }
         self.place_sessions();
     }
 
+    pub fn usage(&self) -> &Usage {
+        &self.agents.usage
+    }
+
+    /// What is wrong with rAgents: its state file, or the config it read.
+    pub fn agents_problem(&self) -> Option<String> {
+        let config = || self.agents.problem.as_ref().map(|problem| format!("rAgents: {problem}"));
+        self.agents_problem.clone().or_else(config)
+    }
+
     fn place_sessions(&mut self) {
+        // Until the projects are found, no session can be said to be in none.
+        if !self.found {
+            return;
+        }
         let folders: Vec<&Path> = self.rows.iter().map(|row| row.project.folder.as_path()).collect();
         let mut placed: Vec<Vec<Session>> = vec![Vec::new(); self.rows.len()];
-        for session in &self.sessions {
-            if let Some(index) = agents::owner(&folders, &session.folder) {
-                placed[index].push(session.clone());
+        let mut elsewhere = Vec::new();
+        let mut sessions = self.agents.rows.clone();
+        sessions.sort_by(|a, b| (&a.name, &a.key).cmp(&(&b.name, &b.key)));
+        for session in sessions {
+            match agents::owner(&folders, &session.folder) {
+                Some(index) => placed[index].push(session),
+                None => elsewhere.push(session),
             }
         }
-        for (row, mut sessions) in self.rows.iter_mut().zip(placed) {
-            sessions.sort_by(|a, b| a.state.cmp(&b.state).then(b.at.cmp(&a.at)));
+        for (row, sessions) in self.rows.iter_mut().zip(placed) {
             row.sessions = sessions;
+        }
+        self.elsewhere = elsewhere;
+    }
+
+    /// The list's lines that the search lets through: each project with its
+    /// sessions under it, then the sessions in no project. Every word typed
+    /// must be in a project's name, branch or folder, in any case, which keeps
+    /// all its sessions, or in those and one session's name and prompt, which
+    /// keeps the project with that session.
+    pub fn lines(&self, query: &str) -> Vec<Line> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let found = |around: &str, session: &Session| {
+            has_words(&format!("{around} {} {}", session.name, session.prompt.as_deref().unwrap_or("")), &words)
+        };
+        let mut lines = Vec::new();
+        for (index, row) in self.rows.iter().enumerate() {
+            let around = row.words();
+            let whole = has_words(&around, &words);
+            let sessions: Vec<Line> = (0..row.sessions.len())
+                .filter(|&at| whole || found(&around, &row.sessions[at]))
+                .map(|at| Line::Session { row: Some(index), at })
+                .collect();
+            if whole || !sessions.is_empty() {
+                lines.push(Line::Project(index));
+                lines.extend(sessions);
+            }
+        }
+        lines.extend(
+            (0..self.elsewhere.len())
+                .filter(|&at| found(&self.shown_folder(&self.elsewhere[at]), &self.elsewhere[at]))
+                .map(|at| Line::Session { row: None, at }),
+        );
+        lines
+    }
+
+    /// The project a line is, or is under.
+    pub fn row_of(&self, line: Line) -> Option<usize> {
+        match line {
+            Line::Project(row) => Some(row),
+            Line::Session { row, .. } => row,
         }
     }
 
-    /// The rows the search lets through, in order: each word typed must be in
-    /// the project's name, branch or folder, in any case.
-    pub fn matching(&self, query: &str) -> Vec<usize> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        (0..self.rows.len()).filter(|&index| self.rows[index].matches(&words)).collect()
+    /// The session a line is, if it is one.
+    pub fn session(&self, line: Line) -> Option<&Session> {
+        match line {
+            Line::Project(_) => None,
+            Line::Session { row: Some(row), at } => self.rows.get(row)?.sessions.get(at),
+            Line::Session { row: None, at } => self.elsewhere.get(at),
+        }
+    }
+
+    pub fn subject(&self, line: Line) -> Option<Subject> {
+        match line {
+            Line::Project(row) => Some(Subject::Project(self.rows.get(row)?.project.folder.clone())),
+            Line::Session { .. } => self.session(line).map(|session| Subject::Session(session.key.clone())),
+        }
+    }
+
+    /// A session's folder under `~`.
+    pub fn shown_folder(&self, session: &Session) -> String {
+        paths::shown(Path::new(&session.folder), &self.home)
     }
 
     pub fn summary(&self) -> Summary {
@@ -210,18 +304,36 @@ impl Board {
             projects: self.rows.len(),
             with_work: count(&|row| row.state().is_some_and(GitState::has_work)),
             behind: count(&|row| row.state().is_some_and(|state| state.behind() > 0)),
-            waiting: count(&|row| row.waiting()),
+            waiting: self.agents.rows.iter().filter(|session| session.state == Activity::Waiting).count(),
             reading: count(&|row| row.reading),
             fetching: count(&|row| row.fetching),
         }
     }
 }
 
-/// The place in `shown` (row indices) of the next row after `from` whose
-/// session waits, going round.
-pub fn next_waiting(board: &Board, shown: &[usize], from: usize) -> Option<usize> {
-    let count = shown.len();
-    (1..=count).map(|step| (from + step) % count).find(|&at| board.rows[shown[at]].waiting())
+/// The place in `lines` of the next session after `from` that waits, going round.
+pub fn next_waiting(board: &Board, lines: &[Line], from: usize) -> Option<usize> {
+    let count = lines.len();
+    let waits = |line| board.session(line).is_some_and(|session| session.state == Activity::Waiting);
+    (1..=count).map(|step| (from + step) % count).find(|&at| waits(lines[at]))
+}
+
+/// Where half a screen `direction` (down, or up when negative) of `from`
+/// lands, over lines of these `heights`: at least one line on.
+pub fn half_page(heights: &[f32], from: usize, direction: i32, screen: f32) -> usize {
+    let mut left = screen / 2.0;
+    let mut at = from;
+    loop {
+        let next = at.saturating_add_signed(direction.signum() as isize);
+        if next == at || next >= heights.len() {
+            return at;
+        }
+        left -= heights[next];
+        if left < 0.0 && at != from {
+            return at;
+        }
+        at = next;
+    }
 }
 
 /// How long ago, in the largest unit that fits.
@@ -259,7 +371,15 @@ mod tests {
     }
 
     fn session(name: &str, folder: &str, state: Activity, at: u64) -> Session {
-        Session { key: name.into(), name: name.into(), folder: folder.into(), state, at, pane: None }
+        Session { key: name.into(), name: name.into(), folder: folder.into(), state, at, prompt: None, pane: None }
+    }
+
+    fn sessions(rows: Vec<Session>) -> Result<Agents, String> {
+        Ok(Agents { rows, ..Agents::default() })
+    }
+
+    fn under(row: usize, at: usize) -> Line {
+        Line::Session { row: Some(row), at }
     }
 
     #[test]
@@ -305,50 +425,134 @@ mod tests {
         let mut board = board(&["/home/me/projects/personal-apps", "/home/me/linux-dotfiles", "/srv/site"]);
         let (folder, generation) = board.start_read(2).unwrap();
         board.take_read(&folder, generation, Ok(state("feature/Login", 0, 0, 0)));
-        assert_eq!(board.matching(""), [0, 1, 2]);
-        assert_eq!(board.matching("APPS"), [0]);
-        assert_eq!(board.matching("~/projects"), [0]);
-        assert_eq!(board.matching("site login"), [2]);
-        assert_eq!(board.matching("site main"), Vec::<usize>::new());
+        let matching = |query: &str| -> Vec<usize> {
+            board.lines(query).into_iter().filter_map(|line| board.row_of(line)).collect()
+        };
+        assert_eq!(matching(""), [0, 1, 2]);
+        assert_eq!(matching("APPS"), [0]);
+        assert_eq!(matching("~/projects"), [0]);
+        assert_eq!(matching("site login"), [2]);
+        assert_eq!(matching("site main"), Vec::<usize>::new());
     }
 
     #[test]
-    fn sessions_go_to_their_projects_waiting_first() {
+    fn the_search_finds_a_session_by_its_name_or_prompt_under_its_project() {
+        let mut board = board(&["/p/app", "/p/notes"]);
+        let asked = |name: &str, folder: &str, prompt: &str| Session {
+            prompt: Some(prompt.into()),
+            ..session(name, folder, Activity::Working, 1)
+        };
+        board.take_agents(sessions(vec![
+            asked("app-1", "/p/app", "Fix the footer"),
+            asked("app-2", "/p/app", "Add a header"),
+            asked("scratch", "/home/me/tmp", "Try the footer"),
+        ]));
+        let all = [Line::Project(0), under(0, 0), under(0, 1)];
+        assert_eq!(board.lines("p/app"), all, "the project's own words keep every session");
+        assert_eq!(board.lines("app-2"), [Line::Project(0), under(0, 1)]);
+        assert_eq!(board.lines("FOOTER"), [Line::Project(0), under(0, 0), Line::Session { row: None, at: 0 }]);
+        assert_eq!(board.lines("~/tmp footer"), [Line::Session { row: None, at: 0 }]);
+        assert_eq!(board.lines("notes footer"), []);
+    }
+
+    #[test]
+    fn sessions_go_under_their_projects_by_name_and_the_rest_to_the_end() {
         let mut board = board(&["/p/app", "/p/app/vendor/lib", "/p/notes"]);
-        board.take_sessions(Ok(vec![
-            session("app-1", "/p/app", Activity::Working, 5),
+        board.take_agents(sessions(vec![
             session("app-2", "/p/app/src", Activity::Waiting, 1),
+            session("app-1", "/p/app", Activity::Working, 5),
             session("lib", "/p/app/vendor/lib", Activity::Done, 1),
             session("elsewhere", "/tmp", Activity::Waiting, 1),
         ]));
         let names = |row: &Row| row.sessions.iter().map(|session| session.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&board.rows[0]), ["app-2", "app-1"]);
+        assert_eq!(names(&board.rows[0]), ["app-1", "app-2"]);
         assert_eq!(names(&board.rows[1]), ["lib"]);
-        assert!(board.rows[0].waiting() && !board.rows[1].waiting() && board.rows[2].agent().is_none());
-        assert_eq!(board.summary().waiting, 1);
+        let lines = [
+            Line::Project(0),
+            under(0, 0),
+            under(0, 1),
+            Line::Project(1),
+            under(1, 0),
+            Line::Project(2),
+            Line::Session { row: None, at: 0 },
+        ];
+        assert_eq!(board.lines(""), lines);
+        assert_eq!(board.session(lines[6]).map(|session| session.name.as_str()), Some("elsewhere"));
+        assert_eq!(board.summary().waiting, 2, "a session in no project counts too");
+    }
+
+    #[test]
+    fn a_goes_to_the_waiting_session_or_else_the_busy_one_last_heard_of() {
+        let mut board = board(&["/p/app"]);
+        let mut agent = |states: [(Activity, u64); 3]| {
+            let named = states.iter().zip(["app-1", "app-2", "app-3"]);
+            board.take_agents(sessions(named.map(|(&(state, at), name)| session(name, "/p/app", state, at)).collect()));
+            board.rows[0].agent().unwrap().name.clone()
+        };
+        assert_eq!(agent([(Activity::Working, 9), (Activity::Waiting, 1), (Activity::Done, 5)]), "app-2");
+        assert_eq!(agent([(Activity::Working, 3), (Activity::Done, 9), (Activity::Working, 5)]), "app-3");
+    }
+
+    #[test]
+    fn a_line_is_known_by_its_subject_when_sessions_come_above_it() {
+        let mut board = board(&["/p/app"]);
+        board.take_agents(sessions(vec![session("app-2", "/p/app", Activity::Working, 1)]));
+        let subject = board.subject(under(0, 0)).unwrap();
+        assert_eq!(subject, Subject::Session("app-2".into()));
+        board.take_agents(sessions(vec![
+            session("app-1", "/p/app", Activity::Working, 1),
+            session("app-2", "/p/app", Activity::Working, 1),
+        ]));
+        assert_eq!(board.subject(under(0, 1)), Some(subject));
+        assert_eq!(board.subject(Line::Project(0)), Some(Subject::Project("/p/app".into())));
+    }
+
+    #[test]
+    fn sessions_read_before_the_projects_wait_for_them() {
+        let mut board = Board::default();
+        board.take_agents(sessions(vec![session("app-1", "/p/app", Activity::Working, 1)]));
+        assert_eq!(board.lines(""), []);
+        board.take_found(vec![project("/p/app")], Path::new(HOME));
+        assert_eq!(board.lines(""), [Line::Project(0), under(0, 0)]);
+    }
+
+    #[test]
+    fn half_a_page_goes_by_the_lines_heights_and_at_least_one() {
+        let heights = [60.0, 30.0, 30.0, 60.0, 60.0, 30.0];
+        assert_eq!(half_page(&heights, 0, 1, 240.0), 3, "30 + 30 + 60");
+        assert_eq!(half_page(&heights, 3, 1, 240.0), 5, "no further than the last");
+        assert_eq!(half_page(&heights, 5, -1, 240.0), 3);
+        assert_eq!(half_page(&heights, 2, 1, 40.0), 3, "a line taller than half the window");
+        assert_eq!(half_page(&[], 0, 1, 240.0), 0);
     }
 
     #[test]
     fn a_broken_read_of_the_sessions_keeps_the_last_ones() {
         let mut board = board(&["/p/app"]);
-        board.take_sessions(Ok(vec![session("app-1", "/p/app", Activity::Waiting, 1)]));
-        board.take_sessions(Err("rAgents' state file: EOF".into()));
-        assert_eq!((board.rows[0].sessions.len(), board.agents_problem.is_some()), (1, true));
+        board.take_agents(sessions(vec![session("app-1", "/p/app", Activity::Waiting, 1)]));
+        board.take_agents(Err("rAgents' state file: EOF".into()));
+        assert_eq!((board.rows[0].sessions.len(), board.agents_problem().is_some()), (1, true));
         board.take_found(vec![project("/p/app")], Path::new(HOME));
         assert_eq!(board.rows[0].sessions.len(), 1, "finding again keeps them too");
+        board.take_agents(Ok(Agents { problem: Some("config.toml: line 3".into()), ..Agents::default() }));
+        assert_eq!(board.agents_problem().as_deref(), Some("rAgents: config.toml: line 3"));
     }
 
     #[test]
-    fn next_waiting_goes_round_the_rows_shown() {
+    fn next_waiting_goes_round_the_sessions_shown() {
         let mut board = board(&["/p/a", "/p/b", "/p/c", "/p/d"]);
-        board.take_sessions(Ok(vec![
+        board.take_agents(sessions(vec![
             session("a", "/p/a", Activity::Waiting, 1),
+            session("b", "/p/b", Activity::Working, 1),
             session("c", "/p/c", Activity::Waiting, 1),
         ]));
-        let shown = [0, 1, 2, 3];
-        assert_eq!(next_waiting(&board, &shown, 0), Some(2));
-        assert_eq!(next_waiting(&board, &shown, 2), Some(0));
-        assert_eq!(next_waiting(&board, &[1, 3], 0), None);
+        // a, its session, b, its session, c, its session, d.
+        let lines = board.lines("");
+        assert_eq!(next_waiting(&board, &lines, 0), Some(1), "from the project onto its own session");
+        assert_eq!(next_waiting(&board, &lines, 1), Some(5));
+        assert_eq!(next_waiting(&board, &lines, 5), Some(1));
+        assert_eq!(next_waiting(&board, &board.lines("p/b"), 0), None);
+        assert_eq!(next_waiting(&board, &[], 0), None);
     }
 
     #[test]

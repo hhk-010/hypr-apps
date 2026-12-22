@@ -2,7 +2,7 @@
 name = "rprojects"
 version = "0.1.0"
 edition = "2024"
-description = "Every project and its git state in one popup: open it in tmux, fetch it, go to its Claude Code session."
+description = "Every project, its git state and its Claude Code sessions in one popup, with the plan's limits."
 
 # The program keeps the capital P of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 # The pool's wake-ups, which the window awaits on its own thread.
 async-channel = "2.5.0"
+# Local times on the limits' meters ("3:40 PM").
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The window, drawn with GPUI as rTasks' is, Wayland only.
 gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
 # GPUI's Linux platform, named directly as rTasks does: gpui_platform also

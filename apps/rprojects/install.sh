@@ -78,7 +78,7 @@ cat >"$entry" <<ENTRY
 Type=Application
 Name=$name
 GenericName=Projects
-Comment=Every project's git state; open one in tmux
+Comment=Every project's git state and Claude Code sessions, and the plan's limits
 Exec=$exec_program
 Terminal=false
 Categories=Development;

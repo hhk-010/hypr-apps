@@ -1,10 +1,10 @@
-//! The window: a header with the counts, one rounded row per project with its
-//! branch, its counts and its Claude Code sessions, and the viewers' status
-//! line and key hints along the bottom, drawn with GPUI as rTasks is. It owns
+//! The window: a header with the plan's limits and the counts, one rounded row
+//! per project with its branch and its counts, its Claude Code sessions on
+//! thinner lines under it, and the viewers' status line and key hints along
+//! the bottom, drawn with GPUI as rTasks is. It owns
 //! all state through `Board`; the pool's threads run git, tmux and Hyprland
 //! and answer through `Reply`, waking the window through a channel it awaits.
 
-use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -12,21 +12,22 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Rgba,
-    ScrollStrategy, UniformListScrollHandle, Window, div, ease_out_quint, px, rgb, uniform_list,
+    ScrollHandle, Stateful, Window, div, ease_out_quint, px, relative, rgb,
 };
 use viewer::bars::{FOOTER_HEIGHT, PADDING, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, status_line};
 use viewer::keys::{Key, LineOutcome, TypedLine};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
-use crate::agents::Activity;
-use crate::board::{self, Board, Row};
+use crate::agents::{Activity, Session};
+use crate::board::{self, Board, Line, Row, Subject};
 use crate::config::Config;
 use crate::footer::{self, Context as Hints};
 use crate::keys::{Action, Input, Keys, input_of};
 use crate::open::Act;
 use crate::paths;
 use crate::pool::{Pool, Reply, Request};
+use crate::usage::{self, Level, Meter};
 
 /// A read older than this is redone when the window comes back into view.
 const STALE: Duration = Duration::from_secs(15);
@@ -34,7 +35,14 @@ const HEADER_HEIGHT: f32 = 44.0;
 const ROW: f32 = 60.0;
 /// Between a row's card and the next.
 const ROW_GAP: f32 = 4.0;
+/// A session's line, and what is left under its card.
+const SESSION: f32 = 30.0;
+const SESSION_GAP: f32 = 2.0;
+/// The heading over the sessions in no project.
+const ELSEWHERE: f32 = 30.0;
 const LIST_MARGIN: f32 = 8.0;
+/// How often the ages and the meters are drawn again when nothing else is.
+const AGES_EVERY: Duration = Duration::from_secs(15);
 /// How long the selection takes to settle on a row.
 const SELECTION_EASE: Duration = Duration::from_millis(160);
 
@@ -71,11 +79,11 @@ pub struct ProjectsWindow {
     query: String,
     line: Option<TypedLine<()>>,
     keys: Keys,
-    /// The place in the rows shown, not in the board.
+    /// The place in the lines shown, not in the board.
     cursor: usize,
     /// Counts the cursor's moves, so each one eases the selection in anew.
     moves: usize,
-    scroll: UniformListScrollHandle,
+    scroll: ScrollHandle,
     scroll_to_cursor: bool,
     message: Option<Message>,
     /// When the projects were last looked for, and whether that is under way.
@@ -83,7 +91,8 @@ pub struct ProjectsWindow {
     finding: bool,
     /// `F` is under way: the note when the last fetch answers.
     fetching_all: Option<Vec<String>>,
-    rows_on_screen: usize,
+    /// The list's height, for the half pages.
+    list_height: f32,
     focus: FocusHandle,
 }
 
@@ -102,6 +111,15 @@ impl ProjectsWindow {
                 this.read_config_again();
                 this.refresh_if_stale(STALE);
                 cx.notify();
+            }
+        })
+        .detach();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(AGES_EVERY).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
             }
         })
         .detach();
@@ -142,13 +160,13 @@ impl ProjectsWindow {
             keys: Keys::default(),
             cursor: 0,
             moves: 0,
-            scroll: UniformListScrollHandle::new(),
+            scroll: ScrollHandle::new(),
             scroll_to_cursor: true,
             message: config_problem.map(Message::Problem),
             read_at: None,
             finding: false,
             fetching_all: None,
-            rows_on_screen: 8,
+            list_height: 480.0,
             focus,
         };
         this.refresh();
@@ -188,8 +206,14 @@ impl ProjectsWindow {
     // ── Replies ──────────────────────────────────────────────────────────
 
     fn take_replies(&mut self, cx: &mut Context<Self>) {
+        // The selection stays on its project or session, wherever that is now:
+        // sessions come and go by themselves while a key is on its way.
+        let subject = self.selected().and_then(|line| self.board.subject(line));
         while let Ok(reply) = self.replies.try_recv() {
             self.take_reply(reply);
+        }
+        if let Some(subject) = subject {
+            self.stay_on(&subject);
         }
         cx.notify();
     }
@@ -198,15 +222,7 @@ impl ProjectsWindow {
         match reply {
             Reply::Found(found) => {
                 self.finding = false;
-                // The selection stays on its project, wherever that is now.
-                let selected = self.selected().map(|row| row.project.folder.clone());
                 self.board.take_found(found, &self.home);
-                if let Some(folder) = selected
-                    && let Some(at) =
-                        self.shown().iter().position(|&index| self.board.rows[index].project.folder == folder)
-                {
-                    self.cursor = at;
-                }
                 for (folder, generation) in self.board.start_reads() {
                     self.pool.send(Request::Read { folder, generation });
                 }
@@ -249,7 +265,19 @@ impl ProjectsWindow {
             }
             Reply::Acted(Ok(note)) => self.message = Some(Message::Note(note)),
             Reply::Acted(Err(problem)) => self.message = Some(Message::Problem(problem)),
-            Reply::Agents(sessions) => self.board.take_sessions(sessions),
+            Reply::Agents(agents) => self.board.take_agents(agents),
+        }
+    }
+
+    /// Puts the selection back on `subject` if its line moved. One that is
+    /// gone leaves the selection on what took its place.
+    fn stay_on(&mut self, subject: &Subject) {
+        let lines = self.shown();
+        let found = lines.iter().position(|&line| self.board.subject(line).as_ref() == Some(subject));
+        let at = found.unwrap_or(self.cursor).min(lines.len().saturating_sub(1));
+        if at != self.cursor {
+            self.cursor = at;
+            self.scroll_to_cursor = true;
         }
     }
 
@@ -262,17 +290,23 @@ impl ProjectsWindow {
         }
     }
 
-    /// The board's rows the search lets through.
-    fn shown(&self) -> Vec<usize> {
-        self.board.matching(self.searching())
+    /// The board's lines the search lets through.
+    fn shown(&self) -> Vec<Line> {
+        self.board.lines(self.searching())
     }
 
-    fn selected(&self) -> Option<&Row> {
-        self.shown().get(self.cursor).map(|&index| &self.board.rows[index])
-    }
-
-    fn selected_index(&self) -> Option<usize> {
+    fn selected(&self) -> Option<Line> {
         self.shown().get(self.cursor).copied()
+    }
+
+    /// The project the selection is on or under.
+    fn selected_row(&self) -> Option<&Row> {
+        self.selected().and_then(|line| self.board.row_of(line)).map(|index| &self.board.rows[index])
+    }
+
+    /// The session the selection is on.
+    fn selected_session(&self) -> Option<&Session> {
+        self.selected().and_then(|line| self.board.session(line))
     }
 
     // ── Keys ─────────────────────────────────────────────────────────────
@@ -337,8 +371,11 @@ impl ProjectsWindow {
         match action {
             Action::Move(step) => self.move_to(self.cursor.saturating_add_signed(step as isize)),
             Action::HalfPage(direction) => {
-                let step = (self.rows_on_screen / 2).max(1) as isize * direction as isize;
-                self.move_to(self.cursor.saturating_add_signed(step));
+                let lines = self.shown();
+                let heights: Vec<f32> = (0..lines.len()).map(|at| height(&lines, at)).collect();
+                let to = (0..direction.unsigned_abs().min(lines.len() as u32))
+                    .fold(self.cursor, |at, _| board::half_page(&heights, at, direction, self.list_height));
+                self.move_to(to);
             }
             Action::First => self.move_to(0),
             Action::Last => self.move_to(last),
@@ -348,29 +385,40 @@ impl ProjectsWindow {
                 self.line = Some(TypedLine { kind: (), text: self.query.clone() });
             }
             Action::Open => {
-                if let Some(row) = self.selected() {
+                if let Some(session) = self.selected_session().cloned() {
+                    self.go_to(session);
+                } else if let Some(row) = self.selected_row() {
                     let (session, folder) = (row.project.session.clone(), row.project.folder.display().to_string());
                     self.message = Some(Message::Note(format!("Opening {session}…")));
                     self.pool.send(Request::Act(Act::Open { session, folder }));
                 }
             }
             Action::Agent => {
-                let Some(row) = self.selected() else { return };
-                let (name, session) = (row.project.name.clone(), row.agent().cloned());
-                match session {
-                    Some(session) => {
-                        self.message = Some(Message::Note(format!("Going to {}…", session.name)));
-                        self.pool.send(Request::Act(Act::GoTo(session)));
+                if let Some(session) = self.selected_session().cloned() {
+                    self.go_to(session);
+                } else if let Some(row) = self.selected_row() {
+                    match row.agent().cloned() {
+                        Some(session) => self.go_to(session),
+                        None => {
+                            let problem = format!("{} has no Claude Code session", row.project.name);
+                            self.message = Some(Message::Problem(problem));
+                        }
                     }
-                    None => self.message = Some(Message::Problem(format!("{name} has no Claude Code session"))),
                 }
             }
+            Action::Forget => match self.selected_session().cloned() {
+                Some(session) => {
+                    self.message = Some(Message::Note(format!("Forgetting {}…", session.name)));
+                    self.pool.send(Request::Act(Act::Forget(session)));
+                }
+                None => self.message = Some(Message::Note("x forgets a session: select one first".to_owned())),
+            },
             Action::NextWaiting => match board::next_waiting(&self.board, &self.shown(), self.cursor) {
                 Some(at) => self.move_to(at),
                 None => self.message = Some(Message::Note("No session is waiting".to_owned())),
             },
             Action::Fetch => {
-                if let Some(index) = self.selected_index()
+                if let Some(index) = self.selected().and_then(|line| self.board.row_of(line))
                     && let Some(folder) = self.board.start_fetch(index)
                 {
                     self.message = Some(Message::Note(format!("Fetching {}…", self.board.rows[index].project.name)));
@@ -405,6 +453,11 @@ impl ProjectsWindow {
         }
     }
 
+    fn go_to(&mut self, session: Session) {
+        self.message = Some(Message::Note(format!("Going to {}…", session.name)));
+        self.pool.send(Request::Act(Act::GoTo(session)));
+    }
+
     // ── Drawing ──────────────────────────────────────────────────────────
 
     fn header(&self) -> Div {
@@ -428,44 +481,165 @@ impl ProjectsWindow {
         if summary.behind > 0 {
             counts = counts.child(pill(format!("{} behind", summary.behind), BEHIND));
         }
-        let noun = if summary.projects == 1 { "project" } else { "projects" };
-        counts = counts.child(div().text_color(rgb(MUTED)).child(format!("{} {noun}", summary.projects)));
+        let title = match summary.projects {
+            0 => "Projects".to_owned(),
+            1 => "1 project".to_owned(),
+            count => format!("{count} projects"),
+        };
+        let meters = usage::meters(self.board.usage(), &chrono::Local::now());
+        // In a narrow window the meters are cut short before the counts are.
+        let meters = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(18.0))
+            .children(meters.iter().map(meter));
         div()
             .flex_none()
             .h(px(HEADER_HEIGHT))
             .flex()
             .flex_row()
             .items_center()
-            .justify_between()
+            .gap(px(22.0))
             .px(px(PADDING + 8.0))
             .border_b_1()
             .border_color(rgb(EDGE))
-            .child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).child("Projects"))
-            .child(counts)
+            .child(div().flex_none().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(meters)
+            .child(counts.flex_none())
     }
 
-    fn list(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        uniform_list(
-            "projects",
-            count,
-            cx.processor(|this, range: Range<usize>, _, cx| {
-                let shown = this.shown();
-                range.filter_map(|at| Some(this.row(at, &this.board.rows[*shown.get(at)?], cx))).collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .size_full()
-        .px(px(LIST_MARGIN))
-        .py(px(LIST_MARGIN))
+    fn list(&self, lines: &[Line], cx: &mut Context<Self>) -> impl IntoElement {
+        let mut children = Vec::with_capacity(lines.len());
+        for (at, &line) in lines.iter().enumerate() {
+            children.push(match line {
+                Line::Project(row) => self.row(at, &self.board.rows[row], cx),
+                Line::Session { row, .. } => {
+                    let Some(session) = self.board.session(line) else { continue };
+                    let session = self.session_line(at, session, row.is_none(), cx);
+                    if heads_elsewhere(lines, at) {
+                        let heading = div()
+                            .h(px(ELSEWHERE))
+                            .flex()
+                            .items_end()
+                            .pl(px(19.0))
+                            .pb(px(5.0))
+                            .text_size(px(11.5))
+                            .text_color(rgb(MUTED))
+                            .child("Elsewhere");
+                        div().flex_none().child(heading).child(session).into_any_element()
+                    } else {
+                        session
+                    }
+                }
+            });
+        }
+        div()
+            .id("projects")
+            .size_full()
+            .flex()
+            .flex_col()
+            .px(px(LIST_MARGIN))
+            .py(px(LIST_MARGIN))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .children(children)
     }
 
-    /// One project: its name and branch, its counts and its sessions on the
-    /// right, and under them its folder and its last commit.
-    fn row(&self, at: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+    /// One Claude Code session, under its project: what it is doing, its name
+    /// and its last prompt, or its folder when it is in no project.
+    fn session_line(&self, at: usize, session: &Session, elsewhere: bool, cx: &mut Context<Self>) -> AnyElement {
+        let (mark, colour) = match session.state {
+            Activity::Waiting => ("●", WAITING),
+            Activity::Working => ("◐", WORKING),
+            Activity::Done => ("✓", ACCENT),
+            Activity::Idle => ("○", MUTED),
+        };
+        let waiting = session.state == Activity::Waiting;
+        let since = unix_now().saturating_sub(session.at / 1000);
+        let state = div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .gap(px(8.0))
+            .child(div().text_color(rgb(colour)).child(session.state.name()))
+            .child(div().text_color(rgb(MUTED)).child(board::ago(since)));
+        let mut line = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .text_size(px(12.0))
+            .child(div().flex_none().w(px(14.0)).text_color(rgb(colour)).child(mark))
+            .child(div().flex_none().max_w(px(260.0)).truncate().child(session.name.clone()));
+        if elsewhere {
+            let folder = self.board.shown_folder(session);
+            line = line.child(div().flex_none().max_w(px(260.0)).truncate().text_color(rgb(MUTED)).child(folder));
+        }
+        let prompt = session.prompt.clone().unwrap_or_default();
+        let line =
+            line.child(div().flex_1().min_w_0().truncate().text_color(faded(TEXT, 0.6)).child(prompt)).child(state);
+        let edge = div().flex_none().w(px(3.0)).h(px(16.0)).rounded_full().when(waiting, |edge| edge.bg(rgb(WAITING)));
+        let card = div()
+            .id(("line", at))
+            .h(px(SESSION - SESSION_GAP))
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(24.0))
+            .pl(px(6.0))
+            .pr(px(14.0))
+            .rounded(px(6.0))
+            .child(edge)
+            .child(line);
+        div()
+            .flex_none()
+            .h(px(SESSION))
+            .w_full()
+            .pb(px(SESSION_GAP))
+            .child(self.card(at, waiting, card, cx))
+            .into_any_element()
+    }
+
+    /// What every line's card does alike: its tint when it waits, the click
+    /// and double click, and the selection easing in.
+    fn card(&self, at: usize, waiting: bool, card: Stateful<Div>, cx: &mut Context<Self>) -> AnyElement {
         let selected = at == self.cursor;
-        let waiting = row.waiting();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let card = card
+            .when(waiting && !selected, |card| card.bg(faded(WAITING, 0.07)))
+            .when(!selected, |card| card.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.move_to(at);
+                if event.click_count() >= 2 {
+                    this.act(Action::Open, window);
+                }
+                cx.notify();
+            }));
+        if !selected {
+            return card.into_any_element();
+        }
+        // The selection eases in on the line it moved to; no key waits for it.
+        card.with_animation(
+            ("selected", self.moves),
+            Animation::new(SELECTION_EASE).with_easing(ease_out_quint()),
+            move |card, delta| {
+                let from = if waiting { faded(WAITING, 0.07) } else { faded(SELECTED, 0.0) };
+                card.bg(mixed(from, rgb(SELECTED), delta))
+            },
+        )
+        .into_any_element()
+    }
 
+    /// One project: its name and branch, its counts on the right, and under
+    /// them its folder and its last commit.
+    fn row(&self, at: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+        let now = unix_now();
         let mut first = div().flex().flex_row().items_center().gap(px(8.0)).child(
             div().flex_none().text_size(px(14.5)).font_weight(FontWeight::MEDIUM).child(row.project.name.clone()),
         );
@@ -504,19 +678,6 @@ impl ProjectsWindow {
                 }
             }
         }
-        if let Some(activity) = row.activity() {
-            let colour = match activity {
-                Activity::Waiting => WAITING,
-                Activity::Working => WORKING,
-                Activity::Done => ACCENT,
-                Activity::Idle => MUTED,
-            };
-            let more = match row.sessions.len() {
-                1 => String::new(),
-                count => format!(" +{}", count - 1),
-            };
-            badges = badges.child(pill(format!("● Claude {}{more}", activity.name()), colour));
-        }
         first = first.child(badges);
 
         let mut second = div()
@@ -552,48 +713,18 @@ impl ProjectsWindow {
                 .child(div().flex_none().max_w(px(260.0)).truncate().text_color(rgb(PROBLEM)).child(problem.clone()));
         }
 
-        // A waiting session's project keeps a bar of its colour down its left.
-        let edge = div().flex_none().w(px(3.0)).h(px(32.0)).rounded_full().when(waiting, |edge| edge.bg(rgb(WAITING)));
         let card = div()
-            .id(("card", at))
+            .id(("line", at))
             .h(px(ROW - ROW_GAP))
             .w_full()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(10.0))
-            .pl(px(6.0))
+            .pl(px(19.0))
             .pr(px(14.0))
             .rounded(px(8.0))
-            .when(waiting && !selected, |card| card.bg(faded(WAITING, 0.07)))
-            .when(!selected, |card| card.hover(|style| style.bg(faded(SELECTED, 0.5))))
-            .child(edge)
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).child(first).child(second))
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.move_to(at);
-                if event.click_count() >= 2 {
-                    this.act(Action::Open, window);
-                }
-                cx.notify();
-            }));
-        let card = if selected {
-            // The selection eases in on the row it moved to; no key waits for it.
-            card.with_animation(
-                ("selected", self.moves),
-                Animation::new(SELECTION_EASE).with_easing(ease_out_quint()),
-                move |card, delta| {
-                    card.bg(mixed(
-                        if waiting { faded(WAITING, 0.07) } else { faded(SELECTED, 0.0) },
-                        rgb(SELECTED),
-                        delta,
-                    ))
-                },
-            )
-            .into_any_element()
-        } else {
-            card.into_any_element()
-        };
-        div().h(px(ROW)).w_full().pb(px(ROW_GAP)).child(card).into_any_element()
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).child(first).child(second));
+        div().flex_none().h(px(ROW)).w_full().pb(px(ROW_GAP)).child(self.card(at, false, card, cx)).into_any_element()
     }
 
     fn status(&self, count: usize) -> Status {
@@ -608,11 +739,15 @@ impl ProjectsWindow {
             };
             return Status { left, colour, typing: false, right };
         }
-        if let Some(problem) = &self.board.agents_problem {
-            return Status { left: problem.clone(), colour: PROBLEM, typing: false, right };
+        if let Some(problem) = self.board.agents_problem() {
+            return Status { left: problem, colour: PROBLEM, typing: false, right };
         }
         let left = match self.query.as_str() {
-            "" => self.selected().map(|row| format!("tmux session {}", row.project.session)).unwrap_or_default(),
+            "" => match (self.selected_session(), self.selected_row()) {
+                (Some(session), _) => format!("Claude Code in {}", self.board.shown_folder(session)),
+                (None, Some(row)) => format!("tmux session {}", row.project.session),
+                (None, None) => String::new(),
+            },
             query => format!("Search: {query}"),
         };
         Status { left: format!("{left}{}", self.keys.waiting()), colour: MUTED, typing: false, right }
@@ -623,7 +758,9 @@ impl ProjectsWindow {
             Hints::Searching
         } else if count == 0 {
             Hints::Empty
-        } else if self.selected().is_some_and(|row| row.agent().is_some()) {
+        } else if self.selected_session().is_some() {
+            Hints::Session
+        } else if self.selected_row().is_some_and(|row| row.agent().is_some()) {
             Hints::WithSession
         } else {
             Hints::Projects
@@ -631,9 +768,9 @@ impl ProjectsWindow {
     }
 
     /// The middle of the window, under which the bars sit.
-    fn view(&self, count: usize, cx: &mut Context<Self>) -> AnyElement {
-        if count > 0 {
-            return self.list(count, cx).into_any_element();
+    fn view(&self, lines: &[Line], cx: &mut Context<Self>) -> AnyElement {
+        if !lines.is_empty() {
+            return self.list(lines, cx).into_any_element();
         }
         if !self.board.found {
             return note("Looking for projects…", MUTED);
@@ -648,18 +785,18 @@ impl ProjectsWindow {
 
 impl Render for ProjectsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.shown().len();
+        let lines = self.shown();
+        let count = lines.len();
         self.cursor = self.cursor.min(count.saturating_sub(1));
         let size = window.viewport_size();
-        let view_height = size.height.as_f32() - HEADER_HEIGHT - STATUS_HEIGHT - FOOTER_HEIGHT - 2.0 * LIST_MARGIN;
-        self.rows_on_screen = (view_height / ROW).floor().max(1.0) as usize;
+        self.list_height = size.height.as_f32() - HEADER_HEIGHT - STATUS_HEIGHT - FOOTER_HEIGHT - 2.0 * LIST_MARGIN;
         if self.scroll_to_cursor {
-            self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+            self.scroll.scroll_to_item(self.cursor);
             self.scroll_to_cursor = false;
         }
         let status = self.status(count);
         let hints = footer::hints(self.hints(count));
-        let view = self.view(count, cx);
+        let view = self.view(&lines, cx);
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
@@ -673,6 +810,46 @@ impl Render for ProjectsWindow {
             .child(status_line(status))
             .child(hint_row(&hints, window).bg(rgb(BAR)))
     }
+}
+
+/// Whether the line at `at` is the first of the sessions in no project, which
+/// has their heading over it.
+fn heads_elsewhere(lines: &[Line], at: usize) -> bool {
+    let elsewhere = |line: Option<&Line>| matches!(line, Some(Line::Session { row: None, .. }));
+    elsewhere(lines.get(at)) && !(at > 0 && elsewhere(lines.get(at - 1)))
+}
+
+fn height(lines: &[Line], at: usize) -> f32 {
+    match lines[at] {
+        Line::Project(_) => ROW,
+        Line::Session { .. } if heads_elsewhere(lines, at) => ELSEWHERE + SESSION,
+        Line::Session { .. } => SESSION,
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// One of the plan's limits: its name, how full it is, and when it resets.
+fn meter(meter: &Meter) -> Div {
+    let colour = match meter.level {
+        Level::Calm => ACCENT,
+        Level::High => CHANGED,
+        Level::Full => PROBLEM,
+    };
+    let filled = div().h_full().rounded_full().bg(rgb(colour)).w(relative(meter.percent as f32 / 100.0));
+    div()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(12.0))
+        .child(div().text_color(rgb(MUTED)).child(meter.name))
+        .child(div().w(px(44.0)).h(px(4.0)).rounded_full().overflow_hidden().bg(rgb(EDGE)).child(filled))
+        .child(div().text_color(rgb(colour)).child(format!("{}%", meter.percent)))
+        .child(div().text_color(rgb(MUTED)).child(format!("resets {}", meter.resets)))
 }
 
 /// A count or a state in a rounded tint of its colour.

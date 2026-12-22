@@ -1,8 +1,9 @@
 //! rProjects: every project and its git state in one popup. `rProjects` opens
 //! the list: each git repository tmux-sessionizer would offer, with its
 //! branch, uncommitted changes, unpushed commits, how far it is behind, and
-//! its Claude Code sessions from rAgents. Enter opens a project in tmux as
-//! `tmux-project open` does. `rProjects --status` prints the JSON the bar's
+//! its Claude Code sessions from rAgents, whose limits are in the header.
+//! Enter opens a project in tmux as `tmux-project open` does, or goes to a
+//! session's pane. `rProjects --status` prints the JSON the bar's
 //! repos.py printed, for repos.luau.
 
 mod agents;
@@ -17,10 +18,11 @@ mod paths;
 mod pool;
 mod projects;
 mod status;
+mod usage;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "rProjects: every project and its git state.
+const USAGE: &str = "rProjects: every project, its git state and its Claude Code sessions.
 
   rProjects            the popup that lists the projects
   rProjects --status   prints each project's branch and counts as JSON, as the

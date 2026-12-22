@@ -17,7 +17,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use crate::agents::{self, Session};
+use crate::agents::{self, Agents};
 use crate::config::{Config, Open};
 use crate::git::{self, GitState};
 use crate::open::{self, Act};
@@ -67,13 +67,13 @@ pub enum Request {
     Act(Act),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Found(Vec<Project>),
     Read { folder: PathBuf, generation: u64, result: Result<GitState, String> },
     Fetched { folder: PathBuf, result: Result<(), String> },
     Acted(Result<String, String>),
-    Agents(Result<Vec<Session>, String>),
+    Agents(Result<Agents, String>),
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -299,7 +299,7 @@ mod tests {
         let projects = root.path().join("projects");
         let (_, clone) = cloned(&projects, "app");
         let (pool, replies) = Pool::spawn(setup(&projects, 2), || {});
-        assert_eq!(next(&replies), Reply::Agents(Ok(Vec::new())));
+        assert_eq!(next(&replies), Reply::Agents(Ok(Agents::default())));
         pool.send(Request::Find);
         let Reply::Found(found) = next(&replies) else { panic!("not found") };
         assert_eq!(found.iter().map(|project| project.name.as_str()).collect::<Vec<_>>(), ["app"]);
@@ -336,12 +336,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let setup = setup(root.path(), 2);
         let (_pool, replies) = Pool::spawn(setup.clone(), || {});
-        assert_eq!(next(&replies), Reply::Agents(Ok(Vec::new())));
+        assert_eq!(next(&replies), Reply::Agents(Ok(Agents::default())));
         let row =
             r#"{"rows": [{"key": "k", "name": "app-1", "project": "app", "folder": "/p/app", "state": "waiting"}]}"#;
         fs::write(&setup.agents_file, row).unwrap();
-        let Reply::Agents(Ok(sessions)) = next(&replies) else { panic!("no sessions") };
-        assert_eq!(sessions[0].name, "app-1");
+        let Reply::Agents(Ok(agents)) = next(&replies) else { panic!("no sessions") };
+        assert_eq!(agents.rows[0].name, "app-1");
     }
 
     #[test]
@@ -351,7 +351,7 @@ mod tests {
         cloned(&first, "old");
         cloned(&second, "new");
         let (pool, replies) = Pool::spawn(setup(&first, 2), || {});
-        assert_eq!(next(&replies), Reply::Agents(Ok(Vec::new())));
+        assert_eq!(next(&replies), Reply::Agents(Ok(Agents::default())));
         let moved = setup(&second, 2);
         let row =
             r#"{"rows": [{"key": "k", "name": "new-1", "project": "new", "folder": "/p/new", "state": "waiting"}]}"#;
@@ -359,16 +359,16 @@ mod tests {
         pool.configure(moved);
         pool.send(Request::Find);
         let mut found = None;
-        let mut sessions = None;
-        while found.is_none() || sessions.is_none() {
+        let mut agents = None;
+        while found.is_none() || agents.is_none() {
             match next(&replies) {
                 Reply::Found(projects) => found = Some(projects),
-                Reply::Agents(Ok(read)) => sessions = Some(read),
+                Reply::Agents(Ok(read)) => agents = Some(read),
                 other => panic!("{other:?}"),
             }
         }
         assert_eq!(found.unwrap().iter().map(|project| project.name.as_str()).collect::<Vec<_>>(), ["new"]);
-        assert_eq!(sessions.unwrap()[0].name, "new-1");
+        assert_eq!(agents.unwrap().rows[0].name, "new-1");
     }
 
     /// The dotfiles' own repos.py, where it is checked out beside this

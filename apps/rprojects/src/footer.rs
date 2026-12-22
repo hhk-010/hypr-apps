@@ -11,6 +11,8 @@ pub enum Context {
     Projects,
     /// The selected project has a Claude Code session to go to.
     WithSession,
+    /// The selection is on a Claude Code session.
+    Session,
     /// Typing after `/`.
     Searching,
 }
@@ -35,6 +37,16 @@ pub fn hints(context: Context) -> Vec<Hint> {
         Context::Empty => vec![("r", "look again"), ("/", "search"), ("Esc", "clear"), ("q", "close")],
         Context::Projects => projects(false),
         Context::WithSession => projects(true),
+        Context::Session => vec![
+            ("Enter", "go to the session"),
+            ("j k", "move"),
+            ("x", "forget it"),
+            ("/", "search"),
+            ("w", "next waiting"),
+            ("r", "re-read"),
+            ("gg G", "first, last"),
+            ("q", "close"),
+        ],
         Context::Searching => {
             vec![("Enter", "keep the results"), ("Ctrl+j k", "move"), ("Ctrl+u", "clear"), ("Esc", "cancel")]
         }
@@ -58,6 +70,7 @@ mod tests {
     fn the_session_key_is_shown_only_where_there_is_a_session() {
         assert!(!keys(Context::Projects).contains(&"a"));
         assert_eq!(keys(Context::WithSession)[2], "a");
+        assert!(keys(Context::Session).contains(&"x") && !keys(Context::WithSession).contains(&"x"));
     }
 
     #[test]
