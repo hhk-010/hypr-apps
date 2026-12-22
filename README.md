@@ -26,8 +26,7 @@ the same name in lower case, as Cargo requires.
 ## Layout
 
 The repo is one Cargo workspace. Every folder in `apps/` is a program with its
-own README, `install.sh` and tests; rTasks still has the
-`install.ps1` from when it ran on Windows too. Cargo builds all of them into the shared
+own README, `install.sh` and tests. Cargo builds all of them into the shared
 `target` folder at the root, and the release settings in the root `Cargo.toml`
 apply to all of them.
 

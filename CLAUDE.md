@@ -27,8 +27,7 @@ keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin). The 
 ## Commands
 
 The toolchain is `stable-x86_64-pc-windows-gnu`, because this PC has no MSVC Build Tools. Edition 2024; rustfmt
-uses `max_width = 120`. rTasks' GPUI needs Rust 1.100 or newer (1.97 fails on an unstable `trim_prefix`), and on
-Windows MinGW's `windres` on `PATH` for its manifest.
+uses `max_width = 120`. rTasks' GPUI needs Rust 1.100 or newer (1.97 fails on an unstable `trim_prefix`).
 
 ```powershell
 cargo test                                      # every app: unit tests and program tests
@@ -43,7 +42,6 @@ cargo run -p rpdf -- some.pdf
 ./apps/rpdf/install.sh                          # Linux: install to ~/.local, add a desktop entry
 ./apps/rlauncher/install.sh                     # Linux: build release, install to ~/.local, restart it
 ./apps/rview/install.sh                         # Linux: install to ~/.local (libmpv comes from the system's mpv)
-.\apps\rtasks\install.ps1                        # build release, copy rTasks.exe, Start Menu shortcuts
 ./apps/rtasks/install.sh                        # Linux: install to ~/.local, desktop entries for rTasks and New task
 RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and cache; --add for the add window
 ./apps/rshelf/install.sh                        # Linux: install to ~/.local, a desktop entry
@@ -181,10 +179,9 @@ The parts that span several files:
 
 ## rTasks architecture
 
-- **Drawn with GPUI** (Zed's UI framework, gpui 0.3), the one app here not on egui, as a try of it. `app.rs`'s
+- **Drawn with GPUI** (Zed's UI framework, gpui 0.3), the first app here not on egui, as a try of it. `app.rs`'s
   `TaskWindow` is a GPUI entity whose `render` builds the view from its state each frame; the task list is a
-  `uniform_list` of 48-pixel rows. The platform comes from `gpui_platform_linux` (Wayland only) or
-  `gpui_platform_windows` (Direct3D 11) named directly, because `gpui_platform` also pulls in its web platform,
+  `uniform_list` of 48-pixel rows. The platform comes from `gpui_platform_linux` (Wayland only), named directly, because `gpui_platform` also pulls in its web platform,
   whose pinned `unicode-properties` clashes with egui's in the one lockfile. It takes only `viewer`'s egui-free
   parts (`default-features = false`).
 - **One thread does every network call** (`worker.rs`), as rPDF's document thread: the window sends `Request`s
@@ -194,7 +191,7 @@ The parts that span several files:
   waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
   it again once when Todoist answers 401 or 403.
 - **The token comes from Bitwarden through `bw serve`** (`crates/bitwarden`, shared with rLauncher) on `127.0.0.1:<port>`, not from a file.
-  rTasks starts `bw serve` only when nothing answers on the port (Noctalia's Bitwarden plugin runs it on Linux),
+  rTasks starts `bw serve` only when nothing answers on the port (Noctalia's Bitwarden plugin runs it),
   and a locked vault opens the master-password line, sent to `/unlock`. `bw serve` answers failures with a 400
   and a JSON reason, so its agent has `http_status_as_error(false)`.
 - **Todoist's API v1** (`crates/todoist`, shared with rLauncher): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
@@ -206,9 +203,9 @@ The parts that span several files:
   are no counts; `t` waits for a label's number; `viewer::gpui::input_of` sorts GPUI's `Keystroke`s into keys,
   typed text and paste); and the hints. `app.rs` is the glue and paints.
 - **HTTPS is rustls on ring**, installed as the process default in `main.rs`, because ureq's default provider,
-  aws-lc-rs, needs CMake and NASM on Windows. Roots are webpki-roots.
+  aws-lc-rs, needed CMake and NASM on Windows. Roots are webpki-roots.
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
-  rPDF. On Linux one copy runs per home (`instance.rs`): a later start, `--task` included, sends `show` or
+  rPDF. One copy runs per home (`instance.rs`): a later start, `--task` included, sends `show` or
   `task <id>` through `resident::popup` (`crates/resident`, feature `popup`, shared with the other popups) and exits,
   and the running copy's socket thread shows the window with `hyprland::Hyprland::show_window_of` (a hidden window
   gets no frames, so GPUI could not) before handing the `Call` to the window over an `async-channel`; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last

@@ -1,11 +1,11 @@
 # rTasks
 
-Todoist in one small window for Windows and Linux, driven by the keys of the
+Todoist in one small window for Linux, driven by the keys of the
 Todoist panel and of rPDF and rView. The lists run down the side (the Inbox,
 the projects, the labels and the saved filters, each with its count), the
 chosen list's tasks fill the rest, and a status line and a row of key hints sit
 along the bottom. It replaces the Todoist desktop app, the `todoist-edge`
-Noctalia panel and the Windows drop-down, which did the same job three times.
+Noctalia panel and an old drop-down on Windows, which did the same job three times.
 
 `rTasks --add` opens only a line for one new task, written the way Todoist's
 Quick Add reads it (`Pay rent tomorrow 5pm #Home @Bills p1`), and closes once
@@ -14,7 +14,7 @@ the task is added. It is its own window, so a hotkey can open it over anything.
 `rTasks --task <id>` opens on the task with that Todoist id, selected in the
 first list that holds it; rLauncher's `todo` keyword opens a task this way.
 
-On Linux one copy runs per home. Starting `rTasks` again, from the app menu,
+One copy runs per home. Starting `rTasks` again, from the app menu,
 the launcher or `--task`, hands the start to the running copy through
 `$XDG_RUNTIME_DIR/rTasks.sock` and exits; the running copy shows its window
 through Hyprland and opens the task asked for. A window waiting on a special
@@ -26,7 +26,7 @@ its own each time.
 
 | Flag          | Does |
 | ------------- | ---- |
-| (none)        | The lists and their tasks; on Linux, shows the running copy if there is one |
+| (none)        | The lists and their tasks; shows the running copy if there is one |
 | `--add`       | Only a line for one new task, in Quick Add's words; closes once it is added |
 | `--task <id>` | Opens on the task with that Todoist id, in the first list that holds it |
 
@@ -38,26 +38,8 @@ which an older Rust cannot build. It reads the Todoist token from Bitwarden, so
 it also needs Bitwarden's command line tool, `bw`, logged in once with
 `bw login` (the vault may be locked; rTasks asks for the master password).
 
-GPUI draws on the graphics card: through Direct3D 11 on Windows, and through
-Vulkan on Linux, which any Mesa or NVIDIA driver provides. On Windows, building
-also needs MinGW's `windres` on `PATH` (it comes with the gcc that ring already
-needs), to embed the manifest that keeps the window sharp on a scaled screen.
-
-### Windows
-
-From this folder:
-
-```powershell
-.\install.ps1
-```
-
-The script builds the optimised program, copies it to
-`%LOCALAPPDATA%\Programs\rTasks` and adds Start Menu shortcuts for rTasks and
-for **New task** (`rTasks --add`). Run it again after a change to update the
-installed copy; close rTasks first, since an open copy locks its program file.
-`.\install.ps1 -Uninstall` removes the program and the shortcuts.
-
-### Linux
+GPUI draws on the graphics card through Vulkan, which any Mesa or NVIDIA driver
+provides.
 
 From this folder:
 
@@ -73,7 +55,7 @@ so the next start is the new build (a development copy is left alone).
 `./install.sh --uninstall` stops it too and removes the program, the link and
 the entries.
 
-On Linux rTasks is a Wayland program, made for Hyprland. Its window class is
+rTasks is a Wayland program, made for Hyprland. Its window class is
 `rTasks`, and the add window's is `rTasks-add`, so a window rule can float and
 centre the add window, and the dotfiles' `popup()` can show and hide the main
 one as it does rPDF.
@@ -95,8 +77,8 @@ Bitwarden, in an item named `Todoist API token`: a Login with the token as its
 password, or a Secure Note holding just the token. rTasks reads it through
 `bw serve`, Bitwarden's local API on `127.0.0.1:8087`:
 
-- Where something already runs `bw serve` (Noctalia's Bitwarden plugin does on
-  Linux), rTasks uses it. Where nothing does, rTasks starts it on the same
+- Where something already runs `bw serve` (Noctalia's Bitwarden plugin
+  does), rTasks uses it. Where nothing does, rTasks starts it on the same
   port, in the background, where it keeps running after rTasks closes.
 - A locked vault shows a line for the master password. It goes only to
   `bw serve` on this machine, which then stays unlocked for everything that
@@ -111,11 +93,11 @@ The token stays in memory only, never in a file. When Todoist turns it down
 
 ## Config and cache
 
-| File                                                             | What it holds |
-| ---------------------------------------------------------------- | ------------- |
-| `%APPDATA%\rTasks\config.toml`, `~/.config/rTasks/config.toml`    | The settings below; written with the defaults on the first run |
-| `%LOCALAPPDATA%\rTasks\cache.json`, `~/.cache/rTasks/cache.json`  | A copy of the last full load, so the window shows the tasks at once, offline too |
-| `$XDG_RUNTIME_DIR/rTasks.sock` (Linux)                            | Where a later start reaches the running copy, with a lock beside it |
+| File                          | What it holds |
+| ----------------------------- | ------------- |
+| `~/.config/rTasks/config.toml` | The settings below; written with the defaults on the first run |
+| `~/.cache/rTasks/cache.json`  | A copy of the last full load, so the window shows the tasks at once, offline too |
+| `$XDG_RUNTIME_DIR/rTasks.sock` | Where a later start reaches the running copy, with a lock beside it |
 
 | Option                     | Default               | What it does |
 | -------------------------- | --------------------- | ------------ |
@@ -192,7 +174,7 @@ afterwards, asks for the master password.
 | `src/keys.rs`      | Pure: what each key does (GPUI's keystrokes are sorted by `crates/viewer`) |
 | `src/footer.rs`    | Pure: the key hints for what is on screen |
 | `src/cache.rs`     | The last full load, kept for a fresh start |
-| `src/instance.rs`  | What a later start asks the running copy, handed over through `crates/resident`'s `popup` on Linux |
+| `src/instance.rs`  | What a later start asks the running copy, handed over through `crates/resident`'s `popup` |
 | `src/config.rs`, `src/paths.rs` | The config, and where every file lives, both through `crates/settings` |
 
 ## Tests

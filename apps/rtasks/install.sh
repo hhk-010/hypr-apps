@@ -1,6 +1,5 @@
 #!/bin/sh
-# Builds rTasks and installs it for the current user, the Linux twin of
-# install.ps1: the program goes to ~/.local/lib/rTasks, a link to it goes in
+# Builds rTasks and installs it for the current user: the program goes to ~/.local/lib/rTasks, a link to it goes in
 # ~/.local/bin, and two desktop entries put rTasks and "New task" (rTasks
 # --add) in the app menu and the launcher. Run it again after a change to
 # update the installed copy.

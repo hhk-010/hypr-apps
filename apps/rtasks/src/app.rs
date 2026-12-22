@@ -926,15 +926,8 @@ fn priority_colour(priority: u8) -> Rgba {
 /// Opens a web address in the default browser, or in the Todoist app where it
 /// claims Todoist's addresses.
 fn open_address(address: &str) {
-    let mut command = if cfg!(windows) {
-        let mut command = Command::new("rundll32");
-        command.args(["url.dll,FileProtocolHandler", address]);
-        command
-    } else {
-        let mut command = Command::new("xdg-open");
-        command.arg(address);
-        command
-    };
+    let mut command = Command::new("xdg-open");
+    command.arg(address);
     // Nothing to do if no browser starts; the task is still in Todoist.
     let _ = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }

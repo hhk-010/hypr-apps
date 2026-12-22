@@ -24,7 +24,7 @@ and clippy passing after each.
       is then pinned in two places, not three.
 - [x] rView: `install.ps1`, `get-mpv.ps1` and `video/win32.rs`. The test in `folder.rs` that checks the extensions
       against `install.ps1`, and its `LINUX_ONLY` list, go; have it check all of `install.sh`'s MIME types instead.
-- [ ] rTasks: `install.ps1`, `gpui_platform_windows` and the manifest feature, and the `cfg`s in `instance.rs`,
+- [x] rTasks: `install.ps1`, `gpui_platform_windows` and the manifest feature, and the `cfg`s in `instance.rs`,
       `main.rs`, `app.rs` and `paths.rs`.
 - [ ] The shared crates, once no app needs their Windows half: `dialog/win32.rs` and the `windows` crate in `viewer`,
       `%APPDATA%` in `settings`, and the `cfg`s in `bitwarden`, `hyprland` and `resident`.

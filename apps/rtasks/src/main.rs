@@ -2,9 +2,6 @@
 //! the viewers. `rTasks` opens the lists and their tasks; `rTasks --add` opens
 //! only a line for one new task, and closes once it is added.
 
-// No console window on Windows; a crash is reported in a message box instead.
-#![windows_subsystem = "windows"]
-
 mod app;
 mod board;
 mod cache;
@@ -34,11 +31,12 @@ const ADD_APP_ID: &str = "rTasks-add";
 const FINISH_LIMIT: Duration = Duration::from_secs(10);
 
 fn main() {
-    // Without a console a crash would close the window without a word.
+    // Opened from a key or a menu, a crash would close the window without a word.
     viewer::dialog::report_panics("rTasks");
     // HTTPS through rustls needs its cryptography chosen once, before any call.
     // rustls marks ring's provider as old for lacking post-quantum key exchange;
-    // the provider that has it, aws-lc-rs, would need CMake and NASM to build on Windows.
+    // it was chosen over the provider that has it, aws-lc-rs, because that one
+    // needed CMake and NASM on Windows, where rTasks ran until December 2026.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -46,8 +44,7 @@ fn main() {
     // `--task <id>`, as rLauncher's todo keyword opens a task.
     let wanted_task =
         arguments.iter().position(|argument| argument == "--task").and_then(|at| arguments.get(at + 1)).cloned();
-    // A start while a copy runs is that copy's to show (Linux).
-    #[cfg(target_os = "linux")]
+    // A start while a copy runs is that copy's to show.
     let (resident, calls) = match mode {
         Mode::Full => {
             let call = wanted_task.clone().map_or(instance::Call::Show, instance::Call::Task);
@@ -59,8 +56,6 @@ fn main() {
         }
         Mode::AddOnly => (None, None),
     };
-    #[cfg(not(target_os = "linux"))]
-    let calls = None;
     let (config, config_problem) = config::load(&paths::config_file());
     let board = match mode {
         Mode::Full => cache::load(&paths::cache_file())
@@ -108,24 +103,11 @@ fn main() {
     // sent just before quitting is still on its way to Todoist. The socket
     // goes first, so a start meanwhile opens a window of its own rather than
     // handing over to this one, which has none.
-    #[cfg(target_os = "linux")]
     drop(resident);
     finish.wait(FINISH_LIMIT);
 }
 
-/// This system's GPUI platform: Wayland on Linux, Direct3D 11 on Windows.
-#[cfg(target_os = "linux")]
+/// GPUI's Wayland platform.
 fn platform() -> Rc<dyn Platform> {
     gpui_platform_linux::current_platform(false)
-}
-
-#[cfg(windows)]
-fn platform() -> Rc<dyn Platform> {
-    match gpui_platform_windows::WindowsPlatform::new(false) {
-        Ok(platform) => Rc::new(platform),
-        Err(problem) => {
-            viewer::dialog::show_error("rTasks", &format!("rTasks could not start its window: {problem}"));
-            std::process::exit(1);
-        }
-    }
 }

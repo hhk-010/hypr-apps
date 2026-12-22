@@ -2,7 +2,7 @@
 name = "rtasks"
 version = "0.1.0"
 edition = "2024"
-description = "Todoist in one window on Windows and Hyprland: lists, search and quick add with Vim keys."
+description = "Todoist in one window on Hyprland: lists, search and quick add with Vim keys."
 
 # The program keeps the capital T of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -19,8 +19,15 @@ async-channel = "2.5.0"
 # Today's date in local time, which decides "Today", "Tomorrow" and overdue.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The window, drawn with GPUI (Zed's UI framework) rather than egui, as a try
-# of it on a new app. Wayland only on Linux, as the other apps.
+# of it on a new app. Wayland only, as the other apps.
 gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
+# GPUI's Linux platform, named directly: gpui_platform, which picks one, also
+# pulls in its web platform, whose pinned unicode-properties clashes with
+# egui's in the workspace's one lockfile.
+gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
+# One running copy per home: a later start hands over through a socket, and the
+# running copy shows its window through Hyprland.
+resident = { path = "../../crates/resident", features = ["popup"] }
 # HTTPS with rustls on ring, installed as the process default for the
 # todoist crate's calls; see main.rs.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
@@ -31,22 +38,6 @@ serde_json = "1.0.154"
 # The key reader, the typed line, the palette and the crash message, shared
 # with rPDF and rView; not their egui window.
 viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }
-
-# Each system's GPUI platform, named directly: gpui_platform, which picks one,
-# also pulls in its web platform, whose pinned unicode-properties clashes
-# with egui's in the workspace's one lockfile.
-[target.'cfg(target_os = "linux")'.dependencies]
-gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
-# One running copy per home: a later start hands over through a socket, and the
-# running copy shows its window through Hyprland.
-resident = { path = "../../crates/resident", features = ["popup"] }
-
-[target.'cfg(windows)'.dependencies]
-# The manifest makes the window sharp on a scaled screen, and is built with
-# MinGW's windres. Asked for on Windows only, so that on Linux rTasks wants the
-# same gpui as the popups and the two share one build of it.
-gpui = { version = "0.3.0", default-features = false, features = ["windows-manifest"] }
-gpui_platform_windows = { version = "0.3.0", default-features = false, features = ["d3d11"] }
 
 [dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }
