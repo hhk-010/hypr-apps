@@ -17,6 +17,8 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 eframe = { version = "0.37.0", default-features = false, features = ["glow"] }
 # The covers: AniList's and Steam's are JPEG, Open Library's JPEG, some PNG or WebP.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+# The covers' cache folder, shared with rWalls' thumbnails.
+picture_cache = { path = "../../crates/picture-cache" }
 # HTTPS with rustls on ring, installed as the process default in main.rs, as rTasks does.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }

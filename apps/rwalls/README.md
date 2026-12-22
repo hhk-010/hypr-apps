@@ -163,7 +163,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | `src/app.rs` | The window, drawn with GPUI: the two grids, the preview with its crop, the status line and hints; it owns all state |
 | `src/worker.rs` | The two threads: one asks Hyprland, Noctalia and Wallhaven and lists the folder; the other fetches, previews, crops and sets |
 | `src/wallhaven.rs` | Wallhaven's search: the address, the answer read into a page, the call |
-| `src/thumbs.rs` | The thumbnail threads and their cache on disk |
+| `src/thumbs.rs` | The thumbnail threads; their cache on disk is `crates/picture-cache`, shared with rShelf's covers |
 | `src/crop.rs` | Pure: the crop box, moved and sized as the plugin's, and the cut scaled to the monitor |
 | `src/grid.rs` | Pure: tiles across, cursor moves, which thumbnails to fetch first and which to keep |
 | `src/local.rs` | The wallpaper folder's pictures, newest first |

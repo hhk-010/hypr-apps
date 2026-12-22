@@ -1,35 +1,25 @@
 //! The threads that bring thumbnails in, as rShelf's covers come: from the
 //! cache folder when one was made before, else from Wallhaven or the picture
 //! itself, kept in the cache for next time under the FNV-1a hash of where it
-//! came from. The window says which it wants, those on screen first, and a
+//! came from (`crates/picture-cache`, shared with rShelf). The window says which it wants, those on screen first, and a
 //! newer list replaces what is still waiting, so paging past a hundred
 //! wallpapers fetches only where the grid stopped. A few threads share the
 //! list, since Wallhaven answers each thumbnail slowly and the plugin also
 //! fetched several at once.
 
 use std::collections::{HashSet, VecDeque};
-use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
 
 use image::DynamicImage;
-use image::imageops::FilterType;
 
 /// Thumbnails are shrunk to this many pixels wide: a tile on a screen scaled
 /// twice, and Wallhaven's own are smaller.
 pub const WIDTH: u32 = 480;
 const THREADS: usize = 4;
-/// A thumbnail not shown for this long goes from the cache: every Wallhaven
-/// page browsed and every fitted copy since swept from the folder would
-/// otherwise stay there for good.
-const KEPT_FOR: Duration = Duration::from_secs(60 * 24 * 60 * 60);
-/// A thumbnail read back is marked as used again at most this often, so
-/// showing the grid does not write to every file in it each time.
-const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -102,7 +92,9 @@ pub fn spawn(cache: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> (Thumbn
     let wake = Arc::new(wake);
     {
         let cache = cache.clone();
-        thread::spawn(move || prune(&cache, KEPT_FOR));
+        // Every Wallhaven page browsed and every picture since swept from the
+        // folder would otherwise stay in the cache for good.
+        thread::spawn(move || picture_cache::prune(&cache, picture_cache::KEPT_FOR));
     }
     for _ in 0..THREADS {
         let (shared, outbox, wake, cache) = (shared.clone(), outbox.clone(), wake.clone(), cache.clone());
@@ -138,25 +130,12 @@ fn work(shared: &Shared, outbox: &Sender<Reply>, wake: &(dyn Fn() + Send + Sync)
     }
 }
 
-/// Where a thumbnail is kept: where it came from, hashed, so anything makes a
-/// file name and the same source always the same name.
-pub fn cached_path(cache: &Path, from: &str) -> PathBuf {
-    // FNV-1a, which unlike std's hasher stays the same between Rust releases.
-    let hash =
-        from.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3));
-    cache.join(format!("{hash:016x}"))
-}
-
 fn make(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<Thumbnail, String> {
     let from = match source {
         Source::File { version, .. } => version.as_str(),
         Source::Web(address) => address.as_str(),
     };
-    let path = cached_path(cache, from);
-    if let Ok(bytes) = fs::read(&path)
-        && let Ok(picture) = image::load_from_memory(&bytes)
-    {
-        touch(&path);
+    if let Some(picture) = picture_cache::read(cache, from) {
         return Ok(to_bgra(shrink(picture)));
     }
     let (picture, kept) = match source {
@@ -184,42 +163,12 @@ fn make(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<Thumbnail,
             (picture, bytes)
         }
     };
-    // A thumbnail that cannot be kept is still shown; it is made again next time.
-    let beside = path.with_extension("part");
-    if fs::create_dir_all(cache).and_then(|()| fs::write(&beside, &kept)).is_ok() {
-        let _ = fs::rename(&beside, &path);
-    }
+    picture_cache::keep(cache, from, &kept);
     Ok(to_bgra(picture))
 }
 
-/// Marks a thumbnail in the cache as just used, so `prune` keeps it.
-fn touch(path: &Path) {
-    let used = fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
-    if used.is_none_or(|used| used.elapsed().is_ok_and(|age| age > TOUCHED_EVERY)) {
-        let _ = fs::File::options().write(true).open(path).and_then(|file| file.set_modified(SystemTime::now()));
-    }
-}
-
-/// Removes the thumbnails in `cache` not used for longer than `kept_for`.
-fn prune(cache: &Path, kept_for: Duration) {
-    let Ok(entries) = fs::read_dir(cache) else { return };
-    for entry in entries.filter_map(Result::ok) {
-        let old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .is_ok_and(|used| used.elapsed().is_ok_and(|age| age > kept_for));
-        if old && entry.file_type().is_ok_and(|kind| kind.is_file()) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
-}
-
 fn shrink(picture: DynamicImage) -> DynamicImage {
-    if picture.width() <= WIDTH {
-        return picture;
-    }
-    let height = (u64::from(picture.height()) * u64::from(WIDTH) / u64::from(picture.width())).max(1) as u32;
-    picture.resize_exact(WIDTH, height, FilterType::Triangle)
+    picture_cache::shrink(picture, WIDTH)
 }
 
 /// GPUI draws pictures from blue, green, red and alpha.
@@ -234,9 +183,11 @@ pub fn to_bgra(picture: DynamicImage) -> Thumbnail {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use image::{Rgb, RgbImage};
+    use picture_cache::path_of as cached_path;
 
     use super::*;
 
@@ -289,32 +240,5 @@ mod tests {
         let (thumbnails, replies) = spawn(folder.path().join("cache"), || {});
         thumbnails.want(vec![Wanted { key: "b".to_owned(), source: Source::File { path, version: "b".to_owned() } }]);
         assert!(replies.recv_timeout(Duration::from_secs(20)).unwrap().thumbnail.is_err());
-    }
-
-    #[test]
-    fn thumbnails_not_shown_for_long_go_from_the_cache_and_one_read_back_stays() {
-        let cache = tempfile::tempdir().unwrap();
-        let long_ago = SystemTime::now() - Duration::from_secs(90 * 24 * 60 * 60);
-        for name in ["old", "used", "new"] {
-            fs::write(cache.path().join(name), jpeg(4, 4)).unwrap();
-        }
-        for name in ["old", "used"] {
-            fs::File::options().write(true).open(cache.path().join(name)).unwrap().set_modified(long_ago).unwrap();
-        }
-        touch(&cache.path().join("used"));
-        prune(cache.path(), KEPT_FOR);
-        let mut left: Vec<String> = fs::read_dir(cache.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["new", "used"]);
-    }
-
-    #[test]
-    fn the_same_source_is_kept_under_the_same_name() {
-        let cache = Path::new("/c");
-        assert_eq!(cached_path(cache, "a"), cached_path(cache, "a"));
-        assert_ne!(cached_path(cache, "a"), cached_path(cache, "b"));
     }
 }

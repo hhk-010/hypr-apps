@@ -1252,7 +1252,7 @@ fn render_image(thumbnail: Thumbnail) -> Arc<RenderImage> {
 }
 
 fn hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3))
+    picture_cache::fnv1a(text.as_bytes())
 }
 
 fn placeholder(width: f32, height: f32, text: &'static str, colour: u32) -> AnyElement {

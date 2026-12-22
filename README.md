@@ -41,8 +41,10 @@ rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
 keywords use too, and rShelf reads its AniList token through the first; [crates/fake-server](crates/fake-server/) stands in for both
 in their tests. [crates/resident](crates/resident/) is the socket to the one
 running copy that rAgents, rDictate, rTasks, rServers and rProjects each keep,
-and [crates/hyprland](crates/hyprland/) is Hyprland's sockets, for rLauncher,
-rTasks, rServers, rProjects, rKeys and rWalls.
+[crates/hyprland](crates/hyprland/) is Hyprland's sockets, for rLauncher,
+rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate, and
+[crates/picture-cache](crates/picture-cache/) is the folder rShelf keeps its
+covers in and rWalls its thumbnails.
 
 ## Build and test
 

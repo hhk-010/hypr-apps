@@ -101,7 +101,10 @@ rShelf: it uses the defaults and says what was wrong.
 | `bitwarden.port`          | `8087`                 | `bw serve`'s port                             |
 | `bitwarden.anilist_item`  | `AniList API token`    | The Bitwarden item holding AniList's token    |
 
-Covers are downloaded once and kept in `~/.cache/rShelf/covers`. Setting
+Covers are downloaded once and kept in `~/.cache/rShelf/covers`, through
+`crates/picture-cache` as rWalls keeps its thumbnails. Only an answer that is
+a picture is kept, so a page of HTML in a cover's place is asked for again on
+the next start, and a cover not shown for 60 days goes from the folder. Setting
 `RSHELF_HOME` moves the config and the covers into that one folder, for a
 development copy.
 
@@ -118,7 +121,7 @@ development copy.
 | `src/footer.rs`     | The key hints                                                  |
 | `src/anilist.rs`    | AniList: the list, the sync, and saving one change             |
 | `src/worker.rs`     | The thread for AniList and Bitwarden                           |
-| `src/covers.rs`     | The thread that fetches, caches and shrinks covers             |
+| `src/covers.rs`     | The thread that fetches and shrinks covers, kept through `crates/picture-cache` |
 | `src/app.rs`        | The window: the grid, the status line, and the glue            |
 | `src/config.rs`, `src/paths.rs` | The config file, and where rShelf keeps its files, both through `crates/settings` |
 
