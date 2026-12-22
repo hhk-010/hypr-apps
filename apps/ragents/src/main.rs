@@ -66,7 +66,7 @@ fn main() -> ExitCode {
         }
         Some("--status-line") => {
             let input = client::read_stdin();
-            let _ = std::io::stdout().lock().write_all(&input);
+            hand_on(&input);
             if let Some(message) = client::usage_message(&input, server::now()) {
                 let _ = client::deliver(&paths::socket(), &message);
             }
@@ -89,6 +89,22 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Writes the status line's input to the next command in the pipe and closes
+/// the pipe, so that command can draw the line at once: it reads until the
+/// pipe closes, and reaching the running copy can take seconds when one has to
+/// be started.
+#[cfg(unix)]
+fn hand_on(input: &[u8]) {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let mut stdout = std::io::stdout().lock();
+    let _ = stdout.write_all(input).and_then(|()| stdout.flush());
+    // SAFETY: nothing writes to stdout after this, and the lock is held so
+    // nothing else can. /dev/null then takes the lowest free number, 1, so no
+    // socket opened later lands where stdout was.
+    drop(unsafe { OwnedFd::from_raw_fd(1) });
+    let _ = std::fs::File::open("/dev/null").map(std::mem::forget);
 }
 
 #[cfg(unix)]

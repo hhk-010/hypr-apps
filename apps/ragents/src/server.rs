@@ -23,6 +23,9 @@ use crate::tmux;
 /// How often the state file is brought up to date when no message comes: a
 /// finished session stops showing as done, a quiet one turns idle.
 const TICK: Duration = Duration::from_secs(1);
+/// How long a stopping copy waits for the hooks that reached its socket
+/// before it went.
+const LAST_CALL: Duration = Duration::from_millis(100);
 
 /// What a change does outside rAgents, apart for the tests.
 pub trait Effects {
@@ -201,6 +204,15 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
         }
         server.settle(now());
     }
+    // A hook that reached the socket before it went is still taken in, so a
+    // session finishing during `--stop` is not left showing as working. The
+    // lock is held until then, so a copy started for a later hook reads the
+    // state file only once this one has written it.
+    let _ = fs::remove_file(socket);
+    while let Ok(message) = messages.recv_timeout(LAST_CALL) {
+        server.take(message, now());
+    }
+    server.settle(now());
     drop(resident);
     Ok(())
 }
@@ -308,6 +320,20 @@ mod tests {
     }
 
     #[test]
+    fn the_same_limits_read_again_leave_the_state_file_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("state.json");
+        let mut server = Server::new(path.clone(), Config::default(), None, Recorded::default());
+        let usage = br#"{"rate_limits":{"five_hour":{"used_percentage":12.5,"resets_at":9999999999}}}"#;
+        server.take(crate::client::usage_message(usage, 1_000).unwrap(), 1_000);
+        server.settle(1_000);
+        let first = fs::read_to_string(&path).unwrap();
+        server.take(crate::client::usage_message(usage, 1_300).unwrap(), 1_300);
+        server.settle(1_300);
+        assert_eq!(fs::read_to_string(&path).unwrap(), first);
+    }
+
+    #[test]
     fn a_forgotten_session_loses_its_mark() {
         let folder = tempfile::tempdir().unwrap();
         let mut server = Server::new(folder.path().join("state.json"), Config::default(), None, Recorded::default());
@@ -339,8 +365,11 @@ mod tests {
         // A second copy finds the lock held and leaves at once.
         assert_eq!(serve(&socket, state.clone(), &config), Ok(()));
         crate::client::send(&socket, &Message::Stop).unwrap();
+        // One that comes in while the copy stops is taken in all the same.
+        let late = crate::client::send(&socket, &hook("UserPromptSubmit", None));
         running.join().unwrap().unwrap();
-        assert_eq!(board(&state).rows[0].state, crate::board::Shown::Done);
+        let shown = if late.is_ok() { crate::board::Shown::Working } else { crate::board::Shown::Done };
+        assert_eq!(board(&state).rows[0].state, shown);
         assert!(!socket.exists());
     }
 }

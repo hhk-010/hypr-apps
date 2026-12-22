@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::board::Usage;
-use crate::sessions::{HookEvent, Place};
+use crate::sessions::{HookEvent, Place, QUESTION_TOOLS, first_line};
 
 /// The longest message the running copy reads.
 pub const LONGEST: u64 = 1 << 20;
@@ -39,12 +39,20 @@ pub fn deliver(socket: &Path, message: &Message) -> io::Result<()> {
 
 /// The message for a hook's JSON on stdin, with where the hook ran taken from
 /// its environment. Only the fields that matter are kept: a tool's input and
-/// output can be large.
+/// output can be large, and so can a pasted prompt, of which only the first
+/// line is shown. A tool about to run changes nothing unless it asks a
+/// question, so the rest are not sent at all: they come with every tool call.
 pub fn hook_message(input: &str, variable: impl Fn(&str) -> Option<String>) -> Option<Message> {
-    let event: HookEvent = serde_json::from_str(input).ok()?;
+    let mut event: HookEvent = serde_json::from_str(input).ok()?;
     if event.session_id.is_empty() {
         return None;
     }
+    if event.hook_event_name == "PreToolUse"
+        && !event.tool_name.as_deref().is_some_and(|tool| QUESTION_TOOLS.contains(&tool))
+    {
+        return None;
+    }
+    event.prompt = event.prompt.as_deref().and_then(first_line);
     let place =
         Place { tmux: variable("TMUX"), pane: variable("TMUX_PANE"), project_dir: variable("CLAUDE_PROJECT_DIR") };
     Some(Message::Hook { event: Box::new(event), place })
@@ -83,6 +91,28 @@ mod tests {
         assert!(!serde_json::to_string(&event).unwrap().contains("a long file"));
         assert_eq!(hook_message("not json", |_| None), None);
         assert_eq!(hook_message(r#"{"hook_event_name":"Stop"}"#, |_| None), None);
+    }
+
+    #[test]
+    fn only_a_question_tool_about_to_run_is_sent() {
+        let before = |tool: &str| {
+            let input = format!(r#"{{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"{tool}"}}"#);
+            hook_message(&input, |_| None)
+        };
+        assert_eq!(before("Bash"), None);
+        assert!(before("AskUserQuestion").is_some());
+        let after = r#"{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Bash"}"#;
+        assert!(hook_message(after, |_| None).is_some());
+    }
+
+    #[test]
+    fn a_long_prompt_is_sent_as_its_first_line() {
+        let pasted = format!("\n  fix this\n{}", "x".repeat(2 << 20));
+        let input = serde_json::json!({"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": pasted});
+        let Some(message) = hook_message(&input.to_string(), |_| None) else { panic!("no message") };
+        assert!(serde_json::to_vec(&message).unwrap().len() < 1_000);
+        let Message::Hook { event, .. } = message else { panic!("not a hook") };
+        assert_eq!(event.prompt.as_deref(), Some("fix this"));
     }
 
     #[test]

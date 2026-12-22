@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -38,19 +38,26 @@ impl Titles {
         if length < read.upto {
             *read = Progress::default(); // rewritten from the start
         }
-        let mut added = Vec::new();
-        if file.seek(SeekFrom::Start(read.upto)).is_ok() && file.read_to_end(&mut added).is_ok() {
+        if file.seek(SeekFrom::Start(read.upto)).is_err() {
+            return read.title.clone();
+        }
+        // Line by line, so a long transcript read for the first time is never
+        // held in memory whole.
+        let mut lines = BufReader::new(file);
+        let mut line = Vec::new();
+        while let Ok(taken) = lines.read_until(b'\n', &mut line) {
             // A line still being written is read again next time, whole.
-            let whole = added.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1);
-            for line in added[..whole].split(|byte| *byte == b'\n') {
-                if line.windows(13).any(|part| part == b"\"customTitle\"")
-                    && let Ok(Line { custom_title: Some(title) }) = serde_json::from_slice::<Line>(line)
-                    && !title.trim().is_empty()
-                {
-                    read.title = Some(title);
-                }
+            if taken == 0 || line.last() != Some(&b'\n') {
+                break;
             }
-            read.upto += whole as u64;
+            if line.windows(13).any(|part| part == b"\"customTitle\"")
+                && let Ok(Line { custom_title: Some(title) }) = serde_json::from_slice::<Line>(&line)
+                && !title.trim().is_empty()
+            {
+                read.title = Some(title);
+            }
+            read.upto += taken as u64;
+            line.clear();
         }
         read.title.clone()
     }
