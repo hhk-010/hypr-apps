@@ -224,26 +224,8 @@ impl KeySheet {
             Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return self.act(Action::Move(-1), window),
             _ => {}
         }
-        let pasted = match input {
-            Input::Paste => cx.read_from_clipboard().and_then(|item| item.text()),
-            _ => None,
-        };
         let Some(line) = &mut self.line else { return };
-        let outcome = match input {
-            Input::Text(text) => {
-                line.type_text(&text);
-                LineOutcome::Typing
-            }
-            Input::Key(Key::Space | Key::ShiftSpace) => {
-                line.type_text(" ");
-                LineOutcome::Typing
-            }
-            Input::Paste => {
-                line.type_text(&pasted.unwrap_or_default().replace(['\r', '\n'], " "));
-                LineOutcome::Typing
-            }
-            Input::Key(key) => line.press(key),
-        };
+        let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
         match outcome {
             LineOutcome::Typing => self.refresh(false),
             LineOutcome::Cancelled => {

@@ -308,26 +308,8 @@ impl ProjectsWindow {
         if let Some(step) = step {
             return self.move_to(self.cursor.saturating_add_signed(step));
         }
-        let pasted = match input {
-            Input::Paste => cx.read_from_clipboard().and_then(|item| item.text()),
-            _ => None,
-        };
         let Some(line) = &mut self.line else { return };
-        let outcome = match input {
-            Input::Text(text) => {
-                line.type_text(&text);
-                LineOutcome::Typing
-            }
-            Input::Key(Key::Space | Key::ShiftSpace) => {
-                line.type_text(" ");
-                LineOutcome::Typing
-            }
-            Input::Paste => {
-                line.type_text(&pasted.unwrap_or_default().replace(['\r', '\n'], " "));
-                LineOutcome::Typing
-            }
-            Input::Key(key) => line.press(key),
-        };
+        let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
         match outcome {
             LineOutcome::Typing => self.move_to(0),
             LineOutcome::Cancelled => {

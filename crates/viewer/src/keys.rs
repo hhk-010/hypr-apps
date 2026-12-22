@@ -159,8 +159,12 @@ impl<K> TypedLine<K> {
     #[cfg(feature = "egui")]
     pub fn take(&mut self, event: &Event) -> LineOutcome {
         match event {
-            Event::Text(text) | Event::Paste(text) => {
+            Event::Text(text) => {
                 self.type_text(text);
+                LineOutcome::Typing
+            }
+            Event::Paste(text) => {
+                self.type_pasted(text);
                 LineOutcome::Typing
             }
             Event::Key { key, pressed: true, modifiers, .. } => {
@@ -172,6 +176,13 @@ impl<K> TypedLine<K> {
 
     pub fn type_text(&mut self, text: &str) {
         self.text.extend(text.chars().filter(|character| !character.is_control()));
+    }
+
+    /// Types what was pasted. A line break becomes a space, as the line is
+    /// one line: dropped as the control character it is, it would glue the
+    /// last word of one line to the first of the next.
+    pub fn type_pasted(&mut self, text: &str) {
+        self.type_text(&text.replace("\r\n", " ").replace(['\r', '\n'], " "));
     }
 
     /// The keys that edit or end the line; what is typed, spaces included,
@@ -277,6 +288,13 @@ mod tests {
         let mut line = TypedLine::new('/');
         assert_eq!(line.take(&Event::Paste("a b".into())), LineOutcome::Typing);
         assert_eq!(line.text, "a b");
+    }
+
+    #[test]
+    fn a_pasted_line_break_becomes_one_space() {
+        let mut line = TypedLine::new('/');
+        line.type_pasted("one\ntwo\r\nthree\tfour");
+        assert_eq!(line.text, "one two threefour");
     }
 
     #[test]
