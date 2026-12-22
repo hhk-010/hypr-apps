@@ -8,5 +8,9 @@ resolver = "3"
 [profile.release]
 codegen-units = 1
 lto = true
+# A panic anywhere, on any thread, ends the program: the viewers' and popups'
+# panic hook says "<app> stopped", which would not be true if the rest carried
+# on without that thread. So a join never sees a panic in an installed build,
+# and the code does not pretend to recover from one.
 panic = "abort"
 strip = true

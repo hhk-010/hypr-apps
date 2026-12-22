@@ -25,13 +25,14 @@ gpui_platform_linux = { version = "0.3.0", default-features = false, features = 
 # showing the running copy's window when rServers is started again.
 hyprland = { path = "../../crates/hyprland" }
 # One running copy per home: a later start hands over through a socket.
-resident = { path = "../../crates/resident" }
+resident = { path = "../../crates/resident", features = ["popup"] }
 # Sunshine's /serverinfo and Sonarr's and Radarr's config.xml: XML read as
 # strictly as servers.py's ElementTree reads it. Already in the lockfile, for resvg.
 roxmltree = "0.21.2"
 serde = { version = "1.0.229", features = ["derive"] }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
-toml = "1.2.3"
 # Plain HTTP to servers on this machine only, so no TLS.
 ureq = { version = "3.6.0", default-features = false }
 # The key reader, the typed line, the palette and the crash message, shared

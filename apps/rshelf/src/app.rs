@@ -4,7 +4,7 @@
 //! its note at once; an anime's goes to AniList first, and the card shows it
 //! straight away while the note waits for AniList's answer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -39,6 +39,11 @@ const GAP: f32 = 14.0;
 const MARGIN: f32 = 16.0;
 /// Rows of covers asked for beyond those on screen, so scrolling finds them ready.
 const ROWS_AHEAD: usize = 2;
+/// Covers kept as textures, some 700 KB each, before those far from the
+/// screen are let go; one let go comes back from the disk cache.
+const MOST_COVERS: usize = 150;
+/// Rows each side of the screen whose covers are kept when some are let go.
+const ROWS_KEPT: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
@@ -66,6 +71,8 @@ pub struct Threads {
 pub struct Library {
     vault: PathBuf,
     records: Vec<Record>,
+    /// The notes as last read, so a reload reads only those that changed.
+    seen: record::Seen,
     shelf: Shelf,
     /// The records shown, as indices into `records`, in order.
     shown: Vec<usize>,
@@ -83,8 +90,9 @@ pub struct Library {
     covers: HashMap<String, CoverState>,
     asked: Vec<String>,
     threads: Threads,
-    /// Anime changes AniList has not answered yet, by note.
-    saving: HashMap<PathBuf, usize>,
+    /// Anime changes AniList has not answered yet, by note: how many, and
+    /// the entry the last one leaves, which a reload must not undo.
+    saving: HashMap<PathBuf, (usize, Entry)>,
     syncing: bool,
     focused: bool,
     /// The wheel's movement not yet a whole row.
@@ -97,6 +105,7 @@ impl Library {
         let mut library = Self {
             vault: config.vault_folder(),
             records: Vec::new(),
+            seen: record::Seen::default(),
             shelf: Shelf::default(),
             shown: Vec::new(),
             selected: 0,
@@ -124,10 +133,11 @@ impl Library {
 
     /// Reads every record again, keeping the selection on the same note.
     fn reload(&mut self) {
-        let (records, problems) = record::library(&self.vault);
+        let (records, problems) = record::library(&self.vault, &mut self.seen);
         let selected = self.selected_record().map(|record| record.path.clone());
         self.records = records;
         // Changes AniList has not answered keep showing until it does.
+        pending_shown(&mut self.records, &self.saving);
         self.message = match (self.records.is_empty(), problems.len()) {
             (true, _) if !self.vault.join("03 Library").is_dir() => Some(Message::Problem(format!(
                 "No library at {}; set vault in rShelf's config.toml",
@@ -170,7 +180,7 @@ impl Library {
     fn worker_replied(&mut self, reply: Reply) {
         match reply {
             Reply::Saved { path, outcome } => {
-                if let Some(waiting) = self.saving.get_mut(&path) {
+                if let Some((waiting, _)) = self.saving.get_mut(&path) {
                     *waiting -= 1;
                     if *waiting == 0 {
                         self.saving.remove(&path);
@@ -200,7 +210,10 @@ impl Library {
                 });
             }
             Reply::Locked => {
-                self.line = Some(TypedLine::new(Line::Password));
+                // A second change locked out keeps the password typed so far.
+                if !matches!(self.line, Some(TypedLine { kind: Line::Password, .. })) {
+                    self.line = Some(TypedLine::new(Line::Password));
+                }
                 self.message = Some(Message::Note("Bitwarden is locked: its master password saves to AniList".into()));
             }
             Reply::Unlocked(Ok(())) => self.message = Some(Message::Note("Saving to AniList…".into())),
@@ -400,11 +413,12 @@ impl Library {
             let Some(anilist_id) = record.anilist_id else {
                 return self.message = Some(Message::Problem(format!("{} has no anilist_id to save to", record.title)));
             };
-            let request = Request::Save { path: path.clone(), anilist_id, entry: after.clone() };
+            let request = Request::Save { path: path.clone(), anilist_id, before, entry: after.clone() };
             if self.threads.worker.0.send(request).is_err() {
                 return self.message = Some(Message::Problem("The AniList thread has stopped".into()));
             }
-            *self.saving.entry(path.clone()).or_default() += 1;
+            let waiting = self.saving.entry(path.clone()).or_insert((0, after.clone()));
+            *waiting = (waiting.0 + 1, after.clone());
             put(&mut self.records[index], &after);
             self.message = Some(Message::Note(format!("{told}, saving to AniList…")));
         } else {
@@ -510,6 +524,13 @@ impl Library {
         if wanted != self.asked {
             let _ = self.threads.covers.0.send(wanted.clone());
             self.asked = wanted;
+        }
+        if self.covers.len() > MOST_COVERS {
+            let first = self.top_row.saturating_sub(ROWS_KEPT) * self.columns;
+            let last = ((self.top_row + self.rows_on_screen + ROWS_KEPT) * self.columns).min(self.shown.len());
+            let near: HashSet<&str> =
+                self.shown[first..last].iter().filter_map(|&index| self.records[index].cover.as_deref()).collect();
+            keep_near(&mut self.covers, &near);
         }
     }
 
@@ -756,6 +777,22 @@ fn describe(record: &Record, before: &Entry, after: &Entry) -> String {
     format!("{}: {}", record.title, said.join(", "))
 }
 
+/// Lets go of the covers shown far from the screen. A cover that failed is
+/// kept, so it is not fetched again and again.
+fn keep_near(covers: &mut HashMap<String, CoverState>, near: &HashSet<&str>) {
+    covers.retain(|url, state| matches!(state, CoverState::Failed) || near.contains(url.as_str()));
+}
+
+/// Puts the changes AniList has not answered yet back on cards just read
+/// from disk, so they keep showing and the next change builds on them.
+fn pending_shown(records: &mut [Record], saving: &HashMap<PathBuf, (usize, Entry)>) {
+    for record in records {
+        if let Some((_, entry)) = saving.get(&record.path) {
+            put(record, entry);
+        }
+    }
+}
+
 /// Shows a change on the card before AniList has answered.
 fn put(record: &mut Record, entry: &Entry) {
     record.status = entry.status;
@@ -850,5 +887,35 @@ mod tests {
         assert_eq!(card_line(&record), "planning · 12 eps");
         record.status = None;
         assert_eq!(card_line(&record), "no status · 12 eps");
+    }
+
+    #[test]
+    fn a_change_anilist_has_not_answered_stays_on_its_card_after_a_reload() {
+        let vault = vault();
+        let (mut records, _) = record::library(vault.path(), &mut record::Seen::default());
+        let lion = records.iter().find(|record| record.kind == Kind::Anime).unwrap().path.clone();
+        let mut pending = Entry::of(&records[0]);
+        pending.progress = Some(6);
+        let saving = HashMap::from([(lion.clone(), (1, pending))]);
+        pending_shown(&mut records, &saving);
+        let shown = records.iter().find(|record| record.path == lion).unwrap();
+        assert_eq!(shown.progress, Some(6));
+        assert_eq!(records.iter().find(|record| record.kind == Kind::Book).unwrap().progress, Some(120));
+    }
+
+    #[test]
+    fn covers_far_from_the_screen_are_let_go_and_failed_ones_kept() {
+        let ctx = Context::default();
+        let texture =
+            |name: &str| CoverState::Shown(ctx.load_texture(name, ColorImage::example(), TextureOptions::LINEAR));
+        let mut covers = HashMap::from([
+            ("near".to_owned(), texture("near")),
+            ("far".to_owned(), texture("far")),
+            ("bad".to_owned(), CoverState::Failed),
+        ]);
+        keep_near(&mut covers, &HashSet::from(["near"]));
+        let mut kept: Vec<&str> = covers.keys().map(String::as_str).collect();
+        kept.sort();
+        assert_eq!(kept, ["bad", "near"]);
     }
 }

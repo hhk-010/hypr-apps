@@ -49,6 +49,9 @@ pub struct Loader {
     pub requests: Sender<Request>,
     pub sheets: Receiver<Sheet>,
     pub woken: async_channel::Receiver<()>,
+    /// A unit for each later start, once its window has been shown
+    /// (`resident::popup`); none when this copy runs alone.
+    pub shows: Option<async_channel::Receiver<()>>,
 }
 
 pub struct KeySheet {
@@ -96,6 +99,20 @@ impl KeySheet {
             }
         })
         .detach();
+        if let Some(shows) = loader.shows {
+            cx.spawn_in(window, async move |this, cx| {
+                while shows.recv().await.is_ok() {
+                    let shown = this.update(cx, |this, cx| {
+                        this.reload_if_stale();
+                        cx.notify();
+                    });
+                    if shown.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let mut this = Self {
             requests: loader.requests,
             sheets: loader.sheets,
@@ -207,26 +224,8 @@ impl KeySheet {
             Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return self.act(Action::Move(-1), window),
             _ => {}
         }
-        let pasted = match input {
-            Input::Paste => cx.read_from_clipboard().and_then(|item| item.text()),
-            _ => None,
-        };
         let Some(line) = &mut self.line else { return };
-        let outcome = match input {
-            Input::Text(text) => {
-                line.type_text(&text);
-                LineOutcome::Typing
-            }
-            Input::Key(Key::Space | Key::ShiftSpace) => {
-                line.type_text(" ");
-                LineOutcome::Typing
-            }
-            Input::Paste => {
-                line.type_text(&pasted.unwrap_or_default().replace(['\r', '\n'], " "));
-                LineOutcome::Typing
-            }
-            Input::Key(key) => line.press(key),
-        };
+        let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
         match outcome {
             LineOutcome::Typing => self.refresh(false),
             LineOutcome::Cancelled => {
@@ -252,6 +251,7 @@ impl KeySheet {
             }
             Action::First => sheet::first(items),
             Action::Last => sheet::last(items),
+            Action::GoTo(bind) => sheet::step(items, sheet::first(items), bind.saturating_sub(1) as isize),
             Action::Section(forward) => return self.jump_to(sheet::jump(items, self.cursor, forward, false)),
             Action::Place(forward) => return self.jump_to(sheet::jump(items, self.cursor, forward, true)),
             Action::Search => {

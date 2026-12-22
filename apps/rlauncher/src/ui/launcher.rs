@@ -291,8 +291,16 @@ impl LauncherView {
         if !self.stale {
             return;
         }
+        // A rescan or an answer arriving while the user has moved down the list
+        // must not slide another row under the highlight.
+        let kept = self.selected().filter(|_| self.selection.index > 0).map(|item| (item.kind, item.target.clone()));
         self.results = self.results_for(scope);
-        self.selection.clamp(self.results.len());
+        let same =
+            |item: &Item| kept.as_ref().is_some_and(|(kind, target)| item.kind == *kind && item.target == *target);
+        match self.results.iter().position(same) {
+            Some(index) => self.selection.index = index,
+            None => self.selection.clamp(self.results.len()),
+        }
         // A status row is only read, so Enter starts on the first row below it.
         if self.selection.index == 0 {
             self.selection.index = self.results.iter().take_while(|item| item.kind == ItemKind::Status).count();
@@ -401,7 +409,8 @@ impl LauncherView {
             ui.add_space(LIST_GAP);
             for (index, item) in self.results.iter().enumerate() {
                 let is_selected = index == self.selection.index;
-                let response = show_item(ui, theme, icons, item, is_selected);
+                let visible = widgets::next_row_is_visible(ui, row_height(item.kind));
+                let response = show_item(ui, theme, visible.then_some(&mut *icons), item, is_selected);
                 if is_selected && self.selection.scroll_pending {
                     response.scroll_to_me(None);
                 }
@@ -421,8 +430,9 @@ fn row_height(kind: ItemKind) -> f32 {
     if kind == ItemKind::Calculation { ANSWER_ROW_HEIGHT } else { ROW_HEIGHT }
 }
 
-fn show_item(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, item: &Item, selected: bool) -> Response {
-    let icon = icon_cache::source_for_item(item).and_then(|source| icons.get(source));
+/// `icons` is left out for a row out of sight, which needs none.
+fn show_item(ui: &mut Ui, theme: &Theme, icons: Option<&mut IconCache>, item: &Item, selected: bool) -> Response {
+    let icon = icons.zip(icon_cache::source_for_item(item)).and_then(|(icons, source)| icons.get(source));
     // A file's subtitle is its folder, which reads better with `~` for home.
     let detail =
         if item.is_on_disk() { paths::shortened(&item.subtitle) } else { Cow::Borrowed(item.subtitle.as_str()) };
@@ -528,6 +538,16 @@ mod tests {
         view.catalog_changed();
         refresh(&mut view, &smaller);
         assert_eq!(view.selected().unwrap().title, "Alpha");
+    }
+
+    #[test]
+    fn a_rescan_keeps_the_highlight_on_the_row_it_was_on() {
+        let mut view = view_with("");
+        view.move_selection(1);
+        let grown = Catalog { apps: [vec![Item::app("Aardvark", "aa")], catalog().apps].concat(), ..catalog() };
+        view.catalog_changed();
+        refresh(&mut view, &grown);
+        assert_eq!(view.selected().unwrap().title, "Beta");
     }
 
     #[test]

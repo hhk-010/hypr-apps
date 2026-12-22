@@ -77,7 +77,10 @@ impl Folder {
         {
             files.push(chosen.to_owned());
         }
-        files.sort_by(|a, b| natural_order(&sort_key(a), &sort_key(b)));
+        // Each name is lowered once, not twice for every comparison.
+        let mut keyed: Vec<(String, PathBuf)> = files.into_iter().map(|file| (sort_key(&file), file)).collect();
+        keyed.sort_by(|(a, _), (b, _)| natural_order(a, b));
+        let files: Vec<PathBuf> = keyed.into_iter().map(|(_, file)| file).collect();
         let current = chosen.and_then(|chosen| files.iter().position(|file| file == chosen)).unwrap_or(0);
         (!files.is_empty()).then_some(Self { files, current })
     }

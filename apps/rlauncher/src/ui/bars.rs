@@ -1,7 +1,8 @@
 //! The fixed parts of the window: the search bar on top, messages under it,
 //! and the footer with the two views and the keys for the selected row.
 
-use eframe::egui::{Align, Color32, Frame, Id, Layout, RichText, Sense, TextEdit, Ui, Vec2, vec2};
+use eframe::egui::text_edit::TextEditState;
+use eframe::egui::{self, Align, Color32, Frame, Id, Layout, RichText, Sense, TextEdit, Ui, Vec2, vec2};
 
 use super::symbols::{self, Symbol};
 use super::theme::{KEY_CORNER_RADIUS, KEY_GAP, SIDE_PADDING, Theme};
@@ -138,9 +139,12 @@ fn chip(ui: &mut Ui, theme: &Theme, title: &str) {
 fn query_box(ui: &mut Ui, theme: &Theme, bar: &SearchBar, query: &mut String) -> bool {
     // The hint is set in the query's own font, or it would sit above the line.
     let hint = RichText::new(bar.placeholder).font(Theme::query_font()).color(theme.muted);
+    // The master password has a box of its own, so it never enters the
+    // query's undo history, where Ctrl+Z would bring it back in plain text.
+    let id = if bar.secret { Id::unique("password") } else { Id::unique("query") };
     let edit = TextEdit::singleline(query)
         .password(bar.secret)
-        .id(Id::unique("query"))
+        .id(id)
         .hint_text(hint)
         .font(Theme::query_font())
         .text_color(theme.text)
@@ -149,7 +153,19 @@ fn query_box(ui: &mut Ui, theme: &Theme, bar: &SearchBar, query: &mut String) ->
         .lock_focus(true);
     let response = ui.add(edit);
     response.request_focus();
+    if bar.secret {
+        forget_undo_history(ui.ctx(), id);
+    }
     response.changed()
+}
+
+/// egui keeps a text box's earlier texts for Ctrl+Z even when it draws them
+/// as dots, so the password box's are dropped each frame it is drawn.
+fn forget_undo_history(ctx: &egui::Context, id: Id) {
+    if let Some(mut state) = TextEditState::load(ctx, id) {
+        state.clear_undoer();
+        state.store(ctx, id);
+    }
 }
 
 /// Left: the two views, the open one standing out, and the key that swaps
@@ -280,6 +296,34 @@ mod tests {
     #[test]
     fn a_status_row_offers_no_keys() {
         assert!(item_hints(ItemKind::Status).is_empty());
+    }
+
+    /// Draws the search bar holding `text` at `time` seconds, as a frame would.
+    fn draw_bar_at(ctx: &egui::Context, time: f64, secret: bool, text: &str) {
+        let theme = Theme::from(&crate::config::ThemeConfig::default().colours());
+        let bar = SearchBar { chip: None, placeholder: "", secret };
+        let mut query = text.to_owned();
+        let input = egui::RawInput { time: Some(time), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| {
+            search_bar(ui, &theme, &bar, &mut query);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn ctrl_z_cannot_bring_back_a_typed_master_password() {
+        let ctx = egui::Context::default();
+        draw_bar_at(&ctx, 0.0, true, "");
+        for second in 1..5 {
+            draw_bar_at(&ctx, f64::from(second), true, "hunter2");
+        }
+        draw_bar_at(&ctx, 5.0, false, "");
+        for id in [Id::unique("password"), Id::unique("query")] {
+            let Some(state) = TextEditState::load(&ctx, id) else { continue };
+            let mut undoer = state.undoer();
+            let earlier = undoer.undo(&(Default::default(), String::new())).map(|(_, text)| text.clone());
+            assert_ne!(earlier.as_deref(), Some("hunter2"), "{id:?}");
+        }
     }
 
     #[test]

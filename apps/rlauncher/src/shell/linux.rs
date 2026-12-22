@@ -105,9 +105,21 @@ pub fn quoted(word: &str) -> String {
 
 /// Opens the containing folder with the file or folder selected, through the
 /// file manager interface that Nautilus, Dolphin, Thunar and Nemo share. A
-/// file manager without it gets the folder alone.
+/// file manager without it gets the folder alone. A file manager that is
+/// not running yet can take seconds to answer, so it is asked on a thread of
+/// its own and the window does not wait.
 pub fn reveal(path: &str) -> Result<()> {
-    let path = Path::new(path);
+    let path = Path::new(path).to_path_buf();
+    ensure!(path.exists(), "{} does not exist", path.display());
+    thread::spawn(move || {
+        if let Err(problem) = show_in_file_manager(&path) {
+            crate::log::warn(format!("could not show {} in its folder: {problem:#}", path.display()));
+        }
+    });
+    Ok(())
+}
+
+fn show_in_file_manager(path: &Path) -> Result<()> {
     let items = format!("array:string:{}", file_uri(path));
     let method = "org.freedesktop.FileManager1.ShowItems";
     let destination = "--dest=org.freedesktop.FileManager1";
@@ -134,6 +146,11 @@ mod tests {
         let missing = Item::path(Path::new("/no/such/rlauncher-file.xyz"), false);
         assert!(open(&missing).is_err());
         assert!(open(&Item::app("Gone", "/no/such/rlauncher.desktop")).is_err());
+    }
+
+    #[test]
+    fn showing_something_that_does_not_exist_in_its_folder_is_an_error() {
+        assert!(reveal("/no/such/rlauncher-file.xyz").is_err());
     }
 
     #[test]

@@ -90,6 +90,15 @@ struct Queue {
 struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
+    /// The config's part each job is done by, replaced when the config is
+    /// read again; the number of threads stays as it was at the start.
+    setup: Mutex<Arc<Setup>>,
+}
+
+impl Shared {
+    fn setup(&self) -> Arc<Setup> {
+        self.setup.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
 }
 
 /// The pool's sending end. Dropping it stops every thread once it is done
@@ -103,28 +112,40 @@ impl Pool {
     pub fn spawn(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> (Self, Receiver<Reply>) {
         let wake: Wake = Arc::new(wake);
         let (replies, received) = mpsc::channel();
-        let shared = Arc::new(Shared { queue: Mutex::new(Queue::default()), ready: Condvar::new() });
-        let setup = Arc::new(setup);
-        for _ in 0..setup.threads {
-            let (shared, setup, replies, wake) = (shared.clone(), setup.clone(), replies.clone(), wake.clone());
-            thread::spawn(move || work(&shared, &setup, &replies, &*wake));
+        let threads = setup.threads;
+        let setup = Mutex::new(Arc::new(setup));
+        let shared = Arc::new(Shared { queue: Mutex::new(Queue::default()), ready: Condvar::new(), setup });
+        // Fetches may take every thread but one, which is kept for reads.
+        let most_fetching = threads.saturating_sub(1).max(1);
+        for _ in 0..threads {
+            let (shared, replies, wake) = (shared.clone(), replies.clone(), wake.clone());
+            thread::spawn(move || work(&shared, most_fetching, &replies, &*wake));
         }
         let (actions, acts) = mpsc::channel::<Act>();
         {
-            let (open, replies, wake) = (setup.open.clone(), replies.clone(), wake.clone());
+            let (shared, replies, wake) = (shared.clone(), replies.clone(), wake.clone());
             thread::spawn(move || {
                 for act in acts {
                     let hyprland = hyprland::Hyprland::connect().ok();
-                    if replies.send(Reply::Acted(open::run(&act, &open, hyprland.as_ref()))).is_err() {
+                    let acted = open::run(&act, &shared.setup().open, hyprland.as_ref());
+                    if replies.send(Reply::Acted(acted)).is_err() {
                         break;
                     }
                     wake();
                 }
             });
         }
-        let file = setup.agents_file.clone();
-        thread::spawn(move || watch_agents(&file, &replies, &*wake));
+        {
+            let shared = shared.clone();
+            thread::spawn(move || watch_agents(&shared, &replies, &*wake));
+        }
         (Self { shared, actions }, received)
+    }
+
+    /// Does every job from now on by `setup`, a config read again; the
+    /// threads already started stay, however many it asks for.
+    pub fn configure(&self, setup: Setup) {
+        *self.shared.setup.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(setup);
     }
 
     pub fn send(&self, request: Request) {
@@ -159,9 +180,7 @@ enum Job {
     Fetch(PathBuf),
 }
 
-fn work(shared: &Shared, setup: &Setup, replies: &Sender<Reply>, wake: &(dyn Fn() + Send + Sync)) {
-    // Fetches may take every thread but one, which is kept for reads.
-    let most_fetching = setup.threads.saturating_sub(1).max(1);
+fn work(shared: &Shared, most_fetching: usize, replies: &Sender<Reply>, wake: &(dyn Fn() + Send + Sync)) {
     loop {
         let job = {
             let mut queue = shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -181,6 +200,7 @@ fn work(shared: &Shared, setup: &Setup, replies: &Sender<Reply>, wake: &(dyn Fn(
                 queue = shared.ready.wait(queue).unwrap_or_else(|poisoned| poisoned.into_inner());
             }
         };
+        let setup = shared.setup();
         let reply = match job {
             Job::Quick(Request::Find) => Reply::Found(projects::find(&setup.roots, setup.depth)),
             Job::Quick(Request::Read { folder, generation }) => {
@@ -206,15 +226,18 @@ fn work(shared: &Shared, setup: &Setup, replies: &Sender<Reply>, wake: &(dyn Fn(
 
 /// Sends rAgents' sessions whenever its state file changes, and once at the
 /// start, until the window stops listening.
-fn watch_agents(file: &PathBuf, replies: &Sender<Reply>, wake: &(dyn Fn() + Send + Sync)) {
-    let mut last: Option<Option<(SystemTime, u64)>> = None;
+fn watch_agents(shared: &Shared, replies: &Sender<Reply>, wake: &(dyn Fn() + Send + Sync)) {
+    let mut last: Option<(PathBuf, Option<(SystemTime, u64)>)> = None;
     loop {
-        let seen = fs::metadata(file).ok().map(|meta| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len()));
+        // Asked each time, as a config read again may name another file.
+        let file = shared.setup().agents_file.clone();
+        let meta = fs::metadata(&file).ok();
+        let seen = (file, meta.map(|meta| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len())));
         if last.as_ref() != Some(&seen) {
-            last = Some(seen);
-            if replies.send(Reply::Agents(agents::read(file))).is_err() {
+            if replies.send(Reply::Agents(agents::read(&seen.0))).is_err() {
                 return;
             }
+            last = Some(seen);
             wake();
         }
         thread::sleep(AGENTS_EVERY);
@@ -319,6 +342,33 @@ mod tests {
         fs::write(&setup.agents_file, row).unwrap();
         let Reply::Agents(Ok(sessions)) = next(&replies) else { panic!("no sessions") };
         assert_eq!(sessions[0].name, "app-1");
+    }
+
+    #[test]
+    fn a_config_read_again_finds_under_its_roots_and_watches_its_state_file() {
+        let root = tempfile::tempdir().unwrap();
+        let (first, second) = (root.path().join("first"), root.path().join("second"));
+        cloned(&first, "old");
+        cloned(&second, "new");
+        let (pool, replies) = Pool::spawn(setup(&first, 2), || {});
+        assert_eq!(next(&replies), Reply::Agents(Ok(Vec::new())));
+        let moved = setup(&second, 2);
+        let row =
+            r#"{"rows": [{"key": "k", "name": "new-1", "project": "new", "folder": "/p/new", "state": "waiting"}]}"#;
+        fs::write(&moved.agents_file, row).unwrap();
+        pool.configure(moved);
+        pool.send(Request::Find);
+        let mut found = None;
+        let mut sessions = None;
+        while found.is_none() || sessions.is_none() {
+            match next(&replies) {
+                Reply::Found(projects) => found = Some(projects),
+                Reply::Agents(Ok(read)) => sessions = Some(read),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(found.unwrap().iter().map(|project| project.name.as_str()).collect::<Vec<_>>(), ["new"]);
+        assert_eq!(sessions.unwrap()[0].name, "new-1");
     }
 
     /// The dotfiles' own repos.py, where it is checked out beside this

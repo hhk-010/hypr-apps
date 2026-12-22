@@ -25,10 +25,11 @@ gpui_platform_linux = { version = "0.3.0", default-features = false, features = 
 # running copy shows its window through Hyprland, which also takes the
 # workspace and focus changes after a project is opened.
 hyprland = { path = "../../crates/hyprland" }
-resident = { path = "../../crates/resident" }
+resident = { path = "../../crates/resident", features = ["popup"] }
 serde = { version = "1.0.229", features = ["derive"] }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
-toml = "1.2.3"
 # The key reader, the typed line, the palette and the crash message, shared
 # with rTasks, rPDF and rView; not their egui window.
 viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }

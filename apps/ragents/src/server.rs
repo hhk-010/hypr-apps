@@ -4,14 +4,15 @@
 //! mark and plays its chime, and every change is written into the state file.
 //!
 //! One copy runs per home: a lock beside the socket keeps a second from
-//! starting when two hooks find none at once.
+//! starting when two hooks find none at once. A copy started while another
+//! is stopping waits for it to go and takes over.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::board::{Board, Usage};
 use crate::client::{LONGEST, Message};
@@ -23,6 +24,13 @@ use crate::tmux;
 /// How often the state file is brought up to date when no message comes: a
 /// finished session stops showing as done, a quiet one turns idle.
 const TICK: Duration = Duration::from_secs(1);
+/// How long a stopping copy waits for the hooks that reached its socket
+/// before it went.
+const LAST_CALL: Duration = Duration::from_millis(100);
+/// How long a copy that finds the lock held waits for it to be let go. A copy
+/// that is stopping holds it while it takes in its last hooks, and the hook
+/// that started this copy reaches it only if this one then takes over.
+const TAKE_OVER: Duration = Duration::from_millis(500);
 
 /// What a change does outside rAgents, apart for the tests.
 pub trait Effects {
@@ -162,9 +170,7 @@ pub fn now() -> u64 {
 /// Runs the copy for this home until `--stop`. Returns at once, with nothing
 /// to say, when another copy already runs.
 pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(), String> {
-    let Some(mut resident) =
-        resident::Resident::claim(socket).map_err(|error| format!("{}: {error}", socket.display()))?
-    else {
+    let Some(mut resident) = claim(socket)? else {
         return Ok(());
     };
     let (sender, messages) = mpsc::channel();
@@ -180,7 +186,7 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
     });
 
     let (config, problem) = config::load(config_file);
-    let mut config_changed = modified(config_file);
+    let mut config_changed = settings::modified(config_file);
     let mut server = Server::new(state_file, config, problem, System);
     server.settle(now());
     loop {
@@ -193,7 +199,7 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        let changed = modified(config_file);
+        let changed = settings::modified(config_file);
         if changed != config_changed {
             config_changed = changed;
             let (config, problem) = config::load(config_file);
@@ -201,12 +207,30 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
         }
         server.settle(now());
     }
+    // A hook that reached the socket before it went is still taken in, so a
+    // session finishing during `--stop` is not left showing as working. The
+    // lock is held until then, so a copy started for a later hook waits in
+    // `claim` and reads the state file only once this one has written it.
+    let _ = fs::remove_file(socket);
+    while let Ok(message) = messages.recv_timeout(LAST_CALL) {
+        server.take(message, now());
+    }
+    server.settle(now());
     drop(resident);
     Ok(())
 }
 
-fn modified(path: &Path) -> Option<SystemTime> {
-    fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
+/// The lock and the socket, once the lock is free; nothing when another copy
+/// keeps it for longer than `TAKE_OVER`, since that one is running.
+fn claim(socket: &Path) -> Result<Option<resident::Resident>, String> {
+    let started = Instant::now();
+    loop {
+        match resident::Resident::claim(socket).map_err(|error| format!("{}: {error}", socket.display()))? {
+            Some(resident) => return Ok(Some(resident)),
+            None if started.elapsed() >= TAKE_OVER => return Ok(None),
+            None => thread::sleep(Duration::from_millis(20)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -229,6 +253,13 @@ mod tests {
         fn mark(&mut self, pane: &Pane, state: Option<State>) {
             self.marks.push((pane.pane.clone(), state));
         }
+    }
+
+    /// A hook from outside tmux, for a real copy, whose marks would land on
+    /// the real tmux.
+    fn unplaced(name: &str) -> Message {
+        let Message::Hook { event, .. } = hook(name, None) else { unreachable!() };
+        Message::Hook { event, place: Place::default() }
     }
 
     fn hook(name: &str, notification: Option<&str>) -> Message {
@@ -308,6 +339,20 @@ mod tests {
     }
 
     #[test]
+    fn the_same_limits_read_again_leave_the_state_file_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("state.json");
+        let mut server = Server::new(path.clone(), Config::default(), None, Recorded::default());
+        let usage = br#"{"rate_limits":{"five_hour":{"used_percentage":12.5,"resets_at":9999999999}}}"#;
+        server.take(crate::client::usage_message(usage, 1_000).unwrap(), 1_000);
+        server.settle(1_000);
+        let first = fs::read_to_string(&path).unwrap();
+        server.take(crate::client::usage_message(usage, 1_300).unwrap(), 1_300);
+        server.settle(1_300);
+        assert_eq!(fs::read_to_string(&path).unwrap(), first);
+    }
+
+    #[test]
     fn a_forgotten_session_loses_its_mark() {
         let folder = tempfile::tempdir().unwrap();
         let mut server = Server::new(folder.path().join("state.json"), Config::default(), None, Recorded::default());
@@ -331,16 +376,52 @@ mod tests {
             thread::spawn(move || serve(&socket, state, &config))
         };
         let mut tries = 0;
-        while crate::client::send(&socket, &hook("Stop", None)).is_err() {
+        while crate::client::send(&socket, &unplaced("Stop")).is_err() {
             tries += 1;
             assert!(tries < 100, "the copy never answered");
             thread::sleep(Duration::from_millis(20));
         }
-        // A second copy finds the lock held and leaves at once.
+        // A second copy finds the lock kept and leaves.
         assert_eq!(serve(&socket, state.clone(), &config), Ok(()));
         crate::client::send(&socket, &Message::Stop).unwrap();
+        // One that comes in while the copy stops is taken in all the same.
+        let late = crate::client::send(&socket, &unplaced("UserPromptSubmit"));
         running.join().unwrap().unwrap();
-        assert_eq!(board(&state).rows[0].state, crate::board::Shown::Done);
+        let shown = if late.is_ok() { crate::board::Shown::Working } else { crate::board::Shown::Done };
+        assert_eq!(board(&state).rows[0].state, shown);
         assert!(!socket.exists());
+    }
+
+    #[test]
+    fn a_copy_started_while_another_stops_takes_over_once_it_has_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("rAgents.sock");
+        let state = folder.path().join("state.json");
+        let config = folder.path().join("config.toml");
+        fs::write(&config, "[chimes]\nplay = false\n").unwrap();
+        let start = || {
+            let (socket, state, config) = (socket.clone(), state.clone(), config.clone());
+            thread::spawn(move || serve(&socket, state, &config))
+        };
+        let first = start();
+        let mut tries = 0;
+        while crate::client::send(&socket, &unplaced("UserPromptSubmit")).is_err() {
+            tries += 1;
+            assert!(tries < 100, "the first copy never answered");
+            thread::sleep(Duration::from_millis(20));
+        }
+        // Started for a hook that found no socket while the first was stopping.
+        let second = start();
+        crate::client::send(&socket, &Message::Stop).unwrap();
+        first.join().unwrap().unwrap();
+        let mut tries = 0;
+        while crate::client::send(&socket, &unplaced("Stop")).is_err() {
+            tries += 1;
+            assert!(tries < 100, "the second copy never took over");
+            thread::sleep(Duration::from_millis(20));
+        }
+        crate::client::send(&socket, &Message::Stop).unwrap();
+        second.join().unwrap().unwrap();
+        assert_eq!(board(&state).rows[0].state, crate::board::Shown::Done);
     }
 }

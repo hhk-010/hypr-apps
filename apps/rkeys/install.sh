@@ -4,7 +4,8 @@
 # puts it in the app menu and the launcher. Run it again after a change to
 # update the installed copy.
 #
-# --uninstall removes the program, the link and the desktop entry.
+# --uninstall stops the installed copy and removes the program, the link and
+# the desktop entry.
 set -eu
 
 name=rKeys
@@ -17,8 +18,20 @@ link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
 
+# Stops the installed copy if it runs, so the popup key starts the new one: a
+# copy started as $link or as $program runs $program, and every other rKeys
+# (a development build) is left alone.
+stop_installed() {
+    for pid in $(pgrep -x "$name" 2>/dev/null); do
+        case "$(readlink "/proc/$pid/exe" 2>/dev/null)" in
+            "$program" | "$program (deleted)") kill "$pid" 2>/dev/null || true ;;
+        esac
+    done
+}
+
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
+    stop_installed
     rm -f "$entry" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
@@ -38,20 +51,28 @@ if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
 fi
 
 # Copying over a running program would change the file under it, so it is
-# written beside its place and then renamed onto it; an open rKeys keeps the old one.
+# written beside its place and then renamed onto it.
 mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
+# The running copy keeps the old program until it stops, and every later start
+# would hand over to it.
+stop_installed
 
-# StartupWMClass matches the window's app id, so the dock groups an open
-# window under its entry.
+# Quoted only when the path needs it: outside a desktop environment xdg-open
+# takes Exec's first word as it stands. StartupWMClass matches the window's app
+# id, so the dock groups an open window under its entry.
+case "$program" in
+    *[!A-Za-z0-9/._+-]*) exec_program="\"$program\"" ;;
+    *) exec_program="$program" ;;
+esac
 cat >"$entry" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=$name
 GenericName=Keys
 Comment=Every key of Hyprland, the leader and tmux, searchable
-Exec="$program"
+Exec=$exec_program
 Terminal=false
 Categories=Utility;
 Keywords=keybinds;shortcuts;hotkeys;cheatsheet;

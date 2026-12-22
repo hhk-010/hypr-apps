@@ -4,10 +4,12 @@
 //! takes the sheet whenever the thread wakes it.
 
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::Duration;
 
 use hyprland::Hyprland;
 
@@ -136,10 +138,36 @@ fn server_notes(program: &str, config: &[tmux::Note]) -> Option<Vec<tmux::Note>>
     answered.then_some(notes)
 }
 
-/// What `program` prints, if it runs and succeeds.
+/// How long tmux has to answer. A server that hangs (a pane holding its
+/// lock) would otherwise keep the whole sheet, Hyprland's places too, from
+/// ever arriving, and `r` would never be heard again.
+const TMUX_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// What `program` prints, if it runs and succeeds within `TMUX_TIMEOUT`; one
+/// that takes longer is killed and counts as having failed.
 fn run(program: &str, arguments: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(arguments).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    let mut child = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (send, read) = mpsc::channel();
+    // Read on a thread, so a full pipe cannot stall the child while we wait.
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        let _ = send.send(bytes);
+    });
+    let Ok(bytes) = read.recv_timeout(TMUX_TIMEOUT) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let status = child.wait().ok()?;
+    status.success().then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]
@@ -232,6 +260,18 @@ mod tests {
         let binds: Vec<&str> =
             sheet.parts[0].sections.iter().flat_map(|section| &section.binds).map(|bind| bind.desc.as_str()).collect();
         assert_eq!(binds, ["The prefix: tap it, then the key", "Split side by side", "Go to window 1"]);
+    }
+
+    #[test]
+    fn a_tmux_that_never_answers_is_given_up_on_and_the_config_decides() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut sources = sources(folder.path(), None, None);
+        sources.places = vec![Place::Tmux];
+        fs::write(folder.path().join("tmux"), "#!/bin/sh\nexec sleep 30\n").unwrap();
+        let started = std::time::Instant::now();
+        let sheet = read(&sources);
+        assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
+        assert!(sheet.parts[0].trouble.is_none() && sheet.parts[0].count() > 10, "{sheet:#?}");
     }
 
     #[test]

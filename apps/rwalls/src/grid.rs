@@ -46,6 +46,15 @@ pub fn wanted(rows: Range<usize>, columns: usize, count: usize, short: bool) -> 
     order
 }
 
+/// The tiles whose thumbnails are worth keeping while `rows` are on screen:
+/// those, and up to `around` tiles before and after them.
+pub fn kept(rows: Range<usize>, columns: usize, count: usize, around: usize) -> Range<usize> {
+    let columns = columns.max(1);
+    let start = (rows.start * columns).saturating_sub(around).min(count);
+    let end = (rows.end * columns).saturating_add(around).min(count);
+    start..end.max(start)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +88,14 @@ mod tests {
         );
         assert_eq!(wanted(0..2, 3, 7, true), [0, 1, 2, 3, 4, 5, 6]);
         assert_eq!(wanted(0..1, 3, 8, true), [0, 1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn thumbnails_are_kept_only_near_the_rows_on_screen() {
+        // Rows 50 to 52 of 4 tiles, of 800: tiles 200 to 211, and 96 either side.
+        assert_eq!(kept(50..53, 4, 800, 96), 104..308);
+        assert_eq!(kept(0..3, 4, 800, 96), 0..108);
+        assert_eq!(kept(198..200, 4, 800, 96), 696..800);
+        assert_eq!(kept(0..3, 4, 0, 96), 0..0);
     }
 }

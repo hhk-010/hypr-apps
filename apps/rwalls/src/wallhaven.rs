@@ -106,6 +106,9 @@ pub struct Search {
     pub at_least: String,
     /// The page shown, from one.
     pub page: u32,
+    /// Wallhaven's shuffle for Random, from its first page, so the pages after
+    /// it continue the same shuffle rather than drawing a new one each time.
+    pub seed: Option<String>,
 }
 
 impl Search {
@@ -129,6 +132,7 @@ impl Search {
             ratio: config.ratio.clone(),
             at_least: config.at_least.clone(),
             page: 1,
+            seed: None,
         }
     }
 
@@ -140,13 +144,13 @@ impl Search {
             None => count - 1,
         };
         self.categories = CATEGORY_SETS[next as usize];
-        self.page = 1;
+        self.restart();
     }
 
     pub fn cycle_sorting(&mut self, step: i32) {
         let at = SORTINGS.iter().position(|sorting| *sorting == self.sorting).unwrap_or(0) as i32;
         self.sorting = SORTINGS[(at + step).rem_euclid(SORTINGS.len() as i32) as usize];
-        self.page = 1;
+        self.restart();
     }
 
     /// `o`: random has no order, so it only shuffles again.
@@ -154,7 +158,13 @@ impl Search {
         if self.sorting != Sorting::Random {
             self.order = if self.order == Order::Desc { Order::Asc } else { Order::Desc };
         }
+        self.restart();
+    }
+
+    /// Back to the first page of a new search, shuffled afresh for Random.
+    pub fn restart(&mut self) {
         self.page = 1;
+        self.seed = None;
     }
 
     pub fn category_names(&self) -> String {
@@ -194,6 +204,9 @@ impl Search {
         }
         if let Some(ratio) = self.ratio_parameter(monitor) {
             parameters.push(format!("ratios={ratio}"));
+        }
+        if let Some(seed) = self.seed.as_deref().filter(|_| self.sorting == Sorting::Random && self.page > 1) {
+            parameters.push(format!("seed={}", url_encode(seed)));
         }
         format!("{}/search?{}", base.trim_end_matches('/'), parameters.join("&"))
     }
@@ -371,6 +384,8 @@ pub struct Page {
     pub wallpapers: Vec<Wallpaper>,
     /// Pages there are, as the window counts them.
     pub pages: u32,
+    /// The shuffle Wallhaven answered a Random search with.
+    pub seed: Option<String>,
 }
 
 /// An id goes into file names, so anything but a short plain token is refused
@@ -396,14 +411,30 @@ pub fn read_page(body: &str, search: &Search, monitor: Option<&Monitor>) -> Resu
         .filter(|wallpaper| is_safe_id(&wallpaper.id) && !wallpaper.path.is_empty())
         .filter(|wallpaper| wallpaper.size().is_none_or(|size| search.ratio_fits(size, monitor)))
         .collect();
-    Ok(Page { wallpapers, pages })
+    let seed = answer["meta"]["seed"].as_str().filter(|seed| !seed.is_empty()).map(str::to_owned);
+    Ok(Page { wallpapers, pages, seed })
 }
 
-/// The agent every call to Wallhaven goes through: failures are read, not
+/// The agent searches and thumbnails go through: failures are read, not
 /// thrown, since Wallhaven says why in its body.
 pub fn agent() -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .user_agent("rWalls")
+        .build();
+    config.into()
+}
+
+/// The agent full pictures come through. A large PNG on a slow link takes
+/// longer than a search's 30 seconds to arrive, and one cut off starts again
+/// from nothing, so only connecting and the answer's start are limited, and
+/// the body gets ten minutes.
+pub fn picture_agent() -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(600)))
         .http_status_as_error(false)
         .user_agent("rWalls")
         .build();
@@ -527,6 +558,22 @@ mod tests {
         assert!(address.ends_with("&ratios=landscape"), "{address}");
         search.at_least = "2560x1440".to_owned();
         assert!(search.address("http://w", None, false).contains("&atleast=2560x1440"));
+    }
+
+    #[test]
+    fn later_pages_of_random_continue_the_shuffle_its_first_page_began() {
+        let mut search = search();
+        search.sorting = Sorting::Random;
+        let mut body = answer(vec![result("abcdef", "1920x1080")], 5);
+        body["meta"]["seed"] = json!("Xy12Ab");
+        let page = read_page(&body.to_string(), &search, None).unwrap();
+        assert_eq!(page.seed.as_deref(), Some("Xy12Ab"));
+        search.seed = page.seed;
+        assert!(!search.address("http://w", None, false).contains("seed="), "the first page is shuffled afresh");
+        search.page = 2;
+        assert!(search.address("http://w", None, false).ends_with("&seed=Xy12Ab"));
+        search.flip_order();
+        assert_eq!((search.page, search.seed.as_deref()), (1, None), "o shuffles again");
     }
 
     #[test]

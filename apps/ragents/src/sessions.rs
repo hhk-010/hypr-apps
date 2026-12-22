@@ -127,7 +127,7 @@ const MAIN_AGENT: &str = "main";
 /// your input" reminder after a finished reply does not.
 const BLOCKING_NOTIFICATIONS: [&str; 2] = ["permission_prompt", "elicitation_dialog"];
 /// Tools that put a question or a plan in front of you and wait for the answer.
-const QUESTION_TOOLS: [&str; 2] = ["AskUserQuestion", "ExitPlanMode"];
+pub const QUESTION_TOOLS: [&str; 2] = ["AskUserQuestion", "ExitPlanMode"];
 /// The longest prompt line kept, in characters.
 const PROMPT_LENGTH: usize = 120;
 
@@ -298,7 +298,7 @@ fn folder_name(folder: &str) -> String {
     folder.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned()
 }
 
-fn first_line(prompt: &str) -> Option<String> {
+pub fn first_line(prompt: &str) -> Option<String> {
     let line = prompt.lines().map(str::trim).find(|line| !line.is_empty())?;
     let mut kept: String = line.chars().take(PROMPT_LENGTH).collect();
     if line.chars().count() > PROMPT_LENGTH {

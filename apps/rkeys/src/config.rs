@@ -2,8 +2,7 @@
 //! `config.default.toml`, and a broken one never stops rKeys: the defaults
 //! stand in and the status line says what was wrong.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 
@@ -59,39 +58,20 @@ impl Default for Tmux {
 }
 
 /// The config in `path`, written there first if missing, and what was wrong
-/// with it if it could not be read.
+/// with it, line and all, if it could not be read.
 pub fn load(path: &Path) -> (Config, Option<String>) {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(path, DEFAULT_FILE));
-            let problem = written.err().map(|error| format!("Could not write {}: {error}", path.display()));
-            return (Config::default(), problem);
-        }
-        Err(error) => return (Config::default(), Some(format!("Could not read {}: {error}", path.display()))),
-    };
-    match toml::from_str(&text) {
-        Ok(config) => (config, None),
-        Err(error) => (Config::default(), Some(format!("config.toml: {}", error.message()))),
-    }
-}
-
-/// A path from the config, with `~/` standing for the home folder.
-pub fn expand(path: &str, home: &Path) -> PathBuf {
-    match path.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None if path == "~" => home.to_owned(),
-        None => PathBuf::from(path),
-    }
+    settings::load(path, DEFAULT_FILE)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
     fn the_default_file_matches_the_defaults() {
-        assert_eq!(toml::from_str::<Config>(DEFAULT_FILE).unwrap(), Config::default());
+        assert_eq!(settings::parse::<Config>(DEFAULT_FILE).unwrap(), Config::default());
     }
 
     #[test]
@@ -119,12 +99,5 @@ mod tests {
         fs::write(&path, "places = [\"tmux\"]\n").unwrap();
         let (config, problem) = load(&path);
         assert_eq!((config.places, config.tmux.program, problem), (vec![Place::Tmux], "tmux".to_owned(), None));
-    }
-
-    #[test]
-    fn a_tilde_is_the_home_folder() {
-        let home = Path::new("/home/someone");
-        assert_eq!(expand("~/.tmux.conf", home), Path::new("/home/someone/.tmux.conf"));
-        assert_eq!(expand("/etc/tmux.conf", home), Path::new("/etc/tmux.conf"));
     }
 }

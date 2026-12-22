@@ -2,7 +2,16 @@
 name = "resident"
 version = "0.1.0"
 edition = "2024"
-description = "One running copy per user, reached through a Unix socket: rAgents, rDictate and rTasks."
+description = "One running copy per user, reached through a Unix socket: rAgents, rDictate, rTasks, rServers, rProjects, rKeys and rWalls."
+
+[features]
+# `resident::popup`: a later start of a popup hands over to the running copy,
+# which shows its window through Hyprland and tells it on an async channel.
+popup = ["dep:async-channel", "dep:hyprland"]
+
+[target.'cfg(unix)'.dependencies]
+async-channel = { version = "2.5.0", optional = true }
+hyprland = { path = "../hyprland", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"

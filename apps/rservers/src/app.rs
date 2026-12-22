@@ -23,7 +23,7 @@ use crate::footer::{self, Context as Hints};
 use crate::jobs;
 use crate::keys::{Action, Input, Keys, input_of};
 use crate::open::page_of;
-use crate::servers::Servers;
+use crate::servers::{Places, Servers};
 use crate::worker::{Ask, Reply, Worker};
 
 /// The palette's green, for a server that is on: the viewers have no green of
@@ -54,12 +54,15 @@ struct Running {
 pub struct Threads {
     pub worker: Worker,
     pub woken: async_channel::Receiver<()>,
-    /// A later start, once its window has been shown (`instance`).
+    /// A later start, once its window has been shown (`resident::popup`).
     pub shown: Option<async_channel::Receiver<()>>,
 }
 
 pub struct ServerWindow {
     config: Config,
+    /// Read again when the window is shown, if it changed: the running copy
+    /// may stay up for days.
+    config_file: settings::Watched,
     home: PathBuf,
     worker: Worker,
     servers: Option<Servers>,
@@ -88,16 +91,26 @@ impl ServerWindow {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // Out of view, nobody reads the rounds, so the schedule waits for it.
         cx.observe_window_activation(window, |this, window, _| {
             if window.is_window_active() {
+                this.read_config_again();
+                this.worker.ask(Ask::Shown);
                 this.ask_if_stale();
+            } else {
+                this.worker.ask(Ask::Hidden);
             }
         })
         .detach();
         if let Some(shown) = threads.shown {
             cx.spawn_in(window, async move |this, cx| {
                 while shown.recv().await.is_ok() {
-                    if this.update(cx, |this, _| this.ask_if_stale()).is_err() {
+                    let shown = |this: &mut Self, _: &mut Context<Self>| {
+                        this.read_config_again();
+                        this.worker.ask(Ask::Shown);
+                        this.ask_if_stale();
+                    };
+                    if this.update(cx, shown).is_err() {
                         break;
                     }
                 }
@@ -115,6 +128,7 @@ impl ServerWindow {
         .detach();
         Self {
             config,
+            config_file: settings::Watched::new(crate::paths::config_file()),
             home,
             worker: threads.worker,
             servers: None,
@@ -131,6 +145,19 @@ impl ServerWindow {
             rows_on_screen: 8,
             focus,
         }
+    }
+
+    /// An edited config applies at once: the servers are asked again where
+    /// and as often as it now says, and the status line says it was read.
+    fn read_config_again(&mut self) {
+        let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
+        self.worker.configure(Places::of(&config, &self.home), config.asking.every());
+        self.asking = true;
+        self.config = config;
+        self.message = Some(match problem {
+            Some(problem) => Message::Problem(problem),
+            None => Message::Note("config.toml read again".to_owned()),
+        });
     }
 
     /// The window came back into view: an old answer is asked again.
@@ -186,6 +213,10 @@ impl ServerWindow {
                     (false, None) => Message::Problem(format!("{label} failed")),
                 });
             }
+            Reply::Refused(problem) => {
+                self.running = None;
+                self.message = Some(Message::Problem(problem));
+            }
             Reply::Opened(Ok(())) => {}
             Reply::Opened(Err(problem)) => {
                 self.message = Some(Message::Problem(format!("Couldn't open the page: {problem}")))
@@ -231,30 +262,13 @@ impl ServerWindow {
 
     fn type_into_line(&mut self, input: Input, shown: &[Row], window: &mut Window, cx: &mut Context<Self>) {
         // While searching, the rows still move under the line.
-        if let Input::Key(Key::Ctrl(letter @ ('j' | 'k' | 'n' | 'p'))) = input {
-            let step = if matches!(letter, 'j' | 'n') { 1 } else { -1 };
-            return self.act(Action::Move(step), shown, window);
+        match input {
+            Input::Key(Key::Ctrl('j' | 'n') | Key::Down) => return self.act(Action::Move(1), shown, window),
+            Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return self.act(Action::Move(-1), shown, window),
+            _ => {}
         }
-        let pasted = match input {
-            Input::Paste => cx.read_from_clipboard().and_then(|item| item.text()),
-            _ => None,
-        };
         let Some(line) = &mut self.line else { return };
-        let outcome = match input {
-            Input::Text(text) => {
-                line.type_text(&text);
-                LineOutcome::Typing
-            }
-            Input::Key(Key::Space | Key::ShiftSpace) => {
-                line.type_text(" ");
-                LineOutcome::Typing
-            }
-            Input::Paste => {
-                line.type_text(&pasted.unwrap_or_default().replace(['\r', '\n'], " "));
-                LineOutcome::Typing
-            }
-            Input::Key(key) => line.press(key),
-        };
+        let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
         match outcome {
             LineOutcome::Typing => self.move_to(0),
             LineOutcome::Cancelled => {
@@ -297,6 +311,7 @@ impl ServerWindow {
             }
             Action::First => self.move_to(0),
             Action::Last => self.move_to(last),
+            Action::GoTo(row) => self.move_to(row.saturating_sub(1).min(last)),
             Action::Search => {
                 self.message = None;
                 self.line = Some(TypedLine { kind: (), text: self.query.clone() });
@@ -329,6 +344,13 @@ impl ServerWindow {
                     Err(problem) => self.message = Some(Message::Problem(problem)),
                 }
             }
+            Action::Cancel => match &mut self.running {
+                Some(running) => {
+                    running.said = Some("stopping".to_owned());
+                    self.worker.cancel();
+                }
+                None => self.message = Some(Message::Note("No command is running".to_owned())),
+            },
             Action::Refresh => {
                 if !self.asking {
                     self.worker.ask(Ask::Now);
@@ -521,7 +543,7 @@ impl Render for ServerWindow {
         }
         let (left, colour, typing, right) = self.status(&shown);
         let page = shown.get(self.cursor).is_none_or(|row| page_of(row.server, &self.config).is_some());
-        let hints = footer::hints(self.hints(&shown), page);
+        let hints = footer::hints(self.hints(&shown), page, self.running.is_some());
         let view = if shown.is_empty() {
             note("Nothing matches the search", MUTED)
         } else {
@@ -606,14 +628,18 @@ fn item_row(row: &Row) -> Div {
 }
 
 /// The state as a dot: filled while it runs, a ring while it is off, and a
-/// slow pulse while it is in use or being asked.
+/// slow pulse while it is in use or being asked. The pulse is capped at a few
+/// frames a second: each frame of it draws the whole window again.
 fn dot(index: usize, state: State) -> AnyElement {
     let base = div().flex_none().size(px(10.0)).rounded_full();
     let pulse = |dot: Div, colour: u32| {
         dot.bg(rgb(colour))
             .with_animation(
                 ("pulse", index),
-                Animation::new(Duration::from_millis(2200)).repeat().with_easing(pulsating_between(0.35, 1.0)),
+                Animation::new(Duration::from_millis(2200))
+                    .repeat()
+                    .with_easing(pulsating_between(0.35, 1.0))
+                    .with_max_fps(15.0),
                 |dot, delta| dot.opacity(delta),
             )
             .into_any_element()

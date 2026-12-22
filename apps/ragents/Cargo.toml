@@ -17,11 +17,17 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 # The socket to the running copy, shared with rDictate.
 resident = { path = "../../crates/resident" }
 eframe = { version = "0.37.0", default-features = false, features = ["glow"] }
+# Focusing the terminal after Enter, shared with rLauncher and the GPUI apps.
+hyprland = { path = "../../crates/hyprland" }
 serde = { version = "1.0.229", features = ["derive"] }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
-toml = "1.2.3"
 # The keys, the bars, the palette and the window, shared with rPDF, rView and rShelf.
 viewer = { path = "../../crates/viewer", default-features = false, features = ["egui"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+hyprland = { path = "../../crates/hyprland", features = ["fake"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

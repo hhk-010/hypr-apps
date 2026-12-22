@@ -5,6 +5,8 @@ edition = "2024"
 description = "Todoist's API (v1) as far as rTasks and rLauncher use it."
 
 [dependencies]
+# A due time read on the local clock.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # HTTPS with rustls, whose provider (ring) each program installs at start:

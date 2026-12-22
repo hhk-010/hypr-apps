@@ -283,8 +283,10 @@ A `list` runs through `sh` on Linux and `cmd` on Windows, on a thread of its
 own and again each time the keyword starts, so tmux's sessions are always the
 current ones. The item reaches `run` quoted, and a line that is a full path is
 shown as a name and its folder. If the command prints nothing and fails, the
-window shows what it said. The two Linux defaults open a new Ghostty window;
-change that in `run` if your terminal is another:
+window shows what it said. A list stops at 10,000 lines, and a command still
+running after 10 seconds is stopped with what it printed so far. The two
+Linux defaults open a new Ghostty window; change that in `run` if your
+terminal is another:
 
 ```toml
 [[keywords]]
@@ -305,7 +307,8 @@ word, when you press `Enter`. rLauncher waits for it on a thread and keeps the
 window open: once it has worked, what you typed is cleared and the last line it
 printed shows under the search bar, so the next one can be typed straight
 away; if it fails, what you typed stays and the window shows what it said on
-stderr. This notes an expense in the vault:
+stderr. A command still running after 30 seconds is stopped, and the window
+says it took too long. This notes an expense in the vault:
 
 ```toml
 [[keywords]]
@@ -441,6 +444,8 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `src/web.rs`           | The row that takes a query to the browser             |
 | `src/keywords.rs`      | Keywords: reading them, typing them, what they list   |
 | `src/accounts.rs`      | Bitwarden and Todoist, for `pw` and `todo`            |
+| `src/item.rs`          | A result row and its kinds                            |
+| `src/usage.rs`         | How often each item is opened                         |
 | `src/shell.rs`         | Opening apps, files, folders and addresses            |
 | `src/system.rs`        | Lock, sleep, restart, shut down, sign out, empty bin  |
 | `src/battery.rs`       | The battery's charge and time left, for `power`       |
@@ -449,6 +454,8 @@ that uses it: `apps.rs` holds what both share and picks `apps/win32.rs` or
 | `noctalia/`            | The template Noctalia fills in with its palette       |
 | `src/clipboard/`       | Reading, storing and writing clipboard entries        |
 | `src/hotkey.rs`        | Global hotkeys and messages from a second process     |
+| `src/events.rs`        | The messages every thread sends the window            |
+| `src/log.rs`           | The log file, and panics written to it                |
 | `src/icons.rs`         | Fetching icons on a background thread                 |
 | `src/window.rs`        | Placing, showing and hiding the window, and pasting   |
 | `src/ui/`              | The window: the two views, drawing, keys              |
@@ -481,7 +488,10 @@ A launcher passes its environment to everything it opens. So at start rLauncher
 drops what it inherited and takes the environment a new sign-in gets, as
 Explorer's programs do. That makes it safe to start from any terminal or script:
 the shell's private variables and an out-of-date `PATH` do not reach the
-programs you open. Only `RLAUNCHER_HOME` is carried over.
+programs you open. Only `RLAUNCHER_HOME` is carried over. On Linux it keeps the
+environment it was started with, which is the session's: Hyprland starts it at
+sign-in, and `install.sh` starts it through Hyprland too, falling back on its
+own terminal only outside Hyprland.
 
 ## Linux and Hyprland
 
@@ -492,9 +502,11 @@ needs adding to Hyprland's config for it to work:
 - **Hotkeys.** A Wayland program cannot grab keys, so rLauncher asks Hyprland
   to bind each hotkey to `rLauncher --launcher` or `rLauncher --clipboard`,
   which hands over to the running copy through a socket in
-  `$XDG_RUNTIME_DIR`. A reload of Hyprland's config drops such binds, so
-  rLauncher listens for reloads and binds them again. The binds outlive
-  rLauncher, so after Quit the hotkey starts it again. Each bind is described
+  `$XDG_RUNTIME_DIR`. A lock beside the socket keeps two copies started at
+  once, by two quick presses, from both going on to run. A reload of
+  Hyprland's config drops such binds, so rLauncher listens for reloads and
+  binds them again. The binds outlive rLauncher, so after Quit the hotkey
+  starts it again. Each bind is described
   as rLauncher's, so a restart replaces the binds it made before instead of
   adding a second set, which would toggle the window twice per key press. A key
   that something else has bound, in `hyprland.lua` or by another copy, is left

@@ -3,8 +3,9 @@
 //! reads its config as Lua, and so does its socket: binds, window rules and
 //! dispatchers are Lua expressions, sent with `eval` or `dispatch`.
 //!
-//! rLauncher was first; rTasks uses it to show its window when it is started
-//! again. Unix only: on other systems the crate is empty.
+//! rLauncher was first; rTasks, rServers, rProjects, rKeys, rWalls, rAgents
+//! and rDictate use it too (`grep -l hyprland apps/*/Cargo.toml` lists them), so a change here needs
+//! all their tests. Unix only: on other systems the crate is empty.
 #![cfg(unix)]
 
 use std::env;
@@ -162,7 +163,9 @@ pub fn lua_string(text: &str) -> String {
             '\'' => literal.push_str(r"\'"),
             '\n' => literal.push_str(r"\n"),
             '\r' => literal.push_str(r"\r"),
-            '\0' => literal.push_str(r"\0"),
+            // Lua's decimal escape takes up to three digits, so a short `\0`
+            // would swallow digits after it.
+            '\0' => literal.push_str(r"\000"),
             _ => literal.push(character),
         }
     }
@@ -225,6 +228,7 @@ mod tests {
         assert_eq!(lua_string("plain"), "'plain'");
         assert_eq!(lua_string(r"it's C:\x"), r"'it\'s C:\\x'");
         assert_eq!(lua_string("two\nlines"), r"'two\nlines'");
+        assert_eq!(lua_string("a\u{0}12"), r"'a\00012'");
     }
 
     #[test]

@@ -128,8 +128,7 @@ fn read(
         .saturating_add(IMAGE_HEADER_ALLOWANCE)
         .min(usize::MAX as u64);
     let Some(bytes) = receive(image_type, max_bytes as usize)? else { return Ok(None) };
-    let image = image::load_from_memory(&bytes).context("the copied picture could not be read")?;
-    Ok(Some(Captured::Image(image.into_rgba8())))
+    formats::read_picture(bytes, limits).context("the copied picture could not be read")
 }
 
 /// PNG keeps transparency, so it is preferred; BMP is the other kind the

@@ -29,6 +29,10 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("Enter", "Obsidian"),
             ("S", "sync AniList"),
             ("q", "quit"),
+            // The rarer keys come last, for a wide window: the bar drops what does not fit.
+            ("R", "read again"),
+            (":", "command"),
+            ("Esc", "clear"),
         ],
         Context::Searching => vec![("Enter", "keep the search"), ("Esc", "cancel")],
         Context::Scoring => vec![("Enter", "set the score, 0 for none"), ("Esc", "cancel")],
@@ -42,9 +46,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_grid_starts_with_moving_and_ends_with_quit() {
+    fn the_grid_starts_with_moving_and_names_quit_before_the_rarer_keys() {
         let keys: Vec<&str> = hints(Context::Grid).into_iter().map(|(key, _)| key).collect();
-        assert_eq!((keys[0], keys.last().copied()), ("h j k l", Some("q")));
+        let quit = keys.iter().position(|key| *key == "q").unwrap();
+        assert_eq!(keys[0], "h j k l");
+        assert!(["R", ":", "Esc"].iter().all(|key| keys[quit..].contains(key)));
     }
 
     #[test]

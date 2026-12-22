@@ -8,8 +8,10 @@
 //! ring's as the process default before the first call.
 
 use std::fmt;
+use std::sync::OnceLock;
 use std::time::Duration;
 
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
 
 pub const API: &str = "https://api.todoist.com/api/v1";
@@ -135,13 +137,34 @@ pub struct Filter {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Due {
-    /// `2026-12-21`, or with a time, `2026-12-21T17:00:00`.
+    /// `2026-12-21`, or with a time, `2026-12-21T17:00:00`; a time fixed to a
+    /// time zone comes in UTC, `2026-12-21T14:00:00Z`. [`Due::here`] reads it.
     pub date: String,
     /// Todoist's own words for it: "every monday", "18 Dec".
     #[serde(default)]
     pub string: String,
     #[serde(default)]
     pub is_recurring: bool,
+}
+
+impl Due {
+    /// The day it is due on this machine's clock, and the time if it has one.
+    pub fn here(&self) -> Option<(NaiveDate, Option<NaiveTime>)> {
+        self.in_zone(&Local)
+    }
+
+    /// The day and time it is due on the clock of `zone`. A time fixed to a
+    /// time zone comes in UTC and may fall on another day there; a floating
+    /// date or time is the same on every clock.
+    pub fn in_zone(&self, zone: &impl TimeZone) -> Option<(NaiveDate, Option<NaiveTime>)> {
+        if self.date.ends_with('Z') {
+            let at = DateTime::parse_from_rfc3339(&self.date).ok()?.with_timezone(zone).naive_local();
+            return Some((at.date(), Some(at.time())));
+        }
+        let day = NaiveDate::parse_from_str(self.date.get(..10)?, "%Y-%m-%d").ok()?;
+        let time = self.date.get(11..16).and_then(|time| NaiveTime::parse_from_str(time, "%H:%M").ok());
+        Some((day, time))
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -205,8 +228,7 @@ pub struct Todoist {
 impl Todoist {
     /// The API at `api`: `API`, or a fake one in tests.
     pub fn at(api: &str, token: String) -> Self {
-        let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build();
-        Self { agent: config.into(), api: api.trim_end_matches('/').to_owned(), token }
+        Self { agent: shared_agent(), api: api.trim_end_matches('/').to_owned(), token }
     }
 
     fn authorization(&self) -> String {
@@ -284,6 +306,16 @@ impl Todoist {
     }
 }
 
+/// One agent for every `Todoist`, so its connections are kept and reused: the
+/// callers make a `Todoist` per call, and a load is a dozen calls, each of which
+/// would otherwise open its own TLS connection. Clones share the pool.
+fn shared_agent() -> ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into())
+        .clone()
+}
+
 /// The task's page in Todoist, which opens the app or the website.
 pub fn task_address(id: &str) -> String {
     format!("https://app.todoist.com/app/task/{id}")
@@ -297,6 +329,22 @@ mod tests {
 
     fn body(request: &Request) -> serde_json::Value {
         serde_json::from_str(&request.body).unwrap()
+    }
+
+    #[test]
+    fn a_due_time_fixed_in_utc_falls_on_the_day_and_hour_it_is_here() {
+        let due = |date: &str| Due { date: date.into(), ..Due::default() };
+        let baghdad = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
+        let five_west = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        let at = |year, month, day, time: Option<(u32, u32)>| {
+            let time = time.map(|(hour, minute)| NaiveTime::from_hms_opt(hour, minute, 0).unwrap());
+            Some((NaiveDate::from_ymd_opt(year, month, day).unwrap(), time))
+        };
+        assert_eq!(due("2026-12-21T22:30:00Z").in_zone(&baghdad), at(2026, 12, 22, Some((1, 30))));
+        assert_eq!(due("2026-12-22T01:00:00.000000Z").in_zone(&five_west), at(2026, 12, 21, Some((20, 0))));
+        assert_eq!(due("2026-12-21T22:30:00").in_zone(&baghdad), at(2026, 12, 21, Some((22, 30))), "floating");
+        assert_eq!(due("2026-12-21").in_zone(&baghdad), at(2026, 12, 21, None));
+        assert_eq!(due("soon").in_zone(&baghdad), None);
     }
 
     fn task(id: &str) -> serde_json::Value {

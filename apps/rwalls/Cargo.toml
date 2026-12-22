@@ -24,11 +24,17 @@ hyprland = { path = "../../crates/hyprland" }
 # Wallhaven sends JPEG and PNG; the wallpaper folder may hold WebP too. The
 # same crate crops and writes the fitted wallpaper.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+# The thumbnails' cache folder, shared with rShelf's covers.
+picture_cache = { path = "../../crates/picture-cache" }
+# One running copy per home: a later start hands over through a socket, and the
+# running copy shows its window through Hyprland.
+resident = { path = "../../crates/resident", features = ["popup"] }
 # HTTPS with rustls on ring, installed as the process default in main.rs, as rTasks does.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
-toml = "1.2.3"
 ureq = { version = "3.6.0", default-features = false, features = [
     "gzip",
     "json",

@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -300,6 +301,10 @@ impl Client {
                 }
                 return Err(Problem::Said(format!("AniList: {}", said.join("; "))));
             }
+            // A failure without its reasons, an outage's 500, must not pass for an answer.
+            if !(200..300).contains(&status) {
+                return Err(Problem::Said(format!("AniList answered {status}")));
+            }
             return Ok(answer["data"].clone());
         }
         Err(Problem::Said("AniList is asking to slow down; try again in a minute".to_owned()))
@@ -311,6 +316,11 @@ impl Client {
         for chunk in 1.. {
             let data = self.call(&list_query(), json!({ "user": user, "chunk": chunk }), None)?;
             let page = &data["MediaListCollection"];
+            // No list at all is AniList failing, not an empty list: a sync
+            // would otherwise say every anime had gone.
+            if !page.is_object() {
+                return Err(Problem::Said("AniList sent no list; try again later".to_owned()));
+            }
             for list in page["lists"].as_array().into_iter().flatten() {
                 if list["isCustomList"].as_bool() == Some(true) {
                     continue;
@@ -326,26 +336,39 @@ impl Client {
         Ok(entries)
     }
 
-    /// Sends `entry` for the anime `anilist_id`, and gives back what AniList holds now.
-    pub fn save(&self, token: &str, anilist_id: u64, entry: &Entry) -> Result<ListEntry, Problem> {
+    /// Sends what changed from `before` to `entry` for the anime `anilist_id`,
+    /// and gives back what AniList holds now. Only the changed fields go:
+    /// `before` is the note as last synced, and a field sent from it would
+    /// undo whatever was changed on AniList since, a score given on the phone.
+    pub fn save(&self, token: &str, anilist_id: u64, before: &Entry, entry: &Entry) -> Result<ListEntry, Problem> {
         let fuzzy = |date: NaiveDate| {
             use chrono::Datelike;
             json!({ "year": date.year(), "month": date.month(), "day": date.day() })
         };
-        let mut variables = json!({
-            "mediaId": anilist_id,
-            "scoreRaw": entry.score.map_or(0, |score| (score * 10.0).round() as i64),
-            "progress": entry.progress.unwrap_or(0),
-            "repeat": entry.repeat.unwrap_or(0),
-        });
-        if let Some(status) = entry.status {
+        let mut variables = json!({ "mediaId": anilist_id });
+        if entry.status != before.status
+            && let Some(status) = entry.status
+        {
             variables["status"] = json!(status.anilist());
         }
+        if entry.score != before.score {
+            variables["scoreRaw"] = json!(entry.score.map_or(0, |score| (score * 10.0).round() as i64));
+        }
+        if entry.progress != before.progress {
+            variables["progress"] = json!(entry.progress.unwrap_or(0));
+        }
+        if entry.repeat != before.repeat {
+            variables["repeat"] = json!(entry.repeat.unwrap_or(0));
+        }
         // A date left out stays as it is on AniList; a change never clears one.
-        if let Some(started) = entry.started {
+        if entry.started != before.started
+            && let Some(started) = entry.started
+        {
             variables["startedAt"] = fuzzy(started);
         }
-        if let Some(finished) = entry.finished {
+        if entry.finished != before.finished
+            && let Some(finished) = entry.finished
+        {
             variables["completedAt"] = fuzzy(finished);
         }
         let data = self.call(&save_query(), variables, Some(token))?;
@@ -368,12 +391,17 @@ pub fn write_entry(path: &Path, entry: &ListEntry) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Writes beside the note and renames onto it, so a crash never leaves half a note.
+/// Writes beside the note and renames onto it, so a crash never leaves half a
+/// note. The file beside has a name of its own per process and write, so two
+/// copies of rShelf writing one note never write into the same file.
 pub fn write(path: &Path, text: &str) -> Result<(), String> {
-    let beside = path.with_extension("md.rshelf");
-    fs::write(&beside, text)
-        .and_then(|()| fs::rename(&beside, path))
-        .map_err(|error| format!("Could not write {}: {error}", path.display()))
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let number = WRITES.fetch_add(1, Ordering::Relaxed);
+    let beside = path.with_extension(format!("md.{}.{number}.rshelf", std::process::id()));
+    fs::write(&beside, text).and_then(|()| fs::rename(&beside, path)).map_err(|error| {
+        let _ = fs::remove_file(&beside);
+        format!("Could not write {}: {error}", path.display())
+    })
 }
 
 /// What a sync did, as the script reports it.
@@ -596,29 +624,57 @@ pub mod tests {
     }
 
     #[test]
-    fn a_save_sends_the_entry_with_the_token_and_reads_back_what_anilist_holds() {
+    fn a_save_sends_only_what_changed_with_the_token_and_reads_back_what_anilist_holds() {
         let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "COMPLETED", 22) } });
         let server = FakeServer::start(vec![Reply::json(200, saved)]);
-        let entry = Entry {
-            status: Some(crate::record::Status::Completed),
-            score: Some(9.5),
-            progress: Some(22),
+        let before = Entry {
+            status: Some(crate::record::Status::Current),
+            score: None,
+            progress: Some(21),
             started: NaiveDate::from_ymd_opt(2016, 10, 11),
             finished: None,
             repeat: None,
         };
-        let back = Client::new(&server.address()).save("secret", 21366, &entry).unwrap();
+        let entry = Entry {
+            status: Some(crate::record::Status::Completed),
+            progress: Some(22),
+            finished: NaiveDate::from_ymd_opt(2026, 12, 22),
+            ..before.clone()
+        };
+        let back = Client::new(&server.address()).save("secret", 21366, &before, &entry).unwrap();
         assert_eq!(back.anilist_id(), 21366);
         let request = &server.requests()[0];
         assert_eq!(request.header("Authorization"), Some("Bearer secret"));
         let sent: Json = serde_json::from_str(&request.body).unwrap();
         let variables = &sent["variables"];
-        assert_eq!(
-            (variables["status"].as_str(), variables["scoreRaw"].as_i64(), variables["progress"].as_i64()),
-            (Some("COMPLETED"), Some(95), Some(22))
-        );
-        assert_eq!(variables["startedAt"]["month"].as_i64(), Some(10));
-        assert!(variables.get("completedAt").is_none(), "a missing date is left as AniList has it");
+        assert_eq!((variables["status"].as_str(), variables["progress"].as_i64()), (Some("COMPLETED"), Some(22)));
+        assert_eq!(variables["completedAt"]["month"].as_i64(), Some(12));
+        for unchanged in ["scoreRaw", "repeat", "startedAt"] {
+            assert!(variables.get(unchanged).is_none(), "{unchanged} is left as AniList has it");
+        }
+    }
+
+    #[test]
+    fn a_score_taken_away_is_sent_as_none() {
+        let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "CURRENT", 5) } });
+        let server = FakeServer::start(vec![Reply::json(200, saved)]);
+        let before =
+            Entry { status: None, score: Some(8.0), progress: None, started: None, finished: None, repeat: None };
+        let entry = Entry { score: None, ..before.clone() };
+        Client::new(&server.address()).save("secret", 21366, &before, &entry).unwrap();
+        let sent: Json = serde_json::from_str(&server.requests()[0].body).unwrap();
+        assert_eq!(sent["variables"]["scoreRaw"].as_i64(), Some(0));
+        assert!(sent["variables"].get("progress").is_none());
+    }
+
+    #[test]
+    fn an_answer_with_no_list_or_a_failing_status_is_a_problem_not_an_empty_list() {
+        let none = json!({ "data": { "MediaListCollection": null } });
+        let outage = json!({ "data": null });
+        let server = FakeServer::start(vec![Reply::json(200, none), Reply::json(500, outage)]);
+        let client = Client::new(&server.address());
+        assert!(matches!(client.list("hhk01"), Err(Problem::Said(_))));
+        assert_eq!(client.list("hhk01").unwrap_err(), Problem::Said("AniList answered 500".to_owned()));
     }
 
     #[test]
@@ -628,8 +684,8 @@ pub mod tests {
         let server = FakeServer::start(vec![Reply::json(400, invalid), Reply::json(400, other)]);
         let client = Client::new(&server.address());
         let entry = Entry { status: None, score: None, progress: None, started: None, finished: None, repeat: None };
-        assert_eq!(client.save("old", 1, &entry).unwrap_err(), Problem::Refused);
-        assert_eq!(client.save("old", 1, &entry).unwrap_err(), Problem::Said("AniList: validation".to_owned()));
+        assert_eq!(client.save("old", 1, &entry, &entry).unwrap_err(), Problem::Refused);
+        assert_eq!(client.save("old", 1, &entry, &entry).unwrap_err(), Problem::Said("AniList: validation".to_owned()));
     }
 
     #[test]

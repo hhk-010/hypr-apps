@@ -108,7 +108,7 @@ The parts that span several files:
   `foo/win32.rs` and `foo/linux.rs` behind `cfg` and re-exported (never `foo/windows.rs`, which clashes with the
   `windows` crate). The clipboard's Linux side is `clipboard/wayland/`, through wlr-data-control. `ui/` calls
   only `window.rs`, never `win.rs` or the `hyprland` crate. On Linux every window and key action is a request on
-  Hyprland's Lua IPC socket (`crates/hyprland`, shared with rTasks): the window finds its own address in `j/clients` by pid, hides by
+  Hyprland's Lua IPC socket (`crates/hyprland`, shared with rTasks, the GPUI popups, rAgents and rDictate): the window finds its own address in `j/clients` by pid, hides by
   moving to the special workspace `special:rlauncher`, and is shown by the hotkey thread itself
   (`window::bring_forward`), because eframe runs `logic` for a hidden Wayland window only every 250 ms. Hotkeys
   are `hl.bind` calls that run `rLauncher --launcher`, which reaches the running copy through a Unix socket in
@@ -224,9 +224,9 @@ The parts that span several files:
   aws-lc-rs, needs CMake and NASM on Windows. Roots are webpki-roots.
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
   rPDF. On Linux one copy runs per home (`instance.rs`): a later start, `--task` included, sends `show` or
-  `task <id>` through `crates/resident` and exits, and the running copy's socket thread shows the window with
-  `hyprland::Hyprland::show_window_of` (a hidden window gets no frames, so GPUI could not) before handing the
-  `Call` to the window over an `async-channel`; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
+  `task <id>` through `resident::popup` (`crates/resident`, feature `popup`, shared with the other popups) and exits,
+  and the running copy's socket thread shows the window with `hyprland::Hyprland::show_window_of` (a hidden window
+  gets no frames, so GPUI could not) before handing the `Call` to the window over an `async-channel`; `--add` opens its own window, app id `rTasks-add`, that adds one task and closes. `cache.json` (the last
   full load) gives a fresh start something to show.
 - **Testing:** `crates/fake-server` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
   real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,
@@ -250,14 +250,15 @@ The parts that span several files:
   a finished rewatch counts a `repeat`), filters, sorts and grid moves, the keys, the hints. `app.rs` is the glue
   and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.
 - **Covers** come through `covers.rs`, a thread like rView's loader: the window sends the covers on screen first, a
-  newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rShelf/covers`.
+  newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rShelf/covers` through `crates/picture-cache`
+  (shared with rWalls' thumbnails), which keeps only what decodes and clears out covers not shown for 60 days.
 
 ## rAgents architecture
 
 - **Two halves.** `rAgents --hook` and `--status-line` are short-lived: each sends one JSON message
   (`client::Message`) on `$XDG_RUNTIME_DIR/rAgents.sock` and exits, and nothing comes back. The first to find no
   running copy starts `rAgents --serve` in its own process group; a lock beside the socket keeps a second from
-  starting. The socket, the lock and the starting are `crates/resident`, shared with rDictate. The running copy (`server.rs`) takes the messages in the order they came, and each change sets the tmux
+  starting. The socket, the lock and the starting are `crates/resident`, shared with rDictate and the GPUI apps. The running copy (`server.rs`) takes the messages in the order they came, and each change sets the tmux
   mark (`tmux.rs`) and plays a chime through the `Effects` trait, which the tests replace with a recorder.
 - **`sessions.rs` and `board.rs` are pure.** `sessions.rs` is claude-chime's rules (a late `PostToolUse` doesn't
   restart a finished turn, another agent's tool doesn't clear an open question, `PermissionRequest` only notes the
@@ -269,7 +270,7 @@ The parts that span several files:
   back out, so it sits in front of `context-bar.mjs` in a pipe.
 - **The popup** (`app.rs`) reads the state file twice a second and asks the running copy only to forget a session.
   Enter selects the pane in tmux, runs the config's `open` (`tmux-project open`), and focuses the terminal through
-  `hyprctl`.
+  Hyprland's socket (`crates/hyprland`).
 - **Linux only**: on other systems it builds as a stub, and its dependencies are `cfg(unix)`, so the workspace still
   builds for Windows.
 
@@ -285,7 +286,7 @@ The parts that span several files:
   notes dropped), `keymap.rs`, `layout.rs`'s parsing, `wav.rs`.
 - **Typing** is zwp_virtual_keyboard_v1 (`keyboard.rs`), connected afresh for each text. `keymap.rs` gives each
   character its own key, at most 200 per keymap (X11 programs stop at key 255), and names the layout after the real
-  keyboard's (`hyprctl devices -j`), so Noctalia's bar does not show "--". An empty `modifiers` is sent after each
+  keyboard's (`j/devices` on Hyprland's socket), so Noctalia's bar does not show "--". An empty `modifiers` is sent after each
   keymap: without it the compositor hands the program the keymap only with the first key, which is then lost. A
   30 ms pause before the first key covers a seat that had no keyboard (headless sway): the program sets its own up
   only once the virtual one appears, and lost a first letter in two of ten typings without it.
@@ -300,7 +301,8 @@ The parts that span several files:
 Linux-only popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
 dotfiles' `popup()` by its app id (the bin name), takes its status line, hints and key reader from `viewer::gpui`,
 keeps its logic in pure modules (`board.rs` or `sheet.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
-every network call and process on a thread. Their real windows are tested as rTasks' are: a headless sway of the
+every network call and process on a thread. A later start of any of the four hands over to the running copy
+through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 
 - **rServers** (`apps/rservers`): `servers.rs` asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
@@ -322,21 +324,40 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   tests read `fixtures/`, copies of parts of the dotfiles' files.
 - **rWalls** (`apps/rwalls`): the wallpaper folder and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rShelf's covers, cached by FNV-1a
-  hash. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
+  hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
 
 ## crates/viewer
 
 What rPDF, rView and the GPUI apps share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
-a waiting prefix such as `g`, the key) and holds the typed line, but each app's own `keys.rs` decides what a
-press does; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
+a waiting prefix such as `g`, the key; Escape after a count or prefix only drops it) and holds the typed line, but each
+app's own `keys.rs` decides what a press does, the list moves aside: `Press::list_motion` (j k, Ctrl+d/u, `gg`, `G`,
+`12G` to row 12) is shared by rServers, rProjects, rKeys and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
 palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. The palette is in
 `palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. The `egui` feature (the window, the painting, the
 egui key events) and `file-dialog` (rfd) are on by default; the GPUI apps turn both off and keep the key reader, the
 typed line, `bars::fitting`, the palette and the crash message, and turn on `gpui`, which gives them
-`viewer::gpui`: `input_of` (GPUI's `Keystroke`s into keys, typed text and paste), the status line, the hints row,
+`viewer::gpui`: `input_of` (GPUI's `Keystroke`s into keys, typed text and paste), `TypedLine::take_input`
+(which feeds one of those to an open line), the status line, the hints row,
 `note`, `ring` and `faded`. A change here changes every app that uses it, so
 run their tests, and `cargo clippy -p viewer --all-targets --no-default-features` (and `--features gpui`) too.
+
+## crates/settings
+
+What every app but rLauncher, rPDF and rView shares about its own files. `settings::Home` (the app's folder name and
+its `*_HOME` variable) says where they are: the XDG folders, or `%APPDATA%` and `%LOCALAPPDATA%` for rTasks on
+Windows, or all in the one folder the variable names, made absolute because `resident` starts a copy in `/`. Its
+`socket()` is in `$XDG_RUNTIME_DIR` (the state folder without one), or in the overridden home unless that path is
+longer than a socket's may be, when it goes to the runtime folder under a hash of the home. Each app's `paths.rs`
+only names its files through it, so never build an XDG path in an app. `settings::expand` is the one `~`.
+`settings::load` reads `config.toml` the
+one way: a missing file is written from the app's `config.default.toml` (compiled in with `include_str!`), and a
+broken one never stops the app; the defaults stand in and the problem names the line. `settings::parse` is the same
+reading for a test that the default file matches `Config::default()`, and `settings::modified` the mtime that a
+running copy compares to read the file again. rTasks, rServers and rProjects keep a `settings::Watched` and read the
+config again each time the window is shown, if it changed, pushing each part to the thread that uses it, so a new
+option there must be wired into that app's `read_config_again` to apply without a restart. Each app keeps its own structs and its own checks after reading
+(rWalls' Wallhaven values). rTasks builds for Windows, so the crate must too.
 
 ## Conventions
 
@@ -352,3 +373,6 @@ run their tests, and `cargo clippy -p viewer --all-targets --no-default-features
   documentation. A new app also gets a row in the root README's table.
 - `TODO.md` is the plan: tick an item in the commit that lands it. `/work-through-todo` works through it one item
   at a time.
+- `/repo-audit` (`.claude/skills/repo-audit/`) audits every app and crate with a workflow of reviewers and
+  checkers, and `/repo-audit fix` fixes the findings the user picks with a second one. Each costs a few million
+  tokens, so they run only when typed. Their reports go into `audit/`, which git ignores.

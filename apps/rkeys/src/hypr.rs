@@ -61,33 +61,60 @@ impl Categories {
                 continue;
             }
             let Some((number, name)) = &heading else { continue };
-            let Some(at) = line.find("description = \"") else { continue };
-            let rest = &line[at + "description = \"".len()..];
-            let Some(end) = rest.find('"') else { continue };
-            let prefix = rest[end + 1..].starts_with(" .. ");
-            self.literals.push(Literal {
-                number: *number,
-                heading: name.clone(),
-                text: rest[..end].to_owned(),
-                prefix,
-            });
+            let Some((text, prefix)) = description_in(line) else { continue };
+            self.literals.push(Literal { number: *number, heading: name.clone(), text, prefix });
         }
     }
 
     /// The heading a description is written under: its exact text first,
-    /// then a literal it starts with, then the heading an extra bind names.
+    /// then the longest literal it starts with, then the heading an extra bind names.
     fn of(&self, desc: &str, extra: Option<&str>) -> (u32, String) {
         let found = self
             .literals
             .iter()
             .find(|literal| !literal.prefix && literal.text == desc)
-            .or_else(|| self.literals.iter().find(|literal| literal.prefix && desc.starts_with(&literal.text)))
+            .or_else(|| {
+                // The longest prefix, so `"Move window to workspace " .. i`
+                // wins over an earlier `"Move " .. dir`; an empty one says
+                // nothing.
+                self.literals
+                    .iter()
+                    .filter(|literal| literal.prefix && !literal.text.is_empty() && desc.starts_with(&literal.text))
+                    .max_by_key(|literal| literal.text.len())
+            })
             .or_else(|| extra.and_then(|extra| self.literals.iter().find(|literal| literal.heading == extra)));
         match found {
             Some(literal) => (literal.number, literal.heading.clone()),
             None => (OTHER.0, OTHER.1.to_owned()),
         }
     }
+}
+
+/// The literal a line writes as its `description` (`description = "..."`,
+/// spaces around `=` or not, single or double quotes, `\"` inside), and
+/// whether it is only the start of one (`"..." .. n`).
+fn description_in(line: &str) -> Option<(String, bool)> {
+    let mut rest = line;
+    while let Some(at) = rest.find("description") {
+        rest = &rest[at + "description".len()..];
+        let Some(value) = rest.trim_start().strip_prefix('=') else { continue };
+        let value = value.trim_start();
+        let Some(quote) = value.chars().next().filter(|c| *c == '"' || *c == '\'') else { continue };
+        let mut text = String::new();
+        let mut characters = value[1..].char_indices();
+        while let Some((at, character)) = characters.next() {
+            match character {
+                '\\' => text.extend(characters.next().map(|(_, escaped)| escaped)),
+                c if c == quote => {
+                    let after = &value[1 + at + 1..];
+                    return Some((text, after.trim_start().starts_with("..")));
+                }
+                c => text.push(c),
+            }
+        }
+        return None;
+    }
+    None
 }
 
 /// `-- 3. Workspaces` as (3, "Workspaces"). What follows the name, a note
@@ -113,9 +140,11 @@ const EXTRAS: [(u32, &str, &str, &str); 2] = [
     (65, "SLASH", "Which-key for Vim mode (HyprVim): the keys of the mode you are in", "Clipboard and tools"),
 ];
 
-/// Hyprland's modifiers in the order a key cap row shows them.
+/// Hyprland's modifiers in the order a key cap row shows them. Every bit of
+/// the modmask has a name, so a bind on AltGr never reads as a different
+/// key without it.
 fn mods_of(modmask: u32) -> Vec<String> {
-    [("Super", 64), ("Ctrl", 4), ("Alt", 8), ("Shift", 1)]
+    [("Super", 64), ("Ctrl", 4), ("Alt", 8), ("AltGr", 128), ("Shift", 1), ("Mod3", 32), ("Caps", 2), ("Mod2", 16)]
         .into_iter()
         .filter(|(_, bit)| modmask & bit != 0)
         .map(|(name, _)| name.to_owned())
@@ -173,6 +202,15 @@ fn key_name(key: &str) -> Option<&'static str> {
         "XF86TouchpadToggle" => "Touchpad",
         _ => return None,
     })
+}
+
+/// A leader bind's key as Hyprland names it: a bind by keycode (`code:11`)
+/// has no key, so its code's name stands in.
+fn leader_key(bind: &HyprBind) -> String {
+    if !bind.key.is_empty() {
+        return bind.key.clone();
+    }
+    code_name(bind.keycode).map_or_else(|| format!("code:{}", bind.keycode), str::to_owned)
 }
 
 fn key_label(bind: &HyprBind) -> String {
@@ -298,7 +336,7 @@ pub fn leader_part(binds: &[HyprBind]) -> Part {
         .iter()
         .filter_map(|bind| {
             let title = bind.description.strip_prefix('+')?;
-            Some((format!("{} {}", bind.submap, bind.key.to_lowercase()), capitalised(title)))
+            Some((format!("{} {}", bind.submap, leader_key(bind).to_lowercase()), capitalised(title)))
         })
         .collect();
     let title_of = |submap: &str| titles.iter().find(|(name, _)| name == submap).map(|(_, title)| title.clone());
@@ -325,12 +363,12 @@ pub fn leader_part(binds: &[HyprBind]) -> Part {
             let mut actions: Vec<&&HyprBind> =
                 binds.iter().filter(|bind| bind.submap == submap && !bind.description.starts_with('+')).collect();
             // Hyprland lists a submap's binds in no useful order.
-            actions.sort_by_key(|bind| (sort_key(&bind.key), bind.modmask));
+            actions.sort_by_key(|bind| (sort_key(&leader_key(bind)), bind.modmask));
             let actions = actions
                 .into_iter()
                 .map(|bind| {
                     let mut sequence = lead.clone();
-                    sequence.push(leader_chord(&bind.key, bind.modmask));
+                    sequence.push(leader_chord(&leader_key(bind), bind.modmask));
                     Bind { desc: bind.description.clone(), keys: vec![sequence] }
                 })
                 .collect::<Vec<_>>();
@@ -518,6 +556,53 @@ mod tests {
             part.sections.iter().flat_map(|section| &section.binds).map(|bind| bind.desc.as_str()).collect();
         assert!(!descriptions.contains(&"Close") && !descriptions.contains(&"Back"), "{descriptions:?}");
         assert!(!descriptions.iter().any(|desc| desc.starts_with('+')), "{descriptions:?}");
+    }
+
+    #[test]
+    fn every_modifier_bit_is_named_on_the_cap() {
+        assert_eq!(mods_of(64 | 128), ["Super", "AltGr"]);
+        assert_eq!(mods_of(4 | 1 | 32 | 2 | 16), ["Ctrl", "Shift", "Mod3", "Caps", "Mod2"]);
+    }
+
+    #[test]
+    fn a_leader_key_bound_by_keycode_is_named_by_its_code() {
+        let bind = |submap: &str, key: &str, keycode: u32, description: &str| HyprBind {
+            submap: submap.into(),
+            key: key.into(),
+            keycode,
+            description: description.into(),
+            ..HyprBind::default()
+        };
+        let binds = [
+            bind("leader", "w", 0, "+window"),
+            bind("leader w", "s", 0, "+send to workspace"),
+            bind("leader w s", "", 10, "1"),
+            bind("leader w s", "", 11, "2"),
+        ];
+        let part = leader_part(&binds);
+        let section = part.sections.iter().find(|section| section.binds[0].desc == "Send to workspace N").unwrap();
+        assert_eq!(section.title, "Window › Send to workspace");
+        assert_eq!(caps(&section.binds[0]), ["Leader › W › S › 1–2"]);
+    }
+
+    #[test]
+    fn the_longest_prefix_decides_the_heading_and_an_empty_one_none() {
+        let mut categories = Categories::default();
+        categories.read(
+            "-- 1. Everything\nx(description = \"\" .. name)\n-- 2. Windows\nx(description = \"Move \" .. dir)\n-- 3. Workspaces\nx(description = \"Move window to workspace \" .. i)\n",
+        );
+        assert_eq!(categories.of("Move window to workspace 3", None), (3, "Workspaces".into()));
+        assert_eq!(categories.of("Move left", None), (2, "Windows".into()));
+        assert_eq!(categories.of("Lock", None), (OTHER.0, OTHER.1.into()));
+    }
+
+    #[test]
+    fn descriptions_are_read_however_they_are_quoted() {
+        assert_eq!(description_in(r#"{ description="Lock" }"#), Some(("Lock".into(), false)));
+        assert_eq!(description_in("{ description = 'Lock' }"), Some(("Lock".into(), false)));
+        assert_eq!(description_in(r#"{ description = "Say \"hi\"" }"#), Some((r#"Say "hi""#.into(), false)));
+        assert_eq!(description_in(r#"{ description = "Go to " .. i }"#), Some(("Go to ".into(), true)));
+        assert_eq!(description_in(r#"{ has_description = true }"#), None);
     }
 
     #[test]

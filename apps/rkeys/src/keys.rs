@@ -6,7 +6,7 @@
 //! included, so `input_of` sorts them into keys and text first.
 
 pub use viewer::gpui::{Input, input_of};
-use viewer::keys::{Key, Pending};
+use viewer::keys::{Key, Motion, Pending};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -16,6 +16,8 @@ pub enum Action {
     HalfPage(i32),
     First,
     Last,
+    /// The bind with this number, counted from one (`12G`).
+    GoTo(usize),
     /// The next section's first bind, or back when false.
     Section(bool),
     /// The next place's first bind, or back when false.
@@ -40,17 +42,19 @@ impl Default for Keys {
 impl Keys {
     pub fn press(&mut self, key: Key) -> Option<Action> {
         let press = self.0.press(key)?;
-        let times = press.times();
-        if press.prefix == Some('g') {
-            return (press.key == Key::Char('g')).then_some(Action::First);
+        if let Some(motion) = press.list_motion() {
+            return Some(match motion {
+                Motion::Move(binds) => Action::Move(binds),
+                Motion::HalfPage(times) => Action::HalfPage(times),
+                Motion::First => Action::First,
+                Motion::Last => Action::Last,
+                Motion::GoTo(bind) => Action::GoTo(bind),
+            });
+        }
+        if press.prefix.is_some() {
+            return None;
         }
         let action = match press.key {
-            Key::Char('j') | Key::Down | Key::Ctrl('j' | 'n') => Action::Move(times),
-            Key::Char('k') | Key::Up | Key::Ctrl('k' | 'p') => Action::Move(-times),
-            Key::Ctrl('d') | Key::PageDown => Action::HalfPage(times),
-            Key::Ctrl('u') | Key::PageUp => Action::HalfPage(-times),
-            Key::Char('G') | Key::End => Action::Last,
-            Key::Home => Action::First,
             Key::Char('l' | '}') | Key::Right => Action::Section(true),
             Key::Char('h' | '{') | Key::Left => Action::Section(false),
             Key::Char(']') => Action::Place(true),
@@ -83,6 +87,15 @@ mod tests {
     #[test]
     fn j_and_k_move_with_a_count_and_gg_and_g_go_to_the_ends() {
         assert_eq!(actions("j5kggG"), [Action::Move(1), Action::Move(-5), Action::First, Action::Last]);
+        assert_eq!(actions("12G3gg"), [Action::GoTo(12), Action::GoTo(3)]);
+    }
+
+    #[test]
+    fn escape_after_a_count_only_drops_it() {
+        let mut keys = Keys::default();
+        keys.press(Key::Char('3'));
+        assert_eq!(keys.press(Key::Escape), None);
+        assert_eq!(keys.press(Key::Escape), Some(Action::Escape));
     }
 
     #[test]

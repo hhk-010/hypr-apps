@@ -8,26 +8,16 @@
 use std::env;
 use std::path::PathBuf;
 
-pub const HOME_OVERRIDE: &str = "RDICTATE_HOME";
-const APP_FOLDER: &str = "rDictate";
+pub use settings::expand;
+
+const HOME: settings::Home = settings::Home::new("rDictate", "RDICTATE_HOME");
 
 pub fn config_file() -> PathBuf {
-    match home_override() {
-        Some(home) => home.join("config.toml"),
-        None => xdg_folder("XDG_CONFIG_HOME", ".config").join(APP_FOLDER).join("config.toml"),
-    }
+    HOME.config_file()
 }
 
-/// In the runtime folder, which only this user can open and which is emptied
-/// at logout, so a socket left by a crash goes with it.
 pub fn socket() -> PathBuf {
-    match home_override() {
-        Some(home) => home.join("rDictate.sock"),
-        None => match env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
-            Some(folder) if folder.is_absolute() => folder.join("rDictate.sock"),
-            _ => xdg_folder("XDG_STATE_HOME", ".local/state").join(APP_FOLDER).join("rDictate.sock"),
-        },
-    }
+    HOME.socket()
 }
 
 /// Where the typed keymap is written for the compositor to read: the runtime
@@ -36,29 +26,5 @@ pub fn scratch_folder() -> PathBuf {
     match env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
         Some(folder) if folder.is_absolute() => folder,
         _ => env::temp_dir(),
-    }
-}
-
-fn home_override() -> Option<PathBuf> {
-    env::var_os(HOME_OVERRIDE).filter(|home| !home.is_empty()).map(PathBuf::from)
-}
-
-/// An XDG variable holds an absolute path or is ignored.
-fn xdg_folder(variable: &str, below_home: &str) -> PathBuf {
-    match env::var_os(variable).map(PathBuf::from) {
-        Some(folder) if folder.is_absolute() => folder,
-        _ => home().join(below_home),
-    }
-}
-
-pub fn home() -> PathBuf {
-    PathBuf::from(env::var_os("HOME").unwrap_or_default())
-}
-
-/// A leading `~` made the home folder.
-pub fn expand(path: &str) -> PathBuf {
-    match path.strip_prefix("~/").or(if path == "~" { Some("") } else { None }) {
-        Some(rest) => home().join(rest),
-        None => PathBuf::from(path),
     }
 }

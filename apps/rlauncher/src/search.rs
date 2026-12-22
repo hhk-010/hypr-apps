@@ -102,27 +102,25 @@ impl Searcher {
         if query.is_empty() {
             return suggestions(scope, catalog, usage, limit);
         }
-        let mut ranked = if is_path_query(query) && matches!(scope, None | Some(Scope::Files)) {
+        let ranked = if is_path_query(query) && matches!(scope, None | Some(Scope::Files)) {
             self.rank_paths(catalog, usage, query)
         } else {
             self.rank_names(scope, catalog, usage, query)
         };
-        ranked.sort_by(best_first);
-        ranked.into_iter().take(limit).map(|ranked| ranked.item.clone()).collect()
+        best(ranked, limit)
     }
 
     /// The best `limit` of `items` for `query`, as a list keyword lists
     /// them: by name, and with nothing typed all of them, most opened first.
     pub fn search_items(&mut self, items: &[Item], usage: &Usage, query: &str, limit: usize) -> Vec<Item> {
         let query = query.trim();
-        let mut ranked: Vec<Ranked> = if query.is_empty() {
+        let ranked: Vec<Ranked> = if query.is_empty() {
             let ordered = most_opened_first(items, usage);
             return ordered.into_iter().take(limit).cloned().collect();
         } else {
             self.rank(items.iter(), usage, query)
         };
-        ranked.sort_by(best_first);
-        ranked.into_iter().take(limit).map(|ranked| ranked.item.clone()).collect()
+        best(ranked, limit)
     }
 
     fn rank_names<'a>(
@@ -206,7 +204,23 @@ fn bonus(item: &Item, usage: &Usage) -> u32 {
 }
 
 fn usage_bonus(item: &Item, usage: &Usage) -> u32 {
-    usage.count(&item.usage_key()).min(MAX_COUNTED_OPENS) * BONUS_PER_OPEN
+    opens(item, usage).min(MAX_COUNTED_OPENS) * BONUS_PER_OPEN
+}
+
+/// How often `item` was opened. Its key is built only when anything was.
+fn opens(item: &Item, usage: &Usage) -> u32 {
+    if usage.is_empty() { 0 } else { usage.count(&item.usage_key()) }
+}
+
+/// The best `limit` of `ranked`, best first. A short query matches most of
+/// the files, so only the few kept are sorted.
+fn best(mut ranked: Vec<Ranked>, limit: usize) -> Vec<Item> {
+    if limit < ranked.len() {
+        ranked.select_nth_unstable_by(limit, best_first);
+        ranked.truncate(limit);
+    }
+    ranked.sort_by(best_first);
+    ranked.into_iter().map(|ranked| ranked.item.clone()).collect()
 }
 
 /// Higher score first; a shorter title is the closer match on a tie.
@@ -228,7 +242,7 @@ fn suggestions(scope: Option<Scope>, catalog: &Catalog, usage: &Usage, limit: us
         Some(Scope::Commands) => catalog.commands.iter().chain(&catalog.external).collect(),
         Some(Scope::Power | Scope::Passwords | Scope::Tasks) => catalog.parts(scope).collect(),
         Some(Scope::Files) => {
-            let opened = catalog.files.iter().filter(|item| usage.count(&item.usage_key()) > 0);
+            let opened = catalog.files.iter().filter(|item| opens(item, usage) > 0);
             most_opened_first(opened, usage)
         }
     };
@@ -238,10 +252,7 @@ fn suggestions(scope: Option<Scope>, catalog: &Catalog, usage: &Usage, limit: us
 /// Ties go by name, ignoring case.
 fn most_opened_first<'a>(items: impl IntoIterator<Item = &'a Item>, usage: &Usage) -> Vec<&'a Item> {
     let mut items: Vec<&Item> = items.into_iter().collect();
-    items.sort_by(|left, right| {
-        let opens = |item: &Item| usage.count(&item.usage_key());
-        opens(right).cmp(&opens(left)).then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
-    });
+    items.sort_by_cached_key(|item| (std::cmp::Reverse(opens(item, usage)), item.title.to_lowercase()));
     items
 }
 

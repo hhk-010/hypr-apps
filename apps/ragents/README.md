@@ -62,7 +62,7 @@ stays whatever comes after it in the pipe.
 | `gg` `G`       | First, last session; with a count, that session                              |
 | Enter          | Goes to the session's tmux window and pane (also a double click)             |
 | `x`            | Forgets a session that is gone without saying so                             |
-| `q`, Escape    | Closes the popup                                                             |
+| `q`, Escape    | Closes the popup; Escape after a count or `g` only drops it                  |
 
 Enter chooses the session's window and pane in its tmux session, then runs the
 config's `open` command, which brings that tmux session up in the terminal
@@ -148,11 +148,13 @@ RAGENTS_HOME=/tmp/ragents cargo run -p ragents
 | `tmux.rs`     | The marks on panes and windows, and choosing a pane                                  |
 | `app.rs`      | The popup                                                                            |
 | `keys.rs`, `footer.rs` | Pure: the popup's keys and the hints under its status line                  |
-| `config.rs`, `paths.rs` | The settings, and where the files are                                     |
+| `config.rs`, `paths.rs` | The settings, and where the files are, both through `crates/settings` |
 
 The socket is `$XDG_RUNTIME_DIR/rAgents.sock`, reached through
 [crates/resident](../../crates/resident/), which rDictate uses too, with a lock
-beside it so two hooks that find no copy at once start only one. A hook sends one JSON message
+beside it so two hooks that find no copy at once start only one. A copy
+started while another is stopping waits for it to let go of the lock, up to
+half a second, and takes over, so the hook that started it is not lost. A hook sends one JSON message
 and nothing comes back, so it is done in a few milliseconds, and Claude Code
 runs the hooks in order, so their events arrive in order. On other systems
 than Linux rAgents builds as a stub that says so, only so the workspace still

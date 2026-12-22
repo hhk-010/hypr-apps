@@ -3,9 +3,9 @@
 # and says so in the status line.
 
 [asking]
-# Seconds between two rounds of asking every server, the bar's half minute.
-# rServers also asks at once when it opens, when its window comes back into
-# view, on r, and a few times quickly after a command.
+# Seconds between two rounds of asking every server, the bar's half minute,
+# while the window is in view. rServers also asks at once when it opens, when
+# its window comes back into view, on r, and a few times quickly after a command.
 every_seconds = 30
 
 [tailscale]

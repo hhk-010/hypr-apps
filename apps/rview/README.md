@@ -130,7 +130,7 @@ Each file opens fitted and upright.
 | `R`                                          | Reload the file and read the folder again |
 | `o`                                          | Open another file                       |
 | `f` or `F11`                                 | Full screen                             |
-| `Esc`                                        | Clear any message                       |
+| `Esc`                                        | Clear any message; after a count or `g`, only drop it |
 | `q` or `:q`                                  | Quit                                    |
 
 ### Pictures

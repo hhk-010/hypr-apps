@@ -27,7 +27,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
         Context::Results => {
             let mut hints = vec![("Esc", "clear the search")];
             hints.extend(moves);
-            hints.push(("q", "close"));
+            hints.extend([("Ctrl+d u", "half a page"), ("r", "reload"), ("q", "close")]);
             hints
         }
         Context::Searching => {
@@ -52,6 +52,14 @@ mod tests {
     #[test]
     fn kept_results_say_first_how_to_clear_them() {
         assert_eq!(keys(Context::Results)[0], "Esc");
+    }
+
+    #[test]
+    fn kept_results_hint_every_key_the_sheet_does_but_escs_closing() {
+        let results = keys(Context::Results);
+        for key in keys(Context::Sheet).into_iter().filter(|key| *key != "q Esc") {
+            assert!(results.contains(&key), "{key} missing from {results:?}");
+        }
     }
 
     #[test]

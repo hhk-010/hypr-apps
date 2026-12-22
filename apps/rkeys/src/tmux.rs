@@ -20,35 +20,63 @@ pub fn notes_in(config: &str) -> Vec<Note> {
 }
 
 fn note_of(line: &str) -> Option<Note> {
-    let trimmed = line.trim_start();
-    let first = trimmed.split_whitespace().next()?;
+    let mut rest = line;
+    let first = word(&mut rest)?;
     if first != "bind" && first != "bind-key" {
         return None;
     }
-    let start = trimmed.find("-N \"")?;
-    let after = &trimmed[start + 4..];
-    let end = after.find('"')?;
-    let note = after[..end].to_owned();
-    let rest = format!("{} {}", &trimmed[..start], &after[end + 1..]);
-    let mut words = rest.split_whitespace().skip(1);
     let mut table = "prefix".to_owned();
+    let mut note = None;
+    // The flags as tmux's getopt reads them: `-rN "note"` is `-r -N "note"`,
+    // and a flag that takes a value takes the rest of its word or the next.
     let key = loop {
-        let word = words.next()?;
+        let word = word(&mut rest)?;
         let flag =
             word.strip_prefix('-').filter(|flags| !flags.is_empty() && flags.chars().all(|c| c.is_ascii_alphabetic()));
         let Some(flags) = flag else { break word };
-        if flags.contains('n') {
-            table = "root".to_owned();
-        }
-        if flags.ends_with('T') {
-            table = words.next()?.to_owned();
+        for (at, flag) in flags.char_indices() {
+            match flag {
+                'n' => table = "root".to_owned(),
+                'N' | 'T' => {
+                    let inline = &flags[at + 1..];
+                    let value = if inline.is_empty() { self::word(&mut rest)? } else { inline.to_owned() };
+                    if flag == 'N' {
+                        note = Some(value)
+                    } else {
+                        table = value
+                    }
+                    break;
+                }
+                _ => {}
+            }
         }
     };
-    let key = key.strip_prefix('\\').unwrap_or(key);
-    let quoted = key.len() >= 3
-        && ((key.starts_with('"') && key.ends_with('"')) || (key.starts_with('\'') && key.ends_with('\'')));
-    let key = if quoted { &key[1..key.len() - 1] } else { key };
-    Some(Note { table, key: key.to_owned(), note })
+    Some(Note { table, key, note: note? })
+}
+
+/// Takes the next word off `rest` as tmux's parser reads it: double quotes
+/// with `\` escapes, single quotes taken as they are, and a `\` outside
+/// quotes escaping the next character (`\;`).
+fn word(rest: &mut &str) -> Option<String> {
+    let text = rest.trim_start();
+    let mut word = String::new();
+    let mut quote = None;
+    let mut characters = text.char_indices();
+    let mut end = text.len();
+    while let Some((at, character)) = characters.next() {
+        match (quote, character) {
+            (None, c) if c.is_whitespace() => {
+                end = at;
+                break;
+            }
+            (None, '"' | '\'') => quote = Some(character),
+            (Some(open), c) if c == open => quote = None,
+            (None | Some('"'), '\\') => word.extend(characters.next().map(|(_, escaped)| escaped)),
+            (_, c) => word.push(c),
+        }
+    }
+    *rest = &text[end..];
+    (!text.is_empty()).then_some(word)
 }
 
 /// The prefix the config sets (`set -g prefix C-Space`), the last one if
@@ -62,9 +90,16 @@ pub fn prefix_in(config: &str) -> Option<String> {
                 return None;
             }
             let mut words = words.skip_while(|word| word.starts_with('-'));
-            (words.next()? == "prefix").then(|| words.next().map(str::to_owned)).flatten()
+            (words.next()? == "prefix").then(|| words.next().map(unquoted)).flatten()
         })
         .next_back()
+}
+
+/// `"C-a"` or `'C-a'` as `C-a`.
+fn unquoted(value: &str) -> String {
+    let quoted = value.len() >= 2
+        && ((value.starts_with('"') && value.ends_with('"')) || (value.starts_with('\'') && value.ends_with('\'')));
+    if quoted { value[1..value.len() - 1].to_owned() } else { value.to_owned() }
 }
 
 /// The running server's keys, from `list-keys -F` with the table, the key
@@ -246,6 +281,22 @@ mod tests {
         assert_eq!(notes_in("bind -N \"Semicolon\" \\; x")[0].key, ";");
         assert_eq!(notes_in("bind-key -N \"Quote\" '\"' x")[0].key, "\"");
         assert_eq!(notes_in("bind -T my-table -N \"Mine\" a x")[0].table, "my-table");
+    }
+
+    #[test]
+    fn combined_flags_single_quotes_and_escaped_quotes_are_read_as_tmux_reads_them() {
+        assert_eq!(notes_in("bind -rN \"Resize left\" H resize-pane -L 5"), [note("prefix", "H", "Resize left")]);
+        assert_eq!(notes_in("bind -N 'Say \"hi\"' h x"), [note("prefix", "h", "Say \"hi\"")]);
+        assert_eq!(notes_in(r#"bind -N "Say \"hi\"" h x"#), [note("prefix", "h", "Say \"hi\"")]);
+        assert_eq!(notes_in("bind -nN \"Root\" M-x x")[0].table, "root");
+        assert_eq!(notes_in("bind -Tmine -N \"Mine\" a x")[0].table, "mine");
+        assert_eq!(notes_in("bind -r H resize-pane -L 5"), []);
+    }
+
+    #[test]
+    fn a_quoted_prefix_loses_its_quotes() {
+        assert_eq!(prefix_in("set -g prefix \"C-a\"\n").as_deref(), Some("C-a"));
+        assert_eq!(prefix_in("set -g prefix 'C-a'\n").as_deref(), Some("C-a"));
     }
 
     #[test]

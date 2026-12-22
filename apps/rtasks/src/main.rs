@@ -8,6 +8,7 @@
 mod app;
 mod board;
 mod cache;
+mod changes;
 mod config;
 mod footer;
 mod instance;
@@ -17,6 +18,7 @@ mod worker;
 
 use std::env;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{AppContext, Bounds, Platform, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
@@ -27,6 +29,9 @@ use crate::worker::Setup;
 /// The add window's own app id, so a window rule can float it apart from the
 /// main window, which is `rTasks`.
 const ADD_APP_ID: &str = "rTasks-add";
+/// The longest quitting waits for changes still being sent, which may first
+/// have to read the token from Bitwarden.
+const FINISH_LIMIT: Duration = Duration::from_secs(10);
 
 fn main() {
     // Without a console a crash would close the window without a word.
@@ -43,16 +48,16 @@ fn main() {
         arguments.iter().position(|argument| argument == "--task").and_then(|at| arguments.get(at + 1)).cloned();
     // A start while a copy runs is that copy's to show (Linux).
     #[cfg(target_os = "linux")]
-    let calls = match mode {
+    let (resident, calls) = match mode {
         Mode::Full => {
             let call = wanted_task.clone().map_or(instance::Call::Show, instance::Call::Task);
             match instance::take_over(&paths::socket(), &call) {
                 instance::Start::HandedOver => return,
-                instance::Start::Running(calls) => Some(calls),
-                instance::Start::Alone => None,
+                instance::Start::Running(resident, calls) => (Some(resident), Some(calls)),
+                instance::Start::Alone => (None, None),
             }
         }
-        Mode::AddOnly => None,
+        Mode::AddOnly => (None, None),
     };
     #[cfg(not(target_os = "linux"))]
     let calls = None;
@@ -71,7 +76,7 @@ fn main() {
     };
     // One wake-up waiting is enough: the window takes every reply when it wakes.
     let (wake, woken) = async_channel::bounded(1);
-    let (requests, replies) = worker::spawn(setup, move || _ = wake.try_send(()));
+    let (requests, replies, finish) = worker::spawn(setup, move || _ = wake.try_send(()));
     let worker = Worker { requests, replies, woken };
     let (title, app_id, [width, height], [least_width, least_height]) = match mode {
         Mode::Full => ("rTasks", "rTasks", [900.0, 700.0], [320.0, 240.0]),
@@ -99,6 +104,13 @@ fn main() {
         })
         .detach();
     });
+    // The window is gone, the thread is not: a tick, a label or a new task
+    // sent just before quitting is still on its way to Todoist. The socket
+    // goes first, so a start meanwhile opens a window of its own rather than
+    // handing over to this one, which has none.
+    #[cfg(target_os = "linux")]
+    drop(resident);
+    finish.wait(FINISH_LIMIT);
 }
 
 /// This system's GPUI platform: Wayland on Linux, Direct3D 11 on Windows.

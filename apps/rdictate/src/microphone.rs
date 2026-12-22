@@ -79,7 +79,7 @@ where
         .map_err(|error| format!("the microphone: {error}"))
 }
 
-/// A muted microphone records silence; PipeWire says so before recording.
+/// A muted microphone records silence; PipeWire says so as recording starts.
 pub fn muted() -> bool {
     Command::new("wpctl")
         .args(["get-volume", "@DEFAULT_AUDIO_SOURCE@"])

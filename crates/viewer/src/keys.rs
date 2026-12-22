@@ -87,6 +87,42 @@ impl Press {
     pub fn times(&self) -> i32 {
         self.count.unwrap_or(1).min(i32::MAX as usize) as i32
     }
+
+    /// The move through a list this press makes, the same in every app that
+    /// shows one: `j` `k` and the arrows (Ctrl+j/n and Ctrl+k/p too, which
+    /// also work while a search line is open), Ctrl+d and Ctrl+u by half a
+    /// screen, `gg` and `G` to the ends, or with a count to that row as in
+    /// Vim. An app whose `g` waits for a second key must list `g` among its
+    /// prefixes.
+    pub fn list_motion(&self) -> Option<Motion> {
+        let times = self.times();
+        if let Some(prefix) = self.prefix {
+            return (prefix == 'g' && self.key == Key::Char('g'))
+                .then(|| self.count.map_or(Motion::First, Motion::GoTo));
+        }
+        Some(match self.key {
+            Key::Char('j') | Key::Down | Key::Ctrl('j' | 'n') => Motion::Move(times),
+            Key::Char('k') | Key::Up | Key::Ctrl('k' | 'p') => Motion::Move(-times),
+            Key::Ctrl('d') | Key::PageDown => Motion::HalfPage(times),
+            Key::Ctrl('u') | Key::PageUp => Motion::HalfPage(-times),
+            Key::Char('G') | Key::End => self.count.map_or(Motion::Last, Motion::GoTo),
+            Key::Home => Motion::First,
+            _ => return None,
+        })
+    }
+}
+
+/// A move through a list, from [`Press::list_motion`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Motion {
+    /// Rows down, or up when negative.
+    Move(i32),
+    /// Half the rows on screen, this many times, down or up.
+    HalfPage(i32),
+    First,
+    Last,
+    /// The row with this number, counted from one (`3G` or `3gg`).
+    GoTo(usize),
 }
 
 /// More digits than this is a typing slip, not a page or file anyone has.
@@ -107,10 +143,16 @@ impl Pending {
     }
 
     /// Takes in `key`, and gives the press it completes. After a prefix any
-    /// key completes the press, a digit too, so `g5` is `g` then `5`.
+    /// key completes the press, a digit too, so `g5` is `g` then `5`. As in
+    /// Vim, Escape after a count or a prefix only drops what was waiting, so
+    /// a digit typed by mistake never makes Escape close a window.
     pub fn press(&mut self, key: Key) -> Option<Press> {
         let count = self.count.take();
-        if let Some(prefix) = self.prefix.take() {
+        let prefix = self.prefix.take();
+        if key == Key::Escape && (count.is_some() || prefix.is_some()) {
+            return None;
+        }
+        if let Some(prefix) = prefix {
             return Some(Press { count, prefix: Some(prefix), key });
         }
         match key {
@@ -159,8 +201,12 @@ impl<K> TypedLine<K> {
     #[cfg(feature = "egui")]
     pub fn take(&mut self, event: &Event) -> LineOutcome {
         match event {
-            Event::Text(text) | Event::Paste(text) => {
+            Event::Text(text) => {
                 self.type_text(text);
+                LineOutcome::Typing
+            }
+            Event::Paste(text) => {
+                self.type_pasted(text);
                 LineOutcome::Typing
             }
             Event::Key { key, pressed: true, modifiers, .. } => {
@@ -172,6 +218,15 @@ impl<K> TypedLine<K> {
 
     pub fn type_text(&mut self, text: &str) {
         self.text.extend(text.chars().filter(|character| !character.is_control()));
+    }
+
+    /// Types what was pasted. A line break becomes a space, as the line is
+    /// one line: dropped as the control character it is, it would glue the
+    /// last word of one line to the first of the next. A break at either end
+    /// is dropped, so a password copied with its line's end is typed as it is.
+    pub fn type_pasted(&mut self, text: &str) {
+        let text = text.trim_matches(['\r', '\n']);
+        self.type_text(&text.replace("\r\n", " ").replace(['\r', '\n'], " "));
     }
 
     /// The keys that edit or end the line; what is typed, spaces included,
@@ -259,6 +314,44 @@ mod tests {
     }
 
     #[test]
+    fn escape_after_a_count_or_a_prefix_only_drops_it() {
+        let mut pending = Pending::new(&['g']);
+        for waiting in ['5', 'g'] {
+            pending.press(Key::Char(waiting));
+            assert_eq!(pending.press(Key::Escape), None, "after {waiting}");
+            assert_eq!(pending.shown(), "");
+        }
+        let escape = Press { count: None, prefix: None, key: Key::Escape };
+        assert_eq!(pending.press(Key::Escape), Some(escape));
+    }
+
+    #[test]
+    fn list_motions_move_by_rows_and_half_pages_and_go_to_the_ends_or_a_row() {
+        let motions =
+            |text: &str| -> Vec<Option<Motion>> { presses(&['g'], text).iter().map(Press::list_motion).collect() };
+        assert_eq!(
+            motions("j5kggG3G12ggx"),
+            [
+                Some(Motion::Move(1)),
+                Some(Motion::Move(-5)),
+                Some(Motion::First),
+                Some(Motion::Last),
+                Some(Motion::GoTo(3)),
+                Some(Motion::GoTo(12)),
+                None
+            ]
+        );
+        let named = |key| Press { count: Some(2), prefix: None, key }.list_motion();
+        assert_eq!(named(Key::Ctrl('n')), Some(Motion::Move(2)));
+        assert_eq!(named(Key::Up), Some(Motion::Move(-2)));
+        assert_eq!(named(Key::Ctrl('d')), Some(Motion::HalfPage(2)));
+        assert_eq!(named(Key::PageUp), Some(Motion::HalfPage(-2)));
+        assert_eq!(named(Key::End), Some(Motion::GoTo(2)));
+        assert_eq!(named(Key::Home), Some(Motion::First));
+        assert_eq!(Press { count: None, prefix: Some('g'), key: Key::Char('j') }.list_motion(), None);
+    }
+
+    #[test]
     fn a_typed_line_takes_text_and_ends_on_enter_or_escape() {
         let mut line = TypedLine::new('/');
         line.type_text("needle\u{7}");
@@ -277,6 +370,16 @@ mod tests {
         let mut line = TypedLine::new('/');
         assert_eq!(line.take(&Event::Paste("a b".into())), LineOutcome::Typing);
         assert_eq!(line.text, "a b");
+    }
+
+    #[test]
+    fn a_pasted_line_break_becomes_one_space() {
+        let mut line = TypedLine::new('/');
+        line.type_pasted("one\ntwo\r\nthree\tfour");
+        assert_eq!(line.text, "one two threefour");
+        let mut password = TypedLine::new(':');
+        password.type_pasted("secret\r\n");
+        assert_eq!(password.text, "secret", "no space after it");
     }
 
     #[test]

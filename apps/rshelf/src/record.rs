@@ -2,8 +2,10 @@
 //! vault's `03 Library/`, read from its frontmatter as `.claude/schema.md`
 //! describes it. Reading never changes a note.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use chrono::NaiveDate;
 
@@ -181,10 +183,17 @@ impl Record {
     }
 }
 
+/// The notes as last read, by path, with the time each was last changed, so
+/// reading the library again (each time the window comes back) reads only the
+/// notes that changed since: some 570 of them otherwise, on the window's thread.
+#[derive(Default)]
+pub struct Seen(HashMap<PathBuf, (SystemTime, Option<Record>)>);
+
 /// Every record in the vault's library, and the notes that could not be read.
-pub fn library(vault: &Path) -> (Vec<Record>, Vec<String>) {
+pub fn library(vault: &Path, seen: &mut Seen) -> (Vec<Record>, Vec<String>) {
     let mut records = Vec::new();
     let mut problems = Vec::new();
+    let mut now = HashMap::new();
     for (folder, _) in FOLDERS {
         let folder = vault.join("03 Library").join(folder);
         let Ok(entries) = fs::read_dir(&folder) else { continue };
@@ -194,12 +203,25 @@ pub fn library(vault: &Path) -> (Vec<Record>, Vec<String>) {
             .collect();
         paths.sort();
         for path in paths {
-            match fs::read_to_string(&path) {
-                Ok(text) => records.extend(Record::parse(&path, &text)),
-                Err(error) => problems.push(format!("{}: {error}", path.display())),
+            let changed = fs::metadata(&path).and_then(|metadata| metadata.modified()).ok();
+            let known = seen.0.remove(&path).filter(|(when, _)| Some(*when) == changed);
+            let record = match known {
+                Some((_, record)) => record,
+                None => match fs::read_to_string(&path) {
+                    Ok(text) => Record::parse(&path, &text),
+                    Err(error) => {
+                        problems.push(format!("{}: {error}", path.display()));
+                        continue;
+                    }
+                },
+            };
+            records.extend(record.clone());
+            if let Some(changed) = changed {
+                now.insert(path, (changed, record));
             }
         }
     }
+    seen.0 = now;
     (records, problems)
 }
 
@@ -263,8 +285,27 @@ pub mod tests {
     #[test]
     fn the_library_holds_every_record_in_its_folders() {
         let vault = vault();
-        let (records, problems) = library(vault.path());
+        let (records, problems) = library(vault.path(), &mut Seen::default());
         let titles: Vec<&str> = records.iter().map(|record| record.title.as_str()).collect();
         assert_eq!((titles, problems.len()), (vec!["3-gatsu no Lion", "Dune"], 0));
+    }
+
+    #[test]
+    fn reading_the_library_again_reads_only_the_notes_that_changed() {
+        let vault = vault();
+        let mut seen = Seen::default();
+        library(vault.path(), &mut seen);
+        let dune = vault.path().join("03 Library/Books/Dune.md");
+        let lion = vault.path().join("03 Library/Anime/3 gatsu no Lion.md");
+        // Dune is changed but keeps its time, so it is not read again; the lion's time moves on.
+        let kept = fs::metadata(&dune).unwrap().modified().unwrap();
+        fs::write(&dune, BOOK.replace("progress: 120", "progress: 121")).unwrap();
+        fs::File::options().write(true).open(&dune).unwrap().set_modified(kept).unwrap();
+        fs::write(&lion, ANIME.replace("progress: 5", "progress: 6")).unwrap();
+        let later = kept + std::time::Duration::from_secs(5);
+        fs::File::options().write(true).open(&lion).unwrap().set_modified(later).unwrap();
+        let (records, _) = library(vault.path(), &mut seen);
+        let progress: Vec<Option<u32>> = records.iter().map(|record| record.progress).collect();
+        assert_eq!(progress, [Some(6), Some(120)]);
     }
 }

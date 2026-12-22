@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use bitwarden::{Bitwarden, Field, Login};
+use bitwarden::{Bitwarden, Field, Login, Token};
 use chrono::NaiveDate;
 use todoist::{Task, Todoist};
 
@@ -49,7 +49,11 @@ pub enum Reply {
         id: String,
         outcome: Result<(), Trouble>,
     },
-    Added(Result<Task, Trouble>),
+    /// The text that was sent, and the task Todoist made of it.
+    Added {
+        text: String,
+        outcome: Result<Task, Trouble>,
+    },
 }
 
 /// Every active task, and the names of the projects they are in.
@@ -116,10 +120,32 @@ impl TaskList {
     }
 }
 
-/// The day a task is due, whatever its time.
+/// The order to handle the requests waiting at once in. A copy goes before the
+/// loads, since someone is waiting on it with the window open, and if it came
+/// after a whole Todoist load the secret could land on the clipboard after
+/// they had copied something else. A load asked for more than once, as each
+/// start of pw or todo does, is done once. Settings and unlocking come first,
+/// since everything after them may need them.
+fn in_turn(mut waiting: Vec<Request>) -> Vec<Request> {
+    let turn = |request: &Request| match request {
+        Request::Configure(_) | Request::Unlock(_) => 0,
+        Request::Copy { .. } => 1,
+        Request::Close { .. } | Request::Add(_) => 2,
+        Request::Logins | Request::Tasks => 3,
+    };
+    waiting.sort_by_key(turn);
+    let (mut logins, mut tasks) = (false, false);
+    waiting.retain(|request| match request {
+        Request::Logins => !std::mem::replace(&mut logins, true),
+        Request::Tasks => !std::mem::replace(&mut tasks, true),
+        _ => true,
+    });
+    waiting
+}
+
+/// The day a task is due here, whatever its time.
 fn due_date(task: &Task) -> Option<NaiveDate> {
-    let date = task.due.as_ref()?.date.get(..10)?;
-    NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+    Some(task.due.as_ref()?.here()?.0)
 }
 
 /// A login's row: its name, then its username and the site it is for, by
@@ -165,19 +191,22 @@ struct Worker {
     config: BitwardenConfig,
     bitwarden: Bitwarden,
     api: String,
-    token: Option<String>,
+    token: Token,
     copy: CopySecret,
 }
 
 impl Worker {
     fn new(config: BitwardenConfig, api: &str, copy: CopySecret) -> Self {
-        Self { bitwarden: Bitwarden::new(config.port), config, api: api.to_owned(), token: None, copy }
+        Self { bitwarden: Bitwarden::new(config.port), config, api: api.to_owned(), token: Token::default(), copy }
     }
 
     fn serve(mut self, requests: Receiver<Request>, reply: impl Fn(Reply)) {
-        while let Ok(request) = requests.recv() {
-            if let Some(answer) = self.handle(request) {
-                reply(answer);
+        while let Ok(first) = requests.recv() {
+            let waiting = std::iter::once(first).chain(requests.try_iter()).collect();
+            for request in in_turn(waiting) {
+                if let Some(answer) = self.handle(request) {
+                    reply(answer);
+                }
             }
         }
     }
@@ -189,7 +218,7 @@ impl Worker {
                     self.bitwarden = Bitwarden::new(config.port);
                 }
                 if config.todoist_item != self.config.todoist_item {
-                    self.token = None;
+                    self.token.forget();
                 }
                 self.config = config;
                 return None;
@@ -202,7 +231,10 @@ impl Worker {
                 let outcome = self.todoist(|todoist| todoist.close(&id));
                 Reply::Closed { id, outcome }
             }
-            Request::Add(text) => Reply::Added(self.todoist(|todoist| todoist.quick_add(&text))),
+            Request::Add(text) => {
+                let outcome = self.todoist(|todoist| todoist.quick_add(&text));
+                Reply::Added { text, outcome }
+            }
         })
     }
 
@@ -219,29 +251,14 @@ impl Worker {
         Ok(TaskList { tasks, projects })
     }
 
-    /// Calls Todoist with the token, reading it from the vault first if it
-    /// is not known yet, and again once if Todoist turns a known one down,
-    /// since it may have been changed there.
+    /// Calls Todoist with the token from the vault (see [`Token::with`] for
+    /// when it is read again).
     fn todoist<T>(&mut self, call: impl Fn(&Todoist) -> Result<T, todoist::Problem>) -> Result<T, Trouble> {
-        let was_known = self.token.is_some();
-        let token = self.token()?;
-        match call(&Todoist::at(&self.api, token)) {
-            Err(todoist::Problem::Refused) if was_known => {
-                self.token = None;
-                let token = self.token()?;
-                Ok(call(&Todoist::at(&self.api, token))?)
-            }
-            done => Ok(done?),
-        }
-    }
-
-    fn token(&mut self) -> Result<String, Trouble> {
-        if let Some(token) = &self.token {
-            return Ok(token.clone());
-        }
-        let token = self.bitwarden.token(&self.config.todoist_item)?;
-        self.token = Some(token.clone());
-        Ok(token)
+        let refused = |problem: &todoist::Problem| matches!(problem, todoist::Problem::Refused);
+        let api = &self.api;
+        Ok(self.token.with(&self.bitwarden, &self.config.todoist_item, refused, |token| {
+            call(&Todoist::at(api, token.to_owned()))
+        })??)
     }
 }
 
@@ -327,11 +344,12 @@ mod tests {
         ]);
         let api = format!("http://127.0.0.1:{}", todoist.port());
         let mut worker = Worker::new(config(vault.port()), &api, no_copy());
-        assert!(matches!(worker.handle(Request::Add("first".into())), Some(Reply::Added(Ok(_)))));
-        let Some(Reply::Added(Ok(task))) = worker.handle(Request::Add("second tomorrow".into())) else {
+        assert!(matches!(worker.handle(Request::Add("first".into())), Some(Reply::Added { outcome: Ok(_), .. })));
+        let Some(Reply::Added { text, outcome: Ok(task) }) = worker.handle(Request::Add("second tomorrow".into()))
+        else {
             panic!("not added after the token was read again")
         };
-        assert_eq!(task.content, "second");
+        assert_eq!((text.as_str(), task.content.as_str()), ("second tomorrow", "second"));
         assert_eq!(vault.requests().len(), 2);
         let sent: serde_json::Value = serde_json::from_str(&todoist.requests()[2].body).unwrap();
         assert_eq!(sent, json!({ "text": "second tomorrow" }));
@@ -380,11 +398,34 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_waiting_behind_loads_goes_first_and_each_load_is_done_once() {
+        let waiting = vec![
+            Request::Tasks,
+            Request::Logins,
+            Request::Tasks,
+            Request::Copy { id: "a1".into(), field: Field::Password },
+            Request::Unlock("pw".into()),
+            Request::Logins,
+        ];
+        let name = |request: &Request| match request {
+            Request::Unlock(_) => "unlock",
+            Request::Copy { .. } => "copy",
+            Request::Tasks => "tasks",
+            Request::Logins => "logins",
+            _ => "other",
+        };
+        let order: Vec<&str> = in_turn(waiting).iter().map(name).collect();
+        assert_eq!(order, ["unlock", "copy", "tasks", "logins"]);
+    }
+
+    #[test]
     fn a_new_config_needs_no_reply() {
-        let mut worker = Worker::new(config(1), "http://unused", no_copy());
-        worker.token = Some("old".into());
-        let changed = BitwardenConfig { todoist_item: "Other".into(), ..config(1) };
+        let vault = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let mut worker = Worker::new(config(vault.port()), "http://unused", no_copy());
+        assert_eq!(worker.todoist(|_| Ok(())), Ok(()));
+        assert!(worker.token.is_known());
+        let changed = BitwardenConfig { todoist_item: "Other".into(), ..config(vault.port()) };
         assert!(worker.handle(Request::Configure(changed)).is_none());
-        assert_eq!(worker.token, None);
+        assert!(!worker.token.is_known());
     }
 }

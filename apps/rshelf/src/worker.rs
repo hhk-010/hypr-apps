@@ -1,14 +1,15 @@
 //! The thread that talks to AniList and Bitwarden, so the window never waits
 //! on the network. It reads AniList's token from Bitwarden the first time an
 //! anime is changed, keeps it in memory only, and reads it again once if
-//! AniList turns it down. A change asked for while the vault is locked waits
-//! for the master password and then goes ahead.
+//! AniList turns it down. Changes asked for while the vault is locked wait
+//! for the master password and then go ahead, in the order they came.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
-use bitwarden::{Bitwarden, Problem as VaultProblem};
+use bitwarden::{Bitwarden, Problem as VaultProblem, Token};
 
 use crate::anilist::{self, Client, Problem};
 use crate::edit::Entry;
@@ -24,15 +25,17 @@ pub struct Setup {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// One anime's change, for AniList and then its note at `path`.
+    /// One anime's change from `before` to `entry`, for AniList and then
+    /// its note at `path`.
     Save {
         path: PathBuf,
         anilist_id: u64,
+        before: Entry,
         entry: Entry,
     },
     Sync,
     Unlock(String),
-    /// The master password was not given: the waiting change is dropped.
+    /// The master password was not given: the waiting changes are dropped.
     Forget,
 }
 
@@ -44,53 +47,65 @@ pub enum Reply {
     },
     /// What the sync did, or why it did not.
     Synced(Result<String, String>),
-    /// The vault is locked; a waiting change goes ahead once it is opened.
+    /// The vault is locked; the waiting changes go ahead once it is opened.
     Locked,
     Unlocked(Result<(), String>),
 }
 
-pub fn spawn(setup: Setup, wake: impl Fn() + Send + 'static) -> (Sender<Request>, Receiver<Reply>) {
+/// The thread, and its ends of the two channels. Once the window has
+/// dropped its ends, the thread still does every change already asked for,
+/// and then ends; `finish` waits for that.
+pub fn spawn(setup: Setup, wake: impl Fn() + Send + 'static) -> (Sender<Request>, Receiver<Reply>, JoinHandle<()>) {
     let (requests, inbox) = channel();
     let (outbox, replies) = channel();
-    thread::spawn(move || {
+    let thread = thread::spawn(move || {
         let mut worker = Worker {
             client: Client::new(&setup.api),
             vault: Bitwarden::new(setup.bitwarden_port),
             setup,
-            token: None,
-            waiting: None,
+            token: Token::default(),
+            waiting: Vec::new(),
         };
         for request in inbox {
             for reply in worker.handle(request) {
-                if outbox.send(reply).is_err() {
-                    return;
+                // A closed window takes no replies, but the changes still go to AniList.
+                if outbox.send(reply).is_ok() {
+                    wake();
                 }
-                wake();
             }
         }
     });
-    (requests, replies)
+    (requests, replies, thread)
+}
+
+/// Waits up to `most` for the thread to end, so quitting just after a change
+/// does not cut it off on its way to AniList.
+pub fn finish(thread: JoinHandle<()>, most: Duration) {
+    let until = Instant::now() + most;
+    while !thread.is_finished() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 struct Worker {
     client: Client,
     vault: Bitwarden,
     setup: Setup,
-    token: Option<String>,
-    /// The change that waits for the vault to be unlocked.
-    waiting: Option<Request>,
+    token: Token,
+    /// The changes that wait for the vault to be unlocked, oldest first.
+    waiting: Vec<Request>,
 }
 
 impl Worker {
     fn handle(&mut self, request: Request) -> Vec<Reply> {
         match request {
-            Request::Save { path, anilist_id, entry } => match self.save(anilist_id, &entry) {
+            Request::Save { path, anilist_id, before, entry } => match self.save(anilist_id, &before, &entry) {
                 Ok(saved) => {
                     let outcome = anilist::write_entry(&path, &saved).map(|_| ());
                     vec![Reply::Saved { path, outcome }]
                 }
                 Err(Stop::Locked) => {
-                    self.waiting = Some(Request::Save { path, anilist_id, entry });
+                    self.waiting.push(Request::Save { path, anilist_id, before, entry });
                     vec![Reply::Locked]
                 }
                 Err(Stop::Problem(problem)) => vec![Reply::Saved { path, outcome: Err(problem) }],
@@ -104,16 +119,19 @@ impl Worker {
                     .map(|report| report.summary());
                 vec![Reply::Synced(outcome)]
             }
-            Request::Forget => match self.waiting.take() {
-                Some(Request::Save { path, .. }) => {
-                    vec![Reply::Saved { path, outcome: Err("Bitwarden stayed locked".to_owned()) }]
-                }
-                _ => Vec::new(),
-            },
+            Request::Forget => std::mem::take(&mut self.waiting)
+                .into_iter()
+                .filter_map(|waiting| match waiting {
+                    Request::Save { path, .. } => {
+                        Some(Reply::Saved { path, outcome: Err("Bitwarden stayed locked".to_owned()) })
+                    }
+                    _ => None,
+                })
+                .collect(),
             Request::Unlock(password) => match self.vault.unlock(&password) {
                 Ok(()) => {
                     let mut replies = vec![Reply::Unlocked(Ok(()))];
-                    if let Some(waiting) = self.waiting.take() {
+                    for waiting in std::mem::take(&mut self.waiting) {
                         replies.extend(self.handle(waiting));
                     }
                     replies
@@ -123,29 +141,16 @@ impl Worker {
         }
     }
 
-    fn save(&mut self, anilist_id: u64, entry: &Entry) -> Result<anilist::ListEntry, Stop> {
-        let fresh = self.token.is_none();
-        let token = self.token()?;
-        match self.client.save(&token, anilist_id, entry) {
-            Err(Problem::Refused) if !fresh => {
-                // The token may have been replaced in the vault since it was read.
-                self.token = None;
-                let token = self.token()?;
-                self.client.save(&token, anilist_id, entry).map_err(|problem| Stop::Problem(problem.to_string()))
-            }
-            outcome => outcome.map_err(|problem| Stop::Problem(problem.to_string())),
-        }
-    }
-
-    fn token(&mut self) -> Result<String, Stop> {
-        if let Some(token) = &self.token {
-            return Ok(token.clone());
-        }
-        match self.vault.token(&self.setup.token_item) {
-            Ok(token) => {
-                self.token = Some(token.clone());
-                Ok(token)
-            }
+    /// Saves to AniList with the token from Bitwarden (see [`Token::with`]
+    /// for when it is read again).
+    fn save(&mut self, anilist_id: u64, before: &Entry, entry: &Entry) -> Result<anilist::ListEntry, Stop> {
+        let refused = |problem: &Problem| matches!(problem, Problem::Refused);
+        let client = &self.client;
+        let saved = self
+            .token
+            .with(&self.vault, &self.setup.token_item, refused, |token| client.save(token, anilist_id, before, entry));
+        match saved {
+            Ok(saved) => saved.map_err(|problem| Stop::Problem(problem.to_string())),
             Err(VaultProblem::Locked) => Err(Stop::Locked),
             Err(problem) => Err(Stop::Problem(problem.to_string())),
         }
@@ -199,6 +204,14 @@ mod tests {
         }
     }
 
+    fn before() -> Entry {
+        Entry { progress: Some(5), ..entry() }
+    }
+
+    fn save(path: &std::path::Path) -> Request {
+        Request::Save { path: path.to_owned(), anilist_id: 21366, before: before(), entry: entry() }
+    }
+
     #[test]
     fn a_change_reads_the_token_saves_to_anilist_and_writes_the_note() {
         let folder = tempfile::tempdir().unwrap();
@@ -207,8 +220,10 @@ mod tests {
         let vault = FakeServer::start(vec![token_reply("secret")]);
         let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "CURRENT", 6) } });
         let api = FakeServer::start(vec![Canned::json(200, saved)]);
-        let (requests, replies) = spawn(setup(&api, &vault, folder.path()), || {});
-        requests.send(Request::Save { path: path.clone(), anilist_id: 21366, entry: entry() }).unwrap();
+        let (requests, replies, _) = spawn(setup(&api, &vault, folder.path()), || {});
+        requests
+            .send(Request::Save { path: path.clone(), anilist_id: 21366, before: before(), entry: entry() })
+            .unwrap();
         let reply = replies.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(reply, Reply::Saved { path: path.clone(), outcome: Ok(()) });
         let text = fs::read_to_string(&path).unwrap();
@@ -227,8 +242,10 @@ mod tests {
         let vault = FakeServer::start(vec![locked, unlocked, token_reply("secret")]);
         let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "CURRENT", 6) } });
         let api = FakeServer::start(vec![Canned::json(200, saved)]);
-        let (requests, replies) = spawn(setup(&api, &vault, folder.path()), || {});
-        requests.send(Request::Save { path: path.clone(), anilist_id: 21366, entry: entry() }).unwrap();
+        let (requests, replies, _) = spawn(setup(&api, &vault, folder.path()), || {});
+        requests
+            .send(Request::Save { path: path.clone(), anilist_id: 21366, before: before(), entry: entry() })
+            .unwrap();
         assert_eq!(replies.recv_timeout(Duration::from_secs(10)).unwrap(), Reply::Locked);
         requests.send(Request::Unlock("hunter2".to_owned())).unwrap();
         assert_eq!(replies.recv_timeout(Duration::from_secs(10)).unwrap(), Reply::Unlocked(Ok(())));
@@ -244,9 +261,11 @@ mod tests {
         let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "CURRENT", 6) } });
         let refused = Canned::json(400, json!({ "errors": [{ "message": "Invalid token" }] }));
         let api = FakeServer::start(vec![Canned::json(200, saved.clone()), refused, Canned::json(200, saved)]);
-        let (requests, replies) = spawn(setup(&api, &vault, folder.path()), || {});
+        let (requests, replies, _) = spawn(setup(&api, &vault, folder.path()), || {});
         for _ in 0..2 {
-            requests.send(Request::Save { path: path.clone(), anilist_id: 21366, entry: entry() }).unwrap();
+            requests
+                .send(Request::Save { path: path.clone(), anilist_id: 21366, before: before(), entry: entry() })
+                .unwrap();
             let reply = replies.recv_timeout(Duration::from_secs(10)).unwrap();
             assert_eq!(reply, Reply::Saved { path: path.clone(), outcome: Ok(()) });
         }
@@ -263,10 +282,56 @@ mod tests {
         ] } } });
         let api = FakeServer::start(vec![Canned::json(200, list)]);
         let vault = FakeServer::start(vec![]);
-        let (requests, replies) = spawn(setup(&api, &vault, folder.path()), || {});
+        let (requests, replies, _) = spawn(setup(&api, &vault, folder.path()), || {});
         requests.send(Request::Sync).unwrap();
         let Reply::Synced(Ok(summary)) = replies.recv_timeout(Duration::from_secs(10)).unwrap() else { panic!() };
         assert!(summary.starts_with("AniList: 1 new"), "{summary}");
         assert!(folder.path().join("Mushishi.md").exists());
+    }
+
+    #[test]
+    fn every_change_made_while_locked_goes_ahead_once_unlocked() {
+        let folder = tempfile::tempdir().unwrap();
+        let (lion, mushi) = (folder.path().join("Lion.md"), folder.path().join("Mushishi.md"));
+        for path in [&lion, &mushi] {
+            fs::write(path, "---\ntype: anime\nanilist_id: 21366\n---\n").unwrap();
+        }
+        let locked = || Canned::json(400, json!({ "success": false, "message": "Vault is locked." }));
+        let unlocked =
+            Canned::json(200, json!({ "success": true, "data": { "title": "Your vault is now unlocked!" } }));
+        let vault = FakeServer::start(vec![locked(), locked(), unlocked, token_reply("secret")]);
+        let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "CURRENT", 6) } });
+        let api = FakeServer::start(vec![Canned::json(200, saved.clone()), Canned::json(200, saved)]);
+        let (requests, replies, _) = spawn(setup(&api, &vault, folder.path()), || {});
+        requests.send(save(&lion)).unwrap();
+        requests.send(save(&mushi)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(replies.recv_timeout(Duration::from_secs(10)).unwrap(), Reply::Locked);
+        }
+        requests.send(Request::Unlock("hunter2".to_owned())).unwrap();
+        assert_eq!(replies.recv_timeout(Duration::from_secs(10)).unwrap(), Reply::Unlocked(Ok(())));
+        for path in [lion, mushi] {
+            assert_eq!(replies.recv_timeout(Duration::from_secs(10)).unwrap(), Reply::Saved { path, outcome: Ok(()) });
+        }
+    }
+
+    #[test]
+    fn changes_asked_for_before_the_window_closed_are_still_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let (lion, mushi) = (folder.path().join("Lion.md"), folder.path().join("Mushishi.md"));
+        for path in [&lion, &mushi] {
+            fs::write(path, "---\ntype: anime\nanilist_id: 21366\n---\n").unwrap();
+        }
+        let vault = FakeServer::start(vec![token_reply("secret")]);
+        let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "CURRENT", 6) } });
+        let api = FakeServer::start(vec![Canned::json(200, saved.clone()), Canned::json(200, saved)]);
+        let (requests, replies, thread) = spawn(setup(&api, &vault, folder.path()), || {});
+        requests.send(save(&lion)).unwrap();
+        requests.send(save(&mushi)).unwrap();
+        drop((requests, replies));
+        finish(thread, Duration::from_secs(10));
+        for path in [lion, mushi] {
+            assert!(fs::read_to_string(&path).unwrap().contains("progress: 6\n"), "{}", path.display());
+        }
     }
 }

@@ -52,6 +52,7 @@ public.
 | ------------------------- | ------------------------------------------------------- |
 | `h` `j` `k` `l`, arrows   | Move through the grid; a count repeats                  |
 | `gg` `G`, `12G`           | First card, last card, card 12                          |
+| `Home` `End`              | First card, last card                                   |
 | `Ctrl + d` `Ctrl + u`     | Half a screen down or up                                |
 | `Ctrl + f` `Ctrl + b`     | A screen down or up                                     |
 | `/`                       | Search titles and aliases, as you type                  |
@@ -64,12 +65,15 @@ public.
 | `Enter`, double click     | Open the note in Obsidian                               |
 | `S`, `:sync`              | Sync the anime with AniList, as `anilist_sync.py` does  |
 | `R`                       | Read the notes again                                    |
-| `Esc`                     | Clear the search and any message                        |
-| `:12`, `:q`               | Go to card 12, quit                                     |
+| `Esc`                     | Clear the search and any message; after a count or a waiting letter, only drop it |
+| `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
 | `q`                       | Quit                                                    |
 
 The notes are also read again whenever the window comes back into focus, so a
-change made in Obsidian shows up.
+change made in Obsidian shows up; only the notes whose time changed are read.
+
+Quitting just after changing an anime waits, up to ten seconds, for the change
+to reach AniList and its note.
 
 ## What a change writes
 
@@ -97,7 +101,10 @@ rShelf: it uses the defaults and says what was wrong.
 | `bitwarden.port`          | `8087`                 | `bw serve`'s port                             |
 | `bitwarden.anilist_item`  | `AniList API token`    | The Bitwarden item holding AniList's token    |
 
-Covers are downloaded once and kept in `~/.cache/rShelf/covers`. Setting
+Covers are downloaded once and kept in `~/.cache/rShelf/covers`, through
+`crates/picture-cache` as rWalls keeps its thumbnails. Only an answer that is
+a picture is kept, so a page of HTML in a cover's place is asked for again on
+the next start, and a cover not shown for 60 days goes from the folder. Setting
 `RSHELF_HOME` moves the config and the covers into that one folder, for a
 development copy.
 
@@ -114,9 +121,9 @@ development copy.
 | `src/footer.rs`     | The key hints                                                  |
 | `src/anilist.rs`    | AniList: the list, the sync, and saving one change             |
 | `src/worker.rs`     | The thread for AniList and Bitwarden                           |
-| `src/covers.rs`     | The thread that fetches, caches and shrinks covers             |
+| `src/covers.rs`     | The thread that fetches and shrinks covers, kept through `crates/picture-cache` |
 | `src/app.rs`        | The window: the grid, the status line, and the glue            |
-| `src/config.rs`, `src/paths.rs` | The config file, and where rShelf keeps its files  |
+| `src/config.rs`, `src/paths.rs` | The config file, and where rShelf keeps its files, both through `crates/settings` |
 
 ## Tests
 

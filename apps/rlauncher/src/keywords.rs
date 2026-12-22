@@ -2,7 +2,12 @@
 //! only, such as `gg rust` for Google. Raycast's way rather than a leading
 //! `/`, since a slash already starts a path search and every Linux path.
 
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Deserializer};
 
@@ -14,9 +19,19 @@ use crate::{paths, shell};
 const ITEM_PLACEHOLDER: &str = "{item}";
 /// Where the typed text goes in a hand keyword's `run`.
 const QUERY_PLACEHOLDER: &str = "{query}";
-/// More lines than this are left out, so a command that prints a whole disk
-/// cannot fill memory.
+/// More lines than this are left out, and the command stopped, so one that
+/// prints a whole disk cannot fill memory.
 const MAX_LISTED: usize = 10_000;
+/// Only the first lines of what a command says on stderr are kept.
+const MAX_COMPLAINT_LINES: usize = 100;
+/// A command that runs longer than this is stopped, so one that hangs does
+/// not hold up every later one, nor leave a thread waiting on it for good.
+const LIST_TIME_LIMIT: Duration = Duration::from_secs(10);
+const HAND_TIME_LIMIT: Duration = Duration::from_secs(30);
+/// How long a command's output may stay open once it has ended: something it
+/// started in the background can hold it open for as long as that runs.
+const OUTPUT_GRACE: Duration = Duration::from_millis(300);
+const POLL: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyword {
@@ -208,26 +223,17 @@ impl List {
     /// lists it, since `find` fails over one folder it cannot read. The error
     /// is what it said, to show in the window.
     pub fn lines(&self) -> Result<Vec<String>, String> {
-        let output = shell::shell_command(&self.list)
-            .output()
+        let printed = run_for(&mut shell::shell_command(&self.list), LIST_TIME_LIMIT, MAX_LISTED)
             .map_err(|problem| format!("{} could not be started: {problem}", self.list))?;
-        let printed = String::from_utf8_lossy(&output.stdout);
-        let lines: Vec<String> = printed
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .take(MAX_LISTED)
-            .map(str::to_owned)
-            .collect();
-        if lines.is_empty() && !output.status.success() {
-            let said = String::from_utf8_lossy(&output.stderr);
-            let reason = said
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .map_or_else(|| format!("ended with {}", output.status), |line| line.trim().to_owned());
+        if printed.out.is_empty() && !printed.succeeded() {
+            let reason = match (printed.err.first(), printed.status) {
+                (Some(line), _) => line.clone(),
+                (None, Some(status)) => format!("ended with {status}"),
+                (None, None) => "took too long and was stopped".to_owned(),
+            };
             return Err(format!("{}: {reason}", self.list));
         }
-        Ok(lines)
+        Ok(printed.out)
     }
 
     /// A row for each line, opened by `run` with the line in place of
@@ -269,19 +275,113 @@ impl Hand {
 /// a new total; a failure comes back as what it said on stderr, so a mistake
 /// in what was typed can be fixed and sent again.
 pub fn hand_over(command_line: &str) -> Result<String, String> {
-    let output = shell::shell_command(command_line)
-        .stdin(std::process::Stdio::null())
-        .output()
+    hand_over_within(command_line, HAND_TIME_LIMIT)
+}
+
+fn hand_over_within(command_line: &str, time_limit: Duration) -> Result<String, String> {
+    let printed = run_for(&mut shell::shell_command(command_line), time_limit, MAX_LISTED)
         .map_err(|problem| format!("{command_line} could not be started: {problem}"))?;
-    let last_line = |bytes: &[u8]| {
-        String::from_utf8_lossy(bytes).lines().map(str::trim).rfind(|line| !line.is_empty()).map(str::to_owned)
+    let Some(status) = printed.status else {
+        return Err(format!("{command_line} took too long and was stopped"));
     };
-    if output.status.success() {
-        return Ok(last_line(&output.stdout).unwrap_or_else(|| "Done".to_owned()));
+    if status.success() {
+        return Ok(printed.out.last().cloned().unwrap_or_else(|| "Done".to_owned()));
     }
-    Err(last_line(&output.stderr)
-        .or_else(|| last_line(&output.stdout))
-        .unwrap_or_else(|| format!("{command_line} ended with {}", output.status)))
+    Err(printed
+        .err
+        .last()
+        .or(printed.out.last())
+        .cloned()
+        .unwrap_or_else(|| format!("{command_line} ended with {status}")))
+}
+
+/// The lines a command printed, trimmed and without blank ones.
+struct Printed {
+    out: Vec<String>,
+    err: Vec<String>,
+    /// How it ended; `None` when it was stopped, for taking too long or for
+    /// printing more lines than were wanted.
+    status: Option<ExitStatus>,
+}
+
+impl Printed {
+    fn succeeded(&self) -> bool {
+        self.status.is_some_and(|status| status.success())
+    }
+
+    /// Keeps a line a reader sent. True when it says its stream has ended.
+    fn take(&mut self, (stream, line): (Stream, Option<String>)) -> bool {
+        match (stream, line) {
+            (Stream::Out, Some(line)) => self.out.push(line),
+            (Stream::Err, Some(line)) => self.err.push(line),
+            (_, None) => return true,
+        }
+        false
+    }
+}
+
+/// Runs `command` for at most `time_limit`, keeping at most `max_lines` of
+/// what it prints. Its output is read on threads of its own, so a full pipe
+/// never stalls it and nothing past the limits is held in memory.
+fn run_for(command: &mut Command, time_limit: Duration, max_lines: usize) -> io::Result<Printed> {
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let deadline = Instant::now() + time_limit;
+    let (sender, received) = mpsc::channel();
+    read_lines_on_a_thread(child.stdout.take(), max_lines, Stream::Out, sender.clone());
+    read_lines_on_a_thread(child.stderr.take(), MAX_COMPLAINT_LINES, Stream::Err, sender);
+    let mut printed = Printed { out: Vec::new(), err: Vec::new(), status: None };
+    let mut open_streams = 2;
+    printed.status = loop {
+        for message in received.try_iter() {
+            open_streams -= usize::from(printed.take(message));
+        }
+        // Lines enough: the rest is not wanted, so the command need not go on.
+        if printed.out.len() >= max_lines || Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        thread::sleep(POLL);
+    };
+    let grace = Instant::now() + OUTPUT_GRACE;
+    while open_streams > 0 {
+        match received.recv_timeout(grace.saturating_duration_since(Instant::now())) {
+            Ok(message) => open_streams -= usize::from(printed.take(message)),
+            Err(_) => break,
+        }
+    }
+    Ok(printed)
+}
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Out,
+    Err,
+}
+
+/// Sends each line of `pipe` as it comes, and `None` once it ends or has
+/// given `max_lines`.
+fn read_lines_on_a_thread(
+    pipe: Option<impl Read + Send + 'static>,
+    max_lines: usize,
+    stream: Stream,
+    sender: Sender<(Stream, Option<String>)>,
+) {
+    thread::spawn(move || {
+        if let Some(pipe) = pipe {
+            let lines = BufReader::new(pipe).split(b'\n').map_while(Result::ok);
+            let lines = lines.map(|line| String::from_utf8_lossy(&line).trim().to_owned());
+            for line in lines.filter(|line| !line.is_empty()).take(max_lines) {
+                if sender.send((stream, Some(line))).is_err() {
+                    return;
+                }
+            }
+        }
+        let _ = sender.send((stream, None));
+    });
 }
 
 /// Each keyword as a row of its own, so searching for its key or title finds
@@ -445,6 +545,31 @@ mod tests {
             Err("Not added, unknown category".to_owned())
         );
         assert!(hand_over("exit 4").unwrap_err().contains("exit status: 4"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_hand_command_that_hangs_is_stopped_and_says_so() {
+        let started = Instant::now();
+        let outcome = hand_over_within("sleep 30", Duration::from_millis(200));
+        assert_eq!(outcome, Err("sleep 30 took too long and was stopped".to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_command_that_leaves_something_running_in_the_background_is_not_waited_for() {
+        let started = Instant::now();
+        assert_eq!(hand_over("sleep 30 & echo Sent"), Ok("Sent".to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_command_that_prints_without_end_is_stopped_at_the_line_limit() {
+        let printed = run_for(&mut shell::shell_command("yes"), Duration::from_secs(20), 5).unwrap();
+        assert_eq!(printed.out, ["y"; 5]);
+        assert_eq!(printed.status, None);
     }
 
     #[test]

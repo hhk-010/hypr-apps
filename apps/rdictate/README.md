@@ -46,14 +46,17 @@ The microphone is PipeWire's default source, reached through ALSA
 | `--transcribe FILE` | Prints what Whisper hears in a WAV file, to try a model or a prompt.             |
 
 Presses take turns, through a lock beside the socket: a quick tap runs
-`--start` and `--stop` together, and the stop always comes after the start.
+`--start` and `--stop` together, and neither passes the other halfway. The lock
+cannot order them, so a `--start` that arrives within 300 ms of a `--stop` that
+found nothing recording is taken for that tap's own press, come in second, and
+records nothing.
 
 ## What a press does
 
-1. Down: if PipeWire says the microphone is muted, the cue says so and
-   nothing records. Otherwise recording starts, as 16 kHz mono if the device
-   gives it, or as it likes and converted (averaged into one channel, brought
-   down to 16 kHz).
+1. Down: recording starts at once, as 16 kHz mono if the device gives it, or
+   as it likes and converted (averaged into one channel, brought down to
+   16 kHz). If PipeWire then says the microphone is muted, the cue says so and
+   the recording is dropped; asking first would clip the first word.
 2. Up: a press under `shortest_seconds` is taken for an accident, and a
    recording that never gets louder than `quiet_peak` for silence (Whisper
    would hear "you" or "Thank you." in it). Neither is transcribed.
@@ -65,9 +68,11 @@ Presses take turns, through a lock beside the socket: a quick tap runs
    into it.
 
 A recording still going after `longest_seconds` has lost its key release and is
-stopped and typed. The cue is Noctalia's OSD, the one pill in the middle of the
-screen (`noctalia msg osd-show`): listening, transcribing, typed, or what went
-wrong; on another shell it is a notification.
+stopped, and nothing is typed: whoever pressed has most likely moved on, and
+minutes of the room would land in whatever window has the focus by then. The
+cue is Noctalia's OSD, the one pill in the middle of the screen
+(`noctalia msg osd-show`): listening, transcribing, typed, or what went wrong;
+on another shell it is a notification.
 
 ## Typing and the bar's layout
 
@@ -79,7 +84,7 @@ real keyboard's layout.
 wtype's keymap has no layout name, so Hyprland reports the layout as "none"
 and Noctalia's bar showed "--" until the next switch; the dotfiles'
 `noctalia-layout-resync` put it back. rDictate names its keymap after the real
-keyboard's active layout (from `hyprctl devices -j`), so the bar keeps showing
+keyboard's active layout (Hyprland's `devices` list), so the bar keeps showing
 what it showed. That script is still needed for Noctalia's own paste keyboard,
 which reports the first layout whatever the active one is.
 
@@ -130,7 +135,7 @@ RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle
 | `layout.rs`     | The real keyboard's active layout, from Hyprland                               |
 | `cue.rs`        | Noctalia's OSD, or a notification                                              |
 | `wav.rs`        | Reading a WAV file for `--transcribe`                                          |
-| `config.rs`, `paths.rs` | The settings, and where the files are                                  |
+| `config.rs`, `paths.rs` | The settings, and where the files are, both through `crates/settings` |
 
 The socket is `$XDG_RUNTIME_DIR/rDictate.sock`, reached through
 [crates/resident](../../crates/resident/), which rAgents uses too: a command

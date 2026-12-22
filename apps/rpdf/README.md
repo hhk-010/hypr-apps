@@ -93,7 +93,9 @@ one in `pdfium\`.
 
 Each file opens in its own window. Opening the same file again in a window, or
 pressing `R`, reloads it in place, which suits a PDF that another program
-rewrites, such as LaTeX output.
+rewrites, such as LaTeX output. The file is read whole when it opens, so pages
+not yet seen still show the version opened until the reload, rather than blank
+paper.
 
 ## Keys
 
@@ -121,7 +123,7 @@ A number typed first repeats a key or names a page: `5j` scrolls five steps,
 | `][` `[]`                                  | Next or previous heading of any level          |
 | `3]]`                                      | Three top-level headings on                    |
 | `t`                                        | Show or hide the table of contents             |
-| `Esc`                                      | Clear the search and any message               |
+| `Esc`                                      | Clear the search and any message; after a count or a waiting `g` `[` `]`, only drop it |
 | `R`                                        | Reload the file                                |
 | `o`                                        | Open another file                              |
 | `F11`                                      | Full screen                                    |

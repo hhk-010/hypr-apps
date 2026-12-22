@@ -70,6 +70,9 @@ pub struct Player {
     /// The window to wake, handed to mpv's callbacks; null in the tests.
     wake: *mut egui::Context,
     target: Option<Target>,
+    /// mpv's playlist id for the file `load` opened last, so a failure of a
+    /// file it was told to drop is not taken for the new one's.
+    entry: Option<i64>,
 }
 
 // mpv's handle is safe to use from any thread; the window keeps the player
@@ -98,7 +101,7 @@ impl Player {
         }
         let windowed = wake.is_some();
         let wake = wake.map_or(ptr::null_mut(), |ctx| Box::into_raw(Box::new(ctx)));
-        let player = Self { mpv, handle, render: ptr::null_mut(), wake, target: None };
+        let player = Self { mpv, handle, render: ptr::null_mut(), wake, target: None, entry: None };
         let options = [
             // Frames go to rView's picture, or nowhere in the tests.
             ("vo", if windowed { "libmpv" } else { "null" }),
@@ -160,7 +163,21 @@ impl Player {
         self.set("pause", "no")?;
         self.set("video-rotate", "0")?;
         let path = path_text(path)?;
-        self.run(&[c"loadfile", &path])
+        self.run(&[c"loadfile", &path])?;
+        // `loadfile` clears the playlist and adds the file at its end.
+        let last = self.property::<i64>(c"playlist-count", mpv::FORMAT_INT64).unwrap_or(1) - 1;
+        let id = CString::new(format!("playlist/{last}/id")).map_err(|error| error.to_string())?;
+        self.entry = self.property(&id, mpv::FORMAT_INT64);
+        Ok(())
+    }
+
+    /// Steps `count` frames on, or back when it is negative, then pauses. It is
+    /// one counted step: mpv does not add up back steps sent one after another,
+    /// and a large count would otherwise be as many commands on the window's thread.
+    /// Only a seek can go back.
+    pub fn step_frames(&self, count: i32) -> Result<(), String> {
+        let frames = count.to_string();
+        if count > 0 { self.command(&["frame-step", &frames]) } else { self.command(&["frame-step", &frames, "seek"]) }
     }
 
     pub fn stop(&self) {
@@ -234,7 +251,8 @@ impl Player {
                 mpv::EVENT_FILE_LOADED => events.push(Event::Loaded),
                 mpv::EVENT_END_FILE if !event.data.is_null() => {
                     let ended = unsafe { &*event.data.cast::<mpv::EventEndFile>() };
-                    if ended.reason == mpv::END_FILE_REASON_ERROR {
+                    let ours = self.entry.is_none_or(|entry| entry == ended.playlist_entry_id);
+                    if ended.reason == mpv::END_FILE_REASON_ERROR && ours {
                         events.push(Event::Failed(self.error(ended.error)));
                     }
                 }
@@ -455,6 +473,67 @@ mod tests {
             unreachable!()
         };
         assert!(!problem.is_empty());
+    }
+
+    #[test]
+    fn a_failure_of_the_file_before_is_not_taken_for_the_one_now_playing() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("broken.mp4");
+        std::fs::write(&path, b"not a video").unwrap();
+        let mut player = player();
+        player.load(&path).unwrap();
+        // mpv is idle once it has given up on the file, its failure still unread.
+        let start = Instant::now();
+        while player.property::<c_int>(c"idle-active", mpv::FORMAT_FLAG) != Some(1) {
+            assert!(start.elapsed() < Duration::from_secs(20), "mpv never gave up on the file");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        player.load(Path::new(TEST_VIDEO)).unwrap();
+        let mut seen = Vec::new();
+        while !seen.contains(&Event::Loaded) {
+            assert!(start.elapsed() < Duration::from_secs(20), "the video never loaded");
+            seen.extend(player.events());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!seen.iter().any(|event| matches!(event, Event::Failed(_))), "{seen:?}");
+    }
+
+    /// Plays the test video half a second in, pauses it, steps `frames` and
+    /// checks it lands that many frames of its 25 a second away.
+    fn step_and_check(frames: i32) {
+        let mut player = player();
+        // A lavfi source cannot seek, so a step back goes through mpv's cache.
+        player.set("cache", "yes").unwrap();
+        player.load(Path::new(TEST_VIDEO)).unwrap();
+        wait_for(&player, |event| *event == Event::Loaded);
+        let start = Instant::now();
+        let mut state = player.state();
+        while state.position.is_none_or(|position| position < 0.5) {
+            assert!(start.elapsed() < Duration::from_secs(20), "the video never played: {state:?}");
+            std::thread::sleep(Duration::from_millis(20));
+            state = player.state();
+        }
+        player.command(&["set", "pause", "yes"]).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let paused = player.state().position.unwrap();
+        player.step_frames(frames).unwrap();
+        let wanted = paused + f64::from(frames) / 25.0;
+        let mut position = player.state().position;
+        while position.is_none_or(|position| (position - wanted).abs() > 0.01) {
+            assert!(start.elapsed() < Duration::from_secs(20), "{paused} s went to {position:?}, not {wanted}");
+            std::thread::sleep(Duration::from_millis(20));
+            position = player.state().position;
+        }
+    }
+
+    #[test]
+    fn a_counted_step_back_goes_back_that_many_frames() {
+        step_and_check(-5);
+    }
+
+    #[test]
+    fn a_counted_step_on_goes_on_that_many_frames() {
+        step_and_check(5);
     }
 
     #[test]

@@ -19,8 +19,9 @@ pub enum Context {
 }
 
 /// `page` says whether the selected row has a page for Enter to open:
-/// Gluetun's has none.
-pub fn hints(context: Context, page: bool) -> Vec<Hint> {
+/// Gluetun's has none. `running` says a command runs, which Ctrl+c stops.
+pub fn hints(context: Context, page: bool, running: bool) -> Vec<Hint> {
+    let cancel = running.then_some(("Ctrl+c", "stop the command"));
     let moving = [("j k", "move")].into_iter().chain(page.then_some(("Enter", "open page")));
     let after = [
         ("c", "check the VPN"),
@@ -41,7 +42,7 @@ pub fn hints(context: Context, page: bool) -> Vec<Hint> {
             return vec![("Esc", "clear the search"), ("/", "search again"), ("r", "refresh"), ("q", "close")];
         }
     };
-    moving.into_iter().chain(commands.iter().copied()).chain(after).collect()
+    cancel.into_iter().chain(moving).chain(commands.iter().copied()).chain(after).collect()
 }
 
 #[cfg(test)]
@@ -49,7 +50,7 @@ mod tests {
     use super::*;
 
     fn keys(context: Context) -> Vec<&'static str> {
-        hints(context, true).into_iter().map(|(key, _)| key).collect()
+        hints(context, true, false).into_iter().map(|(key, _)| key).collect()
     }
 
     #[test]
@@ -61,7 +62,7 @@ mod tests {
 
     #[test]
     fn enter_is_hinted_only_on_a_row_with_a_page() {
-        let keys: Vec<&str> = hints(Context::Stack, false).into_iter().map(|(key, _)| key).collect();
+        let keys: Vec<&str> = hints(Context::Stack, false, false).into_iter().map(|(key, _)| key).collect();
         assert_eq!(keys[..2], ["j k", "s S R"]);
     }
 
@@ -70,6 +71,12 @@ mod tests {
         assert!(keys(Context::Stack).contains(&"s S R"));
         assert!(keys(Context::Sunshine).contains(&"s S R"));
         assert!(!keys(Context::Other).contains(&"s S R"));
+    }
+
+    #[test]
+    fn ctrl_c_is_hinted_first_while_a_command_runs() {
+        assert_eq!(hints(Context::Other, true, true).first(), Some(&("Ctrl+c", "stop the command")));
+        assert!(!keys(Context::Other).contains(&"Ctrl+c"));
     }
 
     #[test]

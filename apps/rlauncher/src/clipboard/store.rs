@@ -3,7 +3,7 @@
 //! `images/`.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -50,7 +50,9 @@ pub enum ClipContent {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Captured {
     Text(String),
-    Image(RgbaImage),
+    /// The pixels, and the PNG they came in when the copy was one, which is
+    /// stored as it is rather than encoded again.
+    Image(RgbaImage, Option<Vec<u8>>),
     Files(Vec<PathBuf>),
 }
 
@@ -86,10 +88,12 @@ impl Limits {
     fn allows(&self, captured: &Captured) -> bool {
         match captured {
             Captured::Text(text) => !text.trim().is_empty() && self.allows_text(text.len()),
-            Captured::Image(image) => {
+            Captured::Image(image, _) => {
                 image.width() > 0 && image.height() > 0 && self.allows_image(image.width(), image.height())
             }
-            Captured::Files(paths) => !paths.is_empty(),
+            // history.json can only hold names that are Unicode; one that is
+            // not would stop every later save.
+            Captured::Files(paths) => !paths.is_empty() && paths.iter().all(|path| path.to_str().is_some()),
         }
     }
 }
@@ -99,7 +103,7 @@ impl Captured {
         match self {
             Self::Text(text) => ClipContent::Text { text: text.clone() },
             Self::Files(paths) => ClipContent::Files { paths: paths.clone() },
-            Self::Image(image) => {
+            Self::Image(image, _) => {
                 ClipContent::Image { width: image.width(), height: image.height(), hash: pixel_hash(image) }
             }
         }
@@ -124,9 +128,15 @@ struct EncodedImage {
 }
 
 impl EncodedImage {
-    fn encode(image: &RgbaImage) -> Result<Self> {
+    /// A picture copied as PNG keeps that file, since encoding a screenshot
+    /// again is the slowest part of recording it.
+    fn encode(image: &RgbaImage, png: Option<&[u8]>) -> Result<Self> {
         let preview = formats::preview_of(image, PREVIEW_MAX_SIDE);
-        Ok(Self { full: formats::encode_png(image)?, preview: formats::encode_png(&preview)? })
+        let full = match png {
+            Some(png) => png.to_vec(),
+            None => formats::encode_png(image)?,
+        };
+        Ok(Self { full, preview: formats::encode_png(&preview)? })
     }
 }
 
@@ -152,12 +162,19 @@ pub struct ClipboardStore {
 }
 
 impl ClipboardStore {
-    /// Opens the history in `folder`. A missing or damaged file starts empty.
+    /// Opens the history in `folder`. A missing or damaged file starts empty;
+    /// a damaged one is kept beside it as `history.json.broken`, since the
+    /// next save would otherwise write over it.
     pub fn open(folder: PathBuf, limits: Limits) -> Self {
-        let saved: SavedHistory = fs::read_to_string(folder.join("history.json"))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let file = folder.join("history.json");
+        let saved: SavedHistory = match fs::read_to_string(&file) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|problem| {
+                log::warn(format!("clipboard history could not be read, so it starts empty: {problem}"));
+                let _ = fs::rename(&file, folder.join("history.json.broken"));
+                SavedHistory::default()
+            }),
+            Err(_) => SavedHistory::default(),
+        };
         let newest_id = saved.entries.iter().map(|entry| entry.id).max().unwrap_or(0);
         let mut store = Self {
             folder,
@@ -166,7 +183,23 @@ impl ClipboardStore {
             limits,
         };
         store.drop_oldest_beyond_limit();
+        store.delete_unlisted_images();
         store
+    }
+
+    /// Pictures whose entry never reached history.json, after a crash
+    /// between writing them and saving, belong to nothing: a later entry may
+    /// even be given their id. Clearing the history must not leave them.
+    fn delete_unlisted_images(&self) {
+        let Ok(files) = fs::read_dir(self.images_folder()) else { return };
+        let listed = |id: u64| self.entries.iter().any(|entry| entry.id == id);
+        for file in files.flatten() {
+            let name = file.file_name();
+            let id = name.to_str().and_then(|name| name.split('.').next()?.parse().ok());
+            if !id.is_some_and(listed) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
     }
 
     pub fn entries(&self) -> Vec<Arc<ClipEntry>> {
@@ -240,10 +273,11 @@ impl ClipboardStore {
         self.save_or_log();
     }
 
+    /// Forgets everything copied so far, pictures that no entry lists
+    /// included.
     pub fn clear(&mut self) {
-        for entry in std::mem::take(&mut self.entries) {
-            self.delete_images_of(&entry);
-        }
+        self.entries.clear();
+        self.delete_unlisted_images();
         self.save_or_log();
     }
 
@@ -297,18 +331,11 @@ pub fn record(store: &Mutex<ClipboardStore>, captured: &Captured) -> Result<bool
         }
     }
     let image = match captured {
-        Captured::Image(image) => Some(EncodedImage::encode(image)?),
+        Captured::Image(image, png) => Some(EncodedImage::encode(image, png.as_deref())?),
         _ => None,
     };
     store.lock().unwrap().insert(content, image)?;
     Ok(true)
-}
-
-/// Reads an entry's full-size picture back from disk.
-pub fn load_image(file: &Path) -> Result<(Vec<u8>, RgbaImage)> {
-    let png = fs::read(file)?;
-    let image = formats::decode_png(&png)?;
-    Ok((png, image))
 }
 
 #[cfg(test)]
@@ -331,7 +358,7 @@ mod tests {
     }
 
     fn picture(seed: u8) -> Captured {
-        Captured::Image(RgbaImage::from_pixel(4, 3, Rgba([seed, 0, 0, 255])))
+        Captured::Image(RgbaImage::from_pixel(4, 3, Rgba([seed, 0, 0, 255])), None)
     }
 
     fn contents(store: &Mutex<ClipboardStore>) -> Vec<ClipContent> {
@@ -404,14 +431,37 @@ mod tests {
     fn images_are_written_with_a_preview_and_read_back_intact() {
         let folder = tempfile::tempdir().unwrap();
         let store = open(&folder, limits());
-        let Captured::Image(original) = picture(9) else { unreachable!() };
-        record(&store, &Captured::Image(original.clone())).unwrap();
+        let Captured::Image(original, _) = picture(9) else { unreachable!() };
+        record(&store, &Captured::Image(original.clone(), None)).unwrap();
         let store = store.lock().unwrap();
         let id = store.entries()[0].id;
         assert!(store.preview_file(id).is_file());
-        let (png, image) = load_image(&store.image_file(id)).unwrap();
-        assert_eq!(image, original);
+        let png = fs::read(store.image_file(id)).unwrap();
         assert_eq!(formats::decode_png(&png).unwrap(), original);
+    }
+
+    #[test]
+    fn a_picture_copied_as_png_is_stored_byte_for_byte() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(&folder, limits());
+        let Captured::Image(pixels, _) = picture(9) else { unreachable!() };
+        // Not the bytes rLauncher's own encoder would write.
+        let png = [formats::encode_png(&pixels).unwrap(), b"trailing".to_vec()].concat();
+        record(&store, &Captured::Image(pixels, Some(png.clone()))).unwrap();
+        let store = store.lock().unwrap();
+        assert_eq!(fs::read(store.image_file(store.entries()[0].id)).unwrap(), png);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_name_is_not_unicode_is_left_out_and_saving_goes_on() {
+        use std::os::unix::ffi::OsStrExt;
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(&folder, limits());
+        let latin1 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9.txt"));
+        assert!(!record(&store, &Captured::Files(vec![latin1])).unwrap());
+        record(&store, &text("after")).unwrap();
+        assert_eq!(texts(&open(&folder, limits())), ["after"]);
     }
 
     #[test]
@@ -468,7 +518,7 @@ mod tests {
         assert!(!record(&store, &text(" \r\n\t")).unwrap());
         assert!(!record(&store, &picture(1)).unwrap(), "4x3 is 12 pixels");
         assert!(!record(&store, &Captured::Files(Vec::new())).unwrap());
-        assert!(!record(&store, &Captured::Image(RgbaImage::new(0, 0))).unwrap());
+        assert!(!record(&store, &Captured::Image(RgbaImage::new(0, 0), None)).unwrap());
         assert!(record(&store, &text("1234")).unwrap());
         assert_eq!(texts(&store), ["1234"]);
     }
@@ -511,6 +561,22 @@ mod tests {
     }
 
     #[test]
+    fn pictures_no_entry_lists_are_deleted_on_opening_and_on_clearing() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(&folder, limits());
+        record(&store, &picture(1)).unwrap();
+        let images = folder.path().join("clipboard").join("images");
+        let kept = store.lock().unwrap().image_file(1);
+        fs::write(images.join("7.png"), b"left by a crash").unwrap();
+        let reopened = open(&folder, limits());
+        assert!(kept.is_file());
+        assert!(!images.join("7.png").exists());
+        fs::write(images.join("8.preview.png"), b"left by a crash").unwrap();
+        reopened.lock().unwrap().clear();
+        assert_eq!(fs::read_dir(&images).unwrap().count(), 0);
+    }
+
+    #[test]
     fn damaged_history_file_starts_empty_and_recovers() {
         let folder = tempfile::tempdir().unwrap();
         let clipboard = folder.path().join("clipboard");
@@ -518,6 +584,7 @@ mod tests {
         fs::write(clipboard.join("history.json"), "{broken").unwrap();
         let store = open(&folder, limits());
         assert!(contents(&store).is_empty());
+        assert_eq!(fs::read_to_string(clipboard.join("history.json.broken")).unwrap(), "{broken");
         record(&store, &text("fresh")).unwrap();
         assert_eq!(texts(&open(&folder, limits())), ["fresh"]);
     }

@@ -15,8 +15,6 @@ mod config;
 #[cfg(target_os = "linux")]
 mod footer;
 #[cfg(target_os = "linux")]
-mod instance;
-#[cfg(target_os = "linux")]
 mod jobs;
 #[cfg(target_os = "linux")]
 mod keys;
@@ -58,7 +56,11 @@ fn main() -> ExitCode {
     match argument.as_deref() {
         None => popup(),
         Some("--status") => {
-            let (config, _) = config::load(&paths::config_file());
+            // The bar reads only stdout; this says why it shows the defaults.
+            let (config, problem) = config::load(&paths::config_file());
+            if let Some(problem) = problem {
+                eprintln!("rServers: {problem}");
+            }
             let places = servers::Places::of(&config, &paths::home());
             let line = status::line(&servers::ask(&places, servers::Detail::Line));
             let mut stdout = std::io::stdout().lock();
@@ -77,25 +79,25 @@ fn main() -> ExitCode {
 
 #[cfg(target_os = "linux")]
 fn popup() {
-    use std::time::Duration;
-
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
     // Without a console a crash would close the window without a word.
     viewer::dialog::report_panics("rServers");
-    // A start while a copy runs is that copy's to show.
-    let (resident, shown) = match instance::take_over(&paths::socket()) {
-        instance::Start::HandedOver => return,
-        instance::Start::Running(resident, shown) => (Some(resident), Some(shown)),
-        instance::Start::Alone => (None, None),
+    // A start while a copy runs is that copy's to show (a click on the bar's
+    // server icons, the app menu): the running copy shows its window and asks
+    // every server again.
+    let (resident, shown) = match resident::popup::take_over(&paths::socket(), b"show", 16, resident::popup::show) {
+        resident::popup::Start::HandedOver => return,
+        resident::popup::Start::Running(resident, shown) => (Some(resident), Some(shown)),
+        resident::popup::Start::Alone => (None, None),
     };
     let config = config::load(&paths::config_file());
     let home = paths::home();
     let places = servers::Places::of(&config.0, &home);
-    let every = Duration::from_secs(config.0.asking.every_seconds.max(1));
+    let every = config.0.asking.every();
     // One wake-up waiting is enough: the window takes every reply when it wakes.
     let (wake, woken) = async_channel::bounded(1);
-    let worker = worker::Worker::spawn(places, every, move || _ = wake.try_send(()));
+    let worker = worker::Worker::spawn(places, every, paths::job_lock(), move || _ = wake.try_send(()));
     let commands = worker.commands();
     gpui::Application::with_platform(gpui_platform_linux::current_platform(false)).run(move |cx| {
         let options = WindowOptions {

@@ -3,17 +3,26 @@
 //! which also keeps the choice in Noctalia's settings for the next start.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Noctalia answers at once when it is running; a shell that has frozen can
+/// leave `noctalia msg` waiting for good, and the threads that ask it would
+/// then never answer the window again.
+const LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct Noctalia {
     program: PathBuf,
+    limit: Duration,
 }
 
 impl Default for Noctalia {
     fn default() -> Self {
-        Self { program: PathBuf::from("noctalia") }
+        Self { program: PathBuf::from("noctalia"), limit: LIMIT }
     }
 }
 
@@ -21,23 +30,34 @@ impl Noctalia {
     /// Noctalia reached through another program, a stand-in in the tests.
     #[cfg(test)]
     pub fn at(program: PathBuf) -> Self {
-        Self { program }
+        Self { program, limit: LIMIT }
     }
 
     fn ask(&self, words: &[&str]) -> Result<String, String> {
-        let output = Command::new(&self.program)
-            .arg("msg")
-            .args(words)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("Could not run noctalia: {error}"))?;
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let mut command = Command::new(&self.program);
+        command.arg("msg").args(words).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = spawn(&mut command).map_err(|error| format!("Could not run noctalia: {error}"))?;
+        let (stdout, stderr) = (read_all(child.stdout.take()), read_all(child.stderr.take()));
+        let deadline = Instant::now() + self.limit;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("Noctalia did not answer: is it frozen?".to_owned());
+                }
+            }
+        };
+        // The release profile aborts on a panic, so the readers cannot have left one.
+        let (stdout, stderr) =
+            (stdout.join().expect("stdout's reader panicked"), stderr.join().expect("stderr's reader panicked"));
         // Noctalia says "error: …" when it refuses, whatever its exit code.
         let refusal = [&stdout, &stderr].into_iter().find(|text| text.starts_with("error"));
         match refusal {
             Some(refusal) => Err(format!("Noctalia: {refusal}")),
-            None if !output.status.success() => {
+            None if !status.success() => {
                 let said = if stderr.is_empty() { stdout } else { stderr };
                 Err(if said.is_empty() {
                     "Noctalia did not answer: is it running?".to_owned()
@@ -64,6 +84,35 @@ impl Noctalia {
         let line = answer.lines().next()?.trim();
         (!line.is_empty()).then(|| crate::paths::expand(line))
     }
+}
+
+/// Starts `command`, trying again for a moment while its file is busy, as
+/// rServers does: a script just written (the tests' stand-in for noctalia)
+/// can still be open in a process another thread is starting at that moment,
+/// and Linux refuses to run a file open for writing.
+fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(25));
+            }
+            started => return started,
+        }
+    }
+}
+
+/// A pipe read to its end on a thread of its own, so a full pipe never stops
+/// the program while it is waited for.
+fn read_all(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        String::from_utf8_lossy(&bytes).trim().to_owned()
+    })
 }
 
 /// Removes the older fitted copies of the picture `stem` in `folder`, keeping
@@ -125,6 +174,20 @@ pub mod tests {
         assert_eq!(refusal, "Noctalia: error: path required");
         let missing = Noctalia::at(folder.path().join("nothing")).set(None, Path::new("/none.jpg")).unwrap_err();
         assert!(missing.starts_with("Could not run noctalia"), "{missing}");
+    }
+
+    #[test]
+    fn a_noctalia_that_never_answers_is_given_up_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("noctalia");
+        fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let noctalia = Noctalia { program, limit: Duration::from_millis(200) };
+        let started = Instant::now();
+        let problem = noctalia.set(None, Path::new("/none.jpg")).unwrap_err();
+        assert_eq!(problem, "Noctalia did not answer: is it frozen?");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(noctalia.current("DP-1"), None);
     }
 
     #[test]

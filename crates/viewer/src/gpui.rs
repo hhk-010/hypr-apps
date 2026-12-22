@@ -9,7 +9,7 @@ use ::gpui::prelude::*;
 use ::gpui::{AbsoluteLength, AnyElement, Div, EdgesRefinement, Keystroke, Rgba, SharedString, Window, div, px, rgb};
 
 use crate::bars::{FOOTER_GAP, FOOTER_HEIGHT, Hint, PADDING, STATUS_HEIGHT, fitting};
-use crate::keys::Key;
+use crate::keys::{Key, LineOutcome, TypedLine};
 use crate::palette::{BAR, MUTED, TEXT};
 
 /// One key press on the window.
@@ -64,6 +64,21 @@ pub fn input_of(keystroke: &Keystroke) -> Option<Input> {
         }
     };
     Some(Input::Key(named))
+}
+
+impl<K> TypedLine<K> {
+    /// Takes in one input while the line is open. `input_of` gives a space as
+    /// `Key::Space`, which a line types rather than presses; `paste` reads the
+    /// clipboard, asked only for a paste.
+    pub fn take_input(&mut self, input: Input, paste: impl FnOnce() -> Option<String>) -> LineOutcome {
+        match input {
+            Input::Text(text) => self.type_text(&text),
+            Input::Key(Key::Space | Key::ShiftSpace) => self.type_text(" "),
+            Input::Paste => self.type_pasted(&paste().unwrap_or_default()),
+            Input::Key(key) => return self.press(key),
+        }
+        LineOutcome::Typing
+    }
 }
 
 /// What the status line shows: on the left a message or the line being typed,
@@ -182,6 +197,18 @@ mod tests {
 
     fn shift() -> Modifiers {
         Modifiers { shift: true, ..Modifiers::default() }
+    }
+
+    #[test]
+    fn a_line_types_text_spaces_and_pastes_and_ends_on_its_keys() {
+        let mut line = TypedLine::new('/');
+        let nothing = || panic!("the clipboard is read only for a paste");
+        assert_eq!(line.take_input(Input::Text("a".into()), nothing), LineOutcome::Typing);
+        assert_eq!(line.take_input(Input::Key(Key::ShiftSpace), nothing), LineOutcome::Typing);
+        assert_eq!(line.take_input(Input::Paste, || Some("b\nc".into())), LineOutcome::Typing);
+        assert_eq!(line.text, "a b c");
+        assert_eq!(line.take_input(Input::Key(Key::Tab), nothing), LineOutcome::Typing);
+        assert_eq!(line.take_input(Input::Key(Key::Enter), nothing), LineOutcome::Entered);
     }
 
     #[test]

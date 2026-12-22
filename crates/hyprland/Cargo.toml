@@ -2,7 +2,7 @@
 name = "hyprland"
 version = "0.1.0"
 edition = "2024"
-description = "Hyprland's request and event sockets, for rLauncher and rTasks."
+description = "Hyprland's request and event sockets, for rLauncher, rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate."
 
 [features]
 # FakeHyprland, a stand-in for the request socket, for the apps' tests.

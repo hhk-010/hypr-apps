@@ -3,3 +3,6 @@
 /apps/rpdf/pdfium/
 # libmpv for Windows is downloaded by apps/rview/get-mpv.ps1, not kept in git.
 /apps/rview/mpv/
+
+# The repo-audit skill's reports (.claude/skills/repo-audit), kept on the machine that wrote them.
+/audit/

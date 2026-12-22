@@ -28,7 +28,7 @@ bound rather than what a file says:
 
 | Place | Keys | Descriptions and sections |
 | --- | --- | --- |
-| Hyprland | the running Hyprland's `binds` list, through its socket | each bind's description; the section is the heading above the line that writes the description out as a literal (`description = "..."`, or `"Focus " .. dir`), in `[hyprland] files` |
+| Hyprland | the running Hyprland's `binds` list, through its socket | each bind's description; the section is the heading above the line that writes the description out as a literal (`description = "..."`, or `"Focus " .. dir`, the longest such start winning), in `[hyprland] files` |
 | Leader | the same list: the binds in the submaps `leader`, `leader a`, ... | a bind whose description starts with `+` names the group it opens; Esc and BackSpace (close, back) are left out |
 | tmux | the config's noted binds; when a server runs, only those it has bound, and its prefix | the note; tmux's own binds have notes too and stay out |
 
@@ -37,6 +37,8 @@ tmux server is asked for its keys with `list-keys -F`, as `hypr-keybind-index`
 asked; a tmux without `-F` (3.4 has none) is asked with `list-keys -N`, one
 key table at a time. With no server the config alone says what is bound: rKeys
 never starts a tmux server, which would load the whole config, plugins too.
+A tmux that has not answered within 2 seconds is given up on, so a hung
+server leaves the config to decide instead of holding up the whole sheet.
 
 The sheet is read on a thread when the window opens, and again each time it
 comes back into view (the popup key shows it again), so a changed bind shows
@@ -48,14 +50,14 @@ without a restart. Enter runs nothing: the sheet only shows the keys.
 | --- | --- |
 | `j` `k`, `↓` `↑`, `Ctrl+j` `Ctrl+k`, `Ctrl+n` `Ctrl+p` | next / previous bind; a count first moves that many (`5j`) |
 | `Ctrl+d` `Ctrl+u`, `PageDown` `PageUp` | half a page down / up |
-| `gg` `G`, `Home` `End` | first / last bind |
+| `gg` `G`, `Home` `End` | first / last bind; `12G` or `12gg` the twelfth |
 | `l` `h`, `}` `{`, `→` `←` | next section / back to this section's start, then the one before |
 | `]` `[` | next / previous place (Hyprland, Leader, tmux) |
 | `/` | search: every word typed, in any order, must be in the bind's description, its keys, its section or its place; the cursor goes to the bind whose words start with what was typed, its first word counting most and words in brackets least, so `/sc` is on "Screenshot region" |
 | `Enter` (searching) | keep the results and move through them with the keys above |
 | `Ctrl+j` `Ctrl+k`, `↓` `↑` (searching) | move through the results while typing |
 | `Ctrl+u` (searching) | clear the line |
-| `Esc` | while searching: cancel; with results kept: show everything again; otherwise close |
+| `Esc` | after a count or `g`: drop it; while searching: cancel; with results kept: show everything again; otherwise close |
 | `r` | read the keys again |
 | `q` | close |
 
@@ -91,12 +93,17 @@ Wayland program made for Hyprland; elsewhere it builds as a stub that says so.
 
 The script builds the optimised program, copies it to `~/.local/lib/rKeys`,
 links it into `~/.local/bin` and writes a desktop entry. Run it again after a
-change; an open rKeys keeps running the old one. `./install.sh --uninstall`
-removes the program, the link and the entry.
+change; the running copy is stopped, so the popup key starts the new one.
+`./install.sh --uninstall` stops it too and removes the program, the link and
+the entry.
 
 The window's class is `rKeys`, so the dotfiles' `popup()` can show and hide it
-on a special workspace as it does rTasks. rKeys keeps no running copy of its
-own: closing it ends it, and the popup key starts it again.
+on a special workspace as it does rTasks. One copy runs per home: starting
+rKeys again (the app menu, the launcher) sends `show` on
+`$XDG_RUNTIME_DIR/rKeys.sock` and exits, and the running copy shows its window
+through Hyprland and reads the sheet again if it is stale, so there is never a
+second window under the same class. Closing it ends it, and the popup key
+starts it again.
 
 ### Trying a build without installing it
 
@@ -104,14 +111,14 @@ own: closing it ends it, and the popup key starts it again.
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 ```
 
-`RKEYS_HOME` moves the config into that folder, so a development copy leaves
-the real one alone.
+`RKEYS_HOME` moves the config and the socket into that folder, so a
+development copy leaves the real one alone and never hands its start to it.
 
 ## Files
 
 | File | What it holds |
 | --- | --- |
-| `src/main.rs` | the flags, the loader thread and the window |
+| `src/main.rs` | the flags, the loader thread and the window; one running copy per home, through `crates/resident`'s `popup` |
 | `src/app.rs` | the window: the places along the top, the sheet, the status line and hints; it owns all state |
 | `src/sheet.rs` | the sheet's places, sections and binds, the rows a search leaves, and moving between them |
 | `src/hypr.rs` | Hyprland's binds and the leader's, and the headings of the bind files |
@@ -120,5 +127,5 @@ the real one alone.
 | `src/loader.rs` | the thread that reads Hyprland's socket, the files and the tmux server |
 | `src/keys.rs` | what each key does |
 | `src/footer.rs` | which key hints the bottom row shows |
-| `src/config.rs`, `src/paths.rs` | the config and where it lives |
+| `src/config.rs`, `src/paths.rs` | the config, and where it lives, both through `crates/settings` |
 | `fixtures/` | copies of parts of the dotfiles' bind files, tmux config and a Hyprland binds list, for the tests |

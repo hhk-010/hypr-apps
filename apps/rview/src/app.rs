@@ -138,6 +138,13 @@ impl Viewer {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         match Folder::open(&path) {
             Ok(folder) => {
+                // A file opened again may have changed since, or have been
+                // half written when it failed, so it is read afresh, as `R` would.
+                let chosen = folder.current();
+                if self.pictures.remove(chosen).is_some() | self.problems.remove(chosen).is_some() {
+                    self.generation += 1;
+                    self.asked.clear();
+                }
                 self.folder = Some(folder);
                 self.arrive(ctx);
             }
@@ -221,10 +228,7 @@ impl Viewer {
                 }
             }
             Action::LongSeek(minutes) => seek(minutes * LONG_SEEK_STEP),
-            Action::Frames(count) => {
-                let step = if count > 0 { "frame-step" } else { "frame-back-step" };
-                (0..count.unsigned_abs()).try_for_each(|_| player.command(&[step]))
-            }
+            Action::Frames(count) => player.step_frames(count),
             Action::Mute => player.command(&["cycle", "mute"]),
             Action::Subtitles => {
                 let cycled = player.command(&["cycle", "sub"]);
@@ -251,6 +255,8 @@ impl Viewer {
             if generation != self.generation {
                 continue;
             }
+            // The loader is done with it, so a list without it is not a new one.
+            self.asked.retain(|asked| *asked != path);
             match picture {
                 Ok(picture) => {
                     let size = vec2(picture.size[0] as f32, picture.size[1] as f32);
@@ -281,13 +287,18 @@ impl Viewer {
             .collect();
         let largest = ctx.input(|input| input.max_texture_side);
         let redraw = self.vector_redraw(window, per_point, largest);
-        if wanted != self.asked || redraw != self.asked_redraw {
+        // What has arrived is already gone from `asked`, so the same list
+        // again means the loader is still on it; sending it would have the
+        // picture it is decoding now decoded a second time. A redraw no
+        // longer needed is not worth stopping it for either.
+        let redraw_changed = redraw.is_some() && redraw != self.asked_redraw;
+        if wanted != self.asked || redraw_changed {
             let request =
                 Request { generation: self.generation, paths: wanted.clone(), largest, redraw: redraw.clone() };
             let _ = self.requests.send(request);
             self.asked = wanted;
-            self.asked_redraw = redraw;
         }
+        self.asked_redraw = redraw;
     }
 
     /// The SVG on screen and the size to draw it at, when the drawing it has is

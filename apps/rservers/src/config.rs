@@ -2,8 +2,7 @@
 //! `config.default.toml`, and a broken one never stops rServers: the defaults
 //! stand in and the status line says what was wrong.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 
@@ -74,6 +73,13 @@ impl Default for Asking {
     }
 }
 
+impl Asking {
+    /// Between the rounds, a second at the least.
+    pub fn every(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.every_seconds.max(1))
+    }
+}
+
 impl Default for Tailscale {
     fn default() -> Self {
         Self { unit: "tailscaled.service".to_owned(), page: "https://login.tailscale.com/admin/machines".to_owned() }
@@ -118,40 +124,20 @@ impl Default for Pages {
 }
 
 /// The config in `path`, written there first if missing, and what was wrong
-/// with it if it could not be read.
+/// with it, line and all, if it could not be read.
 pub fn load(path: &Path) -> (Config, Option<String>) {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(path, DEFAULT_FILE));
-            let problem = written.err().map(|error| format!("Could not write {}: {error}", path.display()));
-            return (Config::default(), problem);
-        }
-        Err(error) => return (Config::default(), Some(format!("Could not read {}: {error}", path.display()))),
-    };
-    match toml::from_str(&text) {
-        Ok(config) => (config, None),
-        Err(error) => (Config::default(), Some(format!("config.toml: {}", error.message()))),
-    }
-}
-
-/// A path from the config, where `~/` stands for the home folder, as in the
-/// dotfiles.
-pub fn expand(path: &str, home: &Path) -> PathBuf {
-    match path.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None if path == "~" => home.to_owned(),
-        None => PathBuf::from(path),
-    }
+    settings::load(path, DEFAULT_FILE)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
     fn the_default_file_matches_the_defaults() {
-        assert_eq!(toml::from_str::<Config>(DEFAULT_FILE).unwrap(), Config::default());
+        assert_eq!(settings::parse::<Config>(DEFAULT_FILE).unwrap(), Config::default());
     }
 
     #[test]
@@ -169,7 +155,8 @@ mod tests {
         fs::write(&path, "[jellyfin]\nprot = 8097\n").unwrap();
         let (config, problem) = load(&path);
         assert_eq!(config, Config::default());
-        assert!(problem.unwrap().contains("prot"));
+        let problem = problem.unwrap();
+        assert!(problem.starts_with("config.toml: line 2:") && problem.contains("prot"), "{problem}");
     }
 
     #[test]
@@ -180,13 +167,5 @@ mod tests {
         let (config, problem) = load(&path);
         assert_eq!((config.jellyfin.port, config.jellyfin.unit, problem), (8097, "jellyfin.service".into(), None));
         assert_eq!(config.stack, Stack::default());
-    }
-
-    #[test]
-    fn a_tilde_stands_for_the_home_folder() {
-        let home = Path::new("/home/me");
-        assert_eq!(expand("~/.local/bin/media-stack", home), Path::new("/home/me/.local/bin/media-stack"));
-        assert_eq!(expand("/usr/bin/media-stack", home), Path::new("/usr/bin/media-stack"));
-        assert_eq!(expand("media-stack", home), Path::new("media-stack"));
     }
 }

@@ -88,8 +88,11 @@ bar counts), those behind, and the sessions waiting.
 ## Config
 
 `~/.config/rProjects/config.toml`, written from `config.default.toml` on the
-first run and read at each start. A mistake in it never stops rProjects: the
-defaults stand in and the status line says what was wrong.
+first run and read at each start. The running copy reads it again each time
+its window is shown, if it changed, and looks for the projects again under its
+roots; only `git.threads` waits for the next start. A mistake in it never stops
+rProjects: the defaults stand in and the status line says what was wrong, with
+the line it is on.
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -107,16 +110,16 @@ defaults stand in and the status line says what was wrong.
 
 | File | What it holds |
 | --- | --- |
-| `main.rs` | The flags, `--status`, and the window's start. |
-| `projects.rs` | Which folders are projects, and their tmux session names. |
+| `main.rs` | The flags, `--status`, and the window's start: one running copy per home, through `crates/resident`'s `popup`. |
+| `projects.rs` | Which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
 | `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
 | `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's and `a`'s commands, one watching rAgents' state file. |
 | `agents.rs` | rAgents' sessions, and which project each belongs to (the deepest one holding its folder). |
-| `open.rs` | Enter and `a`: Hyprland's workspace and focus, tmux, `tmux-project`. |
+| `open.rs` | Enter and `a`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
 | `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the search, the counts. |
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |
 | `status.rs` | `--status`'s JSON, written as Python's `json.dumps` writes it. |
-| `instance.rs` | One running copy per home, through `crates/resident`. |
+| `config.rs`, `paths.rs` | The config, and where it lives, both through `crates/settings`. |
 | `app.rs` | The GPUI window: glue and painting. |
 
 Git is asked through its command line rather than through gix, as the scripts

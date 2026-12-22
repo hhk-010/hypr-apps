@@ -1,0 +1,13 @@
+[package]
+name = "picture_cache"
+version = "0.1.0"
+edition = "2024"
+description = "Pictures kept in a cache folder under the FNV-1a hash of where they came from: rShelf's covers and rWalls' thumbnails."
+
+[dependencies]
+# Each app turns on the formats it reads; the cache only decodes and shrinks.
+image = { version = "0.25.10", default-features = false }
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+tempfile = "3.27.0"

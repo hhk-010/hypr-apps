@@ -82,17 +82,63 @@ mod painted {
         pub right: String,
     }
 
+    /// Room between the left text and the right, as in the GPUI status line.
+    const STATUS_GAP: f32 = 12.0;
+
+    /// The right text keeps its place and the left is shortened to the room
+    /// beside it, as the GPUI status line does, so a long name never runs
+    /// under the counts.
     pub fn paint_status(ui: &Ui, bar: Rect, status: Status) {
         let painter = ui.painter().with_clip_rect(bar);
         painter.rect_filled(bar, 0.0, BAR);
         let font = FontId::proportional(13.5);
+        let right_edge = bar.right() - PADDING;
+        let right_end = if status.right.is_empty() {
+            right_edge
+        } else {
+            let right = pos2(right_edge, bar.center().y);
+            painter.text(right, Align2::RIGHT_CENTER, status.right, font.clone(), MUTED).left() - STATUS_GAP
+        };
         let left = bar.left_center() + vec2(PADDING, 0.0);
-        let written = painter.text(left, Align2::LEFT_CENTER, status.left, font.clone(), status.colour);
+        let cursor_room = if status.typing { 2.0 } else { 0.0 };
+        let width = |text: &str| painter.layout_no_wrap(text.to_owned(), font.clone(), status.colour).size().x;
+        // While typing, the end of a long line is what matters.
+        let shown = shortened(&status.left, right_end - left.x - cursor_room, status.typing, width);
+        let written = painter.text(left, Align2::LEFT_CENTER, shown, font.clone(), status.colour);
         if status.typing {
             let x = written.right() + 1.0;
             painter.line_segment([pos2(x, written.top()), pos2(x, written.bottom())], Stroke::new(1.0, TEXT));
         }
-        painter.text(bar.right_center() - vec2(PADDING, 0.0), Align2::RIGHT_CENTER, status.right, font, MUTED);
+    }
+
+    /// `text` cut to fit `room` as `width` measures it, with an ellipsis where
+    /// it was cut: at the end, or at the start when `keep_end`.
+    pub(super) fn shortened(text: &str, room: f32, keep_end: bool, width: impl Fn(&str) -> f32) -> String {
+        // Nothing to cut, however little room: a status line squeezed under
+        // its counts must not panic on an empty left text.
+        if text.is_empty() || width(text) <= room {
+            return text.to_owned();
+        }
+        let cuts: Vec<usize> = text.char_indices().map(|(at, _)| at).chain([text.len()]).collect();
+        let characters = cuts.len() - 1;
+        let keeping = |kept: usize| {
+            if keep_end {
+                format!("…{}", &text[cuts[characters - kept]..])
+            } else {
+                format!("{}…", &text[..cuts[kept]])
+            }
+        };
+        // The most characters that fit; all of them do not.
+        let (mut low, mut high) = (0, characters - 1);
+        while low < high {
+            let middle = (low + high).div_ceil(2);
+            if width(&keeping(middle)) <= room {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        keeping(low)
     }
 
     /// The key hints, each key bright and what it does dimmer, as many as fit.
@@ -148,6 +194,19 @@ mod tests {
         assert_eq!(areas.footer, Rect::from_min_max(pos2(0.0, 180.0), pos2(100.0, 200.0)));
         assert_eq!(areas.status, Rect::from_min_max(pos2(0.0, 154.0), pos2(100.0, 180.0)));
         assert_eq!(areas.view, Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 154.0)));
+    }
+
+    #[test]
+    #[cfg(feature = "egui")]
+    fn a_long_status_is_cut_at_the_end_or_while_typing_at_the_start() {
+        let width = |text: &str| text.chars().count() as f32;
+        assert_eq!(painted::shortened("short", 5.0, false, width), "short");
+        assert_eq!(painted::shortened("paper.pdf · Methods", 8.0, false, width), "paper.p…");
+        assert_eq!(painted::shortened("/a long search", 8.0, true, width), "… search");
+        assert_eq!(painted::shortened("äöü", 2.0, false, width), "ä…");
+        assert_eq!(painted::shortened("abc", 0.0, false, width), "…");
+        let wide_empty = |_: &str| 1.0;
+        assert_eq!(painted::shortened("", -40.0, true, wide_empty), "");
     }
 
     #[test]

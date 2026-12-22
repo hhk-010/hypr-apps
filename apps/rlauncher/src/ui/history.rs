@@ -11,7 +11,7 @@ use eframe::egui::{
 use super::icon_cache::{self, IconCache};
 use super::list::Selection;
 use super::symbols::Symbol;
-use super::theme::Theme;
+use super::theme::{ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::clipboard::formats;
 use crate::clipboard::store::{ClipContent, ClipEntry, ClipboardStore};
@@ -126,6 +126,9 @@ pub struct HistoryView {
     selection: Selection,
     /// Preview pictures by entry id; `None` when the file could not be read.
     pictures: HashMap<u64, Option<TextureHandle>>,
+    /// Which of the selected entry's files still exist, by its id, so the
+    /// disk is asked once per selection rather than on every frame.
+    files_exist: Option<(u64, Vec<bool>)>,
 }
 
 impl HistoryView {
@@ -137,6 +140,7 @@ impl HistoryView {
             matching: Vec::new(),
             selection: Selection::default(),
             pictures: HashMap::new(),
+            files_exist: None,
         };
         view.reload();
         view
@@ -153,12 +157,27 @@ impl HistoryView {
         self.filter();
     }
 
-    /// Reads the history again after something was copied or removed.
+    /// Reads the history again after something was copied or removed. Once
+    /// the user has moved down the list, the highlight stays on its entry
+    /// rather than on its place, which a new copy at the top would shift.
     pub fn reload(&mut self) {
+        let kept = self.selected().filter(|_| self.selection.index > 0).map(|entry| entry.id);
         let entries = self.store.lock().unwrap().entries();
         self.pictures.retain(|id, _| entries.iter().any(|entry| entry.id == *id));
         self.rows = entries.into_iter().map(HistoryRow::new).collect();
         self.filter();
+        let position = self.matching.iter().position(|row| Some(self.rows[*row].entry.id) == kept);
+        if let Some(position) = position {
+            self.selection.index = position;
+        }
+    }
+
+    /// The preview pictures are textures of up to a few megabytes each, and
+    /// the window is hidden nearly all the time, so they go when it hides; one
+    /// is read again in a moment when it is next selected.
+    pub fn release_pictures(&mut self) {
+        self.pictures.clear();
+        self.files_exist = None;
     }
 
     fn filter(&mut self) {
@@ -222,7 +241,12 @@ impl HistoryView {
             ui.add_space(LIST_TOP_GAP);
             for (position, row) in self.matching.iter().map(|index| &self.rows[*index]).enumerate() {
                 let is_selected = position == self.selection.index;
-                let response = show_entry(ui, theme, icons, row, is_selected, now);
+                let response = if widgets::next_row_is_visible(ui, ROW_HEIGHT) {
+                    show_entry(ui, theme, icons, row, is_selected, now)
+                } else {
+                    // Out of sight: only its place is taken, with no icon asked for.
+                    ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), egui::Sense::click()).1
+                };
                 if is_selected && self.selection.scroll_pending {
                     response.scroll_to_me(None);
                 }
@@ -240,7 +264,13 @@ impl HistoryView {
         let Some(entry) = self.selected().cloned() else { return };
         match &entry.content {
             ClipContent::Text { text } => show_text(ui, theme, text),
-            ClipContent::Files { paths } => show_files(ui, theme, icons, paths),
+            ClipContent::Files { paths } => {
+                if self.files_exist.as_ref().is_none_or(|(id, _)| *id != entry.id) {
+                    self.files_exist = Some((entry.id, paths.iter().map(|path| path.exists()).collect()));
+                }
+                let exist = self.files_exist.as_ref().map_or(&[][..], |(_, exist)| exist);
+                show_files(ui, theme, icons, paths, exist);
+            }
             ClipContent::Image { width, height, .. } => {
                 caption(ui, theme, &format!("Image · {width} × {height}"));
                 let natural = vec2(*width as f32, *height as f32);
@@ -318,18 +348,18 @@ fn show_picture(ui: &mut Ui, picture: &TextureHandle, natural: egui::Vec2) {
     widgets::paint_icon(ui, picture, Rect::from_center_size(area.center(), fit_inside(natural, room)));
 }
 
-fn show_files(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, paths: &[PathBuf]) {
+/// `exist` says which of `paths` are still on disk.
+fn show_files(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, paths: &[PathBuf], exist: &[bool]) {
     let plural = if paths.len() == 1 { "" } else { "s" };
     caption(ui, theme, &format!("{} file{plural}", paths.len()));
     ScrollArea::vertical().id_salt("files-preview").auto_shrink(false).show(ui, |ui| {
-        for path in paths {
-            show_file(ui, theme, icons, path);
+        for (path, exists) in paths.iter().zip(exist) {
+            show_file(ui, theme, icons, path, *exists);
         }
     });
 }
 
-fn show_file(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, path: &Path) {
-    let exists = path.exists();
+fn show_file(ui: &mut Ui, theme: &Theme, icons: &mut IconCache, path: &Path, exists: bool) {
     let icon = icons.get(icon_cache::source_for_file(path)).filter(|_| exists);
     let folder = path.parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default();
     let row = Row {
@@ -477,6 +507,17 @@ mod tests {
         view.remove_selected();
         assert_eq!(view.selected(), None);
         view.remove_selected();
+    }
+
+    #[test]
+    fn a_new_copy_does_not_slide_another_entry_under_the_highlight() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut view = view_with(&folder, &["one", "two", "three"]);
+        view.move_selection(1);
+        assert_eq!(selected_text(&view).unwrap(), "two");
+        store::record(&view.store, &Captured::Text("four".to_owned())).unwrap();
+        view.reload();
+        assert_eq!(selected_text(&view).unwrap(), "two");
     }
 
     #[test]

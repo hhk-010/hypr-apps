@@ -151,7 +151,11 @@ impl Board {
         } else {
             Mode::Idle
         };
-        Self { mode: Some(mode), rows, usage: usage.current(now), problem, sessions: sessions.clone() }
+        // The reading's time is left out: the status line sends the same limits
+        // several times a second, and the file is rewritten only when what it
+        // says changes. A copy that starts from it takes the next reading.
+        let usage = Usage { at: 0, ..usage.current(now) };
+        Self { mode: Some(mode), rows, usage, problem, sessions: sessions.clone() }
     }
 }
 
