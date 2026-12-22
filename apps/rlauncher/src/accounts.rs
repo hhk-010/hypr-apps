@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use bitwarden::{Bitwarden, Field, Login, Token};
-use chrono::{DateTime, Local, NaiveDate, TimeZone};
+use chrono::NaiveDate;
 use todoist::{Task, Todoist};
 
 use crate::config::BitwardenConfig;
@@ -145,17 +145,7 @@ fn in_turn(mut waiting: Vec<Request>) -> Vec<Request> {
 
 /// The day a task is due here, whatever its time.
 fn due_date(task: &Task) -> Option<NaiveDate> {
-    day_of(&task.due.as_ref()?.date, &Local)
-}
-
-/// A due time fixed to a time zone comes in UTC, ending in `Z`, and falls on
-/// the day it is in `zone`, which may not be UTC's; a floating date or time
-/// is the same day everywhere.
-fn day_of(date: &str, zone: &impl TimeZone) -> Option<NaiveDate> {
-    if date.ends_with('Z') {
-        return DateTime::parse_from_rfc3339(date).ok().map(|time| time.with_timezone(zone).date_naive());
-    }
-    NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()
+    Some(task.due.as_ref()?.here()?.0)
 }
 
 /// A login's row: its name, then its username and the site it is for, by
@@ -390,16 +380,6 @@ mod tests {
         assert_eq!(due[0].subtitle, "Home · overdue, on 2026-12-14");
         assert_eq!((due[0].kind, due[0].target.as_str()), (crate::item::ItemKind::Task, "5"));
         assert_eq!(every[2].subtitle, "Home");
-    }
-
-    #[test]
-    fn a_due_time_fixed_in_utc_falls_on_the_day_it_is_here() {
-        let baghdad = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
-        let day = |year, month, day| NaiveDate::from_ymd_opt(year, month, day);
-        assert_eq!(day_of("2026-12-21T22:30:00Z", &baghdad), day(2026, 12, 22));
-        assert_eq!(day_of("2026-12-21T22:30:00", &baghdad), day(2026, 12, 21), "a floating time");
-        assert_eq!(day_of("2026-12-21", &baghdad), day(2026, 12, 21));
-        assert_eq!(day_of("soon", &baghdad), None);
     }
 
     #[test]

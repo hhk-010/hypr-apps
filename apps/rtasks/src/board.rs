@@ -4,9 +4,8 @@
 //! order, search, and how a task's place and due date read.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt::Display;
 
-use chrono::{DateTime, TimeZone};
+use chrono::TimeZone;
 
 use todoist::{Due, Resources, Task};
 
@@ -264,26 +263,18 @@ pub fn due_text(due: &Due, today: &str, tomorrow: &str) -> (String, bool) {
     due_text_in(due, today, tomorrow, &chrono::Local)
 }
 
-/// `due_text` with the clock in `zone`. A task given a time zone of its own
-/// comes due in UTC, marked with a `Z`, so its day and time are read in
-/// `zone`; a floating time is already the wall clock's.
-fn due_text_in<Zone: TimeZone>(due: &Due, today: &str, tomorrow: &str, zone: &Zone) -> (String, bool)
-where
-    Zone::Offset: Display,
-{
-    let local = due
-        .date
-        .ends_with('Z')
-        .then(|| DateTime::parse_from_rfc3339(&due.date).ok())
-        .flatten()
-        .map(|at| at.with_timezone(zone).format("%Y-%m-%dT%H:%M").to_string());
-    let date = local.as_deref().unwrap_or(&due.date);
-    let day = date.get(..10).unwrap_or(date);
+/// `due_text` with the clock in `zone`, which decides the day and time of a
+/// task given a time zone of its own (`Due::in_zone`). A date Todoist wrote
+/// in some other form is shown as it came.
+fn due_text_in(due: &Due, today: &str, tomorrow: &str, zone: &impl TimeZone) -> (String, bool) {
+    let here = due.in_zone(zone);
+    let day = here.map_or_else(|| due.date.clone(), |(day, _)| day.format("%Y-%m-%d").to_string());
+    let day = day.as_str();
     let mut text = if day == today || day == tomorrow {
         let mut word = if day == today { "Today" } else { "Tomorrow" }.to_owned();
-        if let Some(time) = date.get(11..16) {
+        if let Some(time) = here.and_then(|(_, time)| time) {
             word.push(' ');
-            word.push_str(time);
+            word.push_str(&time.format("%H:%M").to_string());
         }
         word
     } else if due.string.is_empty() {
