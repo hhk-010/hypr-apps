@@ -83,19 +83,19 @@ In the grid. A number before a move repeats it (`3l`).
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, or search again |
-| `q`, `Esc`                                   | Quit |
+| `q`, `Esc`                                   | Quit; while a wallpaper is being set, once it is set (pressed again, at once) |
 
 In the preview:
 
-| Keys                          | Action |
-| ----------------------------- | ------ |
-| `Enter`                       | Set it: the crop on the focused monitor, or the whole picture on every monitor |
-| `h` `j` `k` `l`, the arrows   | Move the crop |
-| `+` or `=`, `-`               | Grow or shrink the crop, about its middle |
-| `r`                           | The crop back as it started |
-| `f`                           | Fit to the monitor, or the whole picture on every monitor (Noctalia scales it) |
-| `n` `N`, `]` `[`              | Next or previous wallpaper |
-| `Esc`, `q`, `Space`           | Back to the grid |
+| Keys                             | Action |
+| -------------------------------- | ------ |
+| `Enter`                          | Set it: the crop on the focused monitor, or the whole picture on every monitor |
+| `h` `j` `k` `l`, the arrows      | Move the crop |
+| `+` or `=`, `-`                  | Grow or shrink the crop, about its middle |
+| `r`                              | The crop back as it started |
+| `f`                              | Fit to the monitor, or the whole picture on every monitor (Noctalia scales it) |
+| `n` `N`, `]` `[`                 | Next or previous wallpaper |
+| `Esc`, `q`, `Space`, `Backspace` | Back to the grid |
 
 A key held down repeats, so the crop glides. Crop keys and `Enter` pressed
 while the picture is still coming are kept and done once it is there. In the search and page lines,
@@ -112,14 +112,20 @@ Thumbnails are fetched by four threads, those on screen first, then the rows
 below, then the rest of the page; a newer list replaces what still waits, so
 paging fast fetches only where the grid stopped. Each is kept in the cache,
 under the FNV-1a hash of its address (or of the file's path, time and size),
-so the next start shows them at once.
+so the next start shows them at once; one not shown for 60 days goes from the
+cache. The window holds only the folder's thumbnails near the rows on screen,
+and fetches again any of Wallhaven's that failed when its page comes back (`r`).
+
+A preview's download stops as soon as another preview is opened or it closes.
+Under Random, the pages after the first continue the same shuffle, and `o`
+shuffles again.
 
 ## Config and cache
 
 | File                                  | What it holds |
 | ------------------------------------- | ------------- |
 | `~/.config/rWalls/config.toml`        | The settings below; written with the defaults on the first run |
-| `~/.cache/rWalls/thumbnails/`         | Every thumbnail made, Wallhaven's as fetched, the folder's shrunk |
+| `~/.cache/rWalls/thumbnails/`         | The thumbnails shown in the last 60 days, Wallhaven's as fetched, the folder's shrunk |
 | `~/.cache/rWalls/full/`               | A Wallhaven picture while it is previewed; removed when the preview closes or the picture is set |
 
 | Option                  | Default                         | What it does |
@@ -144,6 +150,25 @@ rWalls searches as a guest. As the plugin did, rWalls asks Wallhaven for a
 ratio and checks each result's size again, since Wallhaven's filter lets others
 through; `"monitor"` asks for the standard ratio nearest the focused monitor's.
 Sorting by relevance with no words skips Wallhaven's empty first page.
+
+## How it is put together
+
+| File | What it holds |
+| ---- | ------------- |
+| `src/main.rs` | The flags: the window, or `--set` with no window |
+| `src/app.rs` | The window, drawn with GPUI: the two grids, the preview with its crop, the status line and hints; it owns all state |
+| `src/worker.rs` | The two threads: one asks Hyprland, Noctalia and Wallhaven and lists the folder; the other fetches, previews, crops and sets |
+| `src/wallhaven.rs` | Wallhaven's search: the address, the answer read into a page, the call |
+| `src/thumbs.rs` | The thumbnail threads and their cache on disk |
+| `src/crop.rs` | Pure: the crop box, moved and sized as the plugin's, and the cut scaled to the monitor |
+| `src/grid.rs` | Pure: tiles across, cursor moves, which thumbnails to fetch first and which to keep |
+| `src/local.rs` | The wallpaper folder's pictures, newest first |
+| `src/monitor.rs` | The monitors, from Hyprland's `j/monitors` |
+| `src/noctalia.rs` | `noctalia msg wallpaper-set` and `wallpaper-get`, with a time limit, and sweeping older fitted copies |
+| `src/keys.rs` | Pure: what each key does in the grid and in the preview |
+| `src/footer.rs` | Pure: which key hints the bottom row shows |
+| `src/config.rs`, `src/paths.rs` | The config and where it and the cache live |
+| `src/testing.rs` | The tests' small server for pictures |
 
 ## Tests
 

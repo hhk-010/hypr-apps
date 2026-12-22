@@ -4,7 +4,7 @@
 //! state; the worker's threads and the thumbnail threads do everything slow
 //! and wake the window through a channel it awaits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, Context, Div, ElementId, FocusHandle, ImageSource, KeyDownEvent, ObjectFit,
-    RenderImage, ScrollStrategy, UniformListScrollHandle, Window, div, ease_out_quint, img, px, rgb, uniform_list,
+    Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, FocusHandle, ImageSource, KeyDownEvent,
+    ObjectFit, RenderImage, ScrollStrategy, UniformListScrollHandle, Window, div, ease_out_quint, img, px, rgb,
+    uniform_list,
 };
 use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, status_line};
@@ -76,8 +77,26 @@ struct Tile {
 
 enum Thumb {
     Shown(Arc<RenderImage>),
-    Failed,
+    /// What the tile says instead.
+    Failed(&'static str),
 }
+
+/// What a tile whose thumbnail failed says: a network failure is not the
+/// picture's fault, and is asked for again when the page comes back.
+fn failed_label(problem: &str) -> &'static str {
+    if problem.starts_with("Not a picture") {
+        "Not a picture"
+    } else if problem.starts_with("Could not read") {
+        "Could not read"
+    } else {
+        "Could not fetch"
+    }
+}
+
+/// Folder thumbnails further than this many tiles from those on screen are let
+/// go of, so scrolling a large folder does not keep every one it has passed;
+/// they come back quickly from the cache on disk.
+const THUMBS_AROUND: usize = 96;
 
 /// The preview: one picture large, and the crop on it.
 struct Preview {
@@ -119,12 +138,18 @@ pub struct WallWindow {
     search: Search,
     /// `None` before the first search.
     page: Option<Result<Page, String>>,
+    /// The pages the last search that worked found, so `n` after a refusal
+    /// still goes on from where it was.
+    pages: u32,
     searching: bool,
     search_generation: u64,
     cursors: [usize; 2],
     thumbs: HashMap<String, Thumb>,
     /// The thumbnails last asked for, so the same list is not sent each frame.
     asked: Vec<String>,
+    /// The tiles whose folder thumbnails were last kept, so they are only
+    /// looked through again when the grid scrolls.
+    kept: Range<usize>,
     scroll: UniformListScrollHandle,
     scroll_to_cursor: bool,
     keys: Keys,
@@ -137,6 +162,9 @@ pub struct WallWindow {
     applying: Option<String>,
     /// The preview the wallpaper being set was picked in, which closes once it is set.
     applying_from: Option<u64>,
+    /// `q` was pressed while a wallpaper was being set: the window closes once
+    /// it is, since closing now would end the program before it is set.
+    quitting: bool,
     progress: Option<(String, f32)>,
     message: Option<Message>,
     columns: usize,
@@ -188,11 +216,13 @@ impl WallWindow {
             local: None,
             search,
             page: None,
+            pages: 1,
             searching: false,
             search_generation: 0,
             cursors: [0, 0],
             thumbs: HashMap::new(),
             asked: Vec::new(),
+            kept: 0..0,
             scroll: UniformListScrollHandle::new(),
             scroll_to_cursor: true,
             keys: Keys::default(),
@@ -203,6 +233,7 @@ impl WallWindow {
             preview_generation: 0,
             applying: None,
             applying_from: None,
+            quitting: false,
             progress: None,
             message: config_problem.map(Message::Problem),
             columns: 4,
@@ -242,7 +273,7 @@ impl WallWindow {
         while let Ok(reply) = self.thumbnail_replies.try_recv() {
             let thumb = match reply.thumbnail {
                 Ok(thumbnail) => Thumb::Shown(render_image(thumbnail)),
-                Err(_) => Thumb::Failed,
+                Err(problem) => Thumb::Failed(failed_label(&problem)),
             };
             if let Some(Thumb::Shown(old)) = self.thumbs.insert(reply.key, thumb) {
                 cx.drop_image(old, Some(window));
@@ -263,10 +294,10 @@ impl WallWindow {
                 self.showing = showing;
             }
             Reply::Local(pictures) => {
-                let keys: Vec<String> = pictures.iter().flatten().map(|picture| picture.version()).collect();
-                self.forget_thumbs(|key| !key.starts_with("wh:") && !keys.contains(&key.to_owned()), window, cx);
+                let keys: HashSet<String> = pictures.iter().flatten().map(|picture| picture.version()).collect();
+                self.forget_thumbs(|key, _| !key.starts_with("wh:") && !keys.contains(key), window, cx);
                 // The cursor stays on its picture, which a new one at the top moves down.
-                let selected = self.tiles(Tab::Local).into_iter().nth(self.cursors[0]).map(|tile| tile.picked);
+                let selected = self.tile_at(Tab::Local, self.cursors[0]).map(|tile| tile.picked);
                 self.local = Some(pictures);
                 let at =
                     |path: &PathBuf| self.local.iter().flatten().flatten().position(|picture| picture.path == *path);
@@ -289,12 +320,24 @@ impl WallWindow {
                     return;
                 }
                 self.searching = false;
-                let keys: Vec<String> = page
+                let keys: HashSet<String> = page
                     .iter()
                     .flat_map(|page| &page.wallpapers)
                     .map(|wallpaper| format!("wh:{}", wallpaper.id))
                     .collect();
-                self.forget_thumbs(|key| key.starts_with("wh:") && !keys.contains(&key.to_owned()), window, cx);
+                // Those that failed are asked for again, since `r` is how a
+                // network hiccup is put right.
+                self.forget_thumbs(
+                    |key, thumb| key.starts_with("wh:") && (!keys.contains(key) || matches!(thumb, Thumb::Failed(_))),
+                    window,
+                    cx,
+                );
+                if let Ok(found) = &page {
+                    self.pages = found.pages;
+                    if found.seed.is_some() {
+                        self.search.seed = found.seed.clone();
+                    }
+                }
                 self.page = Some(page);
                 self.cursors[1] = 0;
                 if self.tab == Tab::Wallhaven {
@@ -322,6 +365,9 @@ impl WallWindow {
                 }
             }
             Reply::Applied(result) => {
+                if std::mem::take(&mut self.quitting) {
+                    window.remove_window();
+                }
                 self.applying = None;
                 let applying_from = self.applying_from.take();
                 self.progress = None;
@@ -351,43 +397,73 @@ impl WallWindow {
         }
     }
 
-    /// Lets go of the thumbnails `gone` says are no longer in a grid.
-    fn forget_thumbs(&mut self, gone: impl Fn(&str) -> bool, window: &mut Window, cx: &mut Context<Self>) {
-        let keys: Vec<String> = self.thumbs.keys().filter(|key| gone(key)).cloned().collect();
+    /// Lets go of the thumbnails `gone` says are no longer wanted.
+    fn forget_thumbs(&mut self, gone: impl Fn(&str, &Thumb) -> bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_thumbs(gone, Some(window), cx);
+        self.asked.clear();
+        self.kept = 0..0;
+    }
+
+    fn drop_thumbs(&mut self, gone: impl Fn(&str, &Thumb) -> bool, mut window: Option<&mut Window>, cx: &mut App) {
+        let keys: Vec<String> =
+            self.thumbs.iter().filter(|(key, thumb)| gone(key, thumb)).map(|(key, _)| key.clone()).collect();
         for key in keys {
             if let Some(Thumb::Shown(image)) = self.thumbs.remove(&key) {
-                cx.drop_image(image, Some(window));
+                cx.drop_image(image, window.as_deref_mut());
             }
         }
-        self.asked.clear();
+    }
+
+    /// Lets go of the folder's thumbnails far from the rows on screen.
+    fn keep_thumbs_near(&mut self, rows: &Range<usize>, window: &mut Window, cx: &mut App) {
+        if self.tab != Tab::Local {
+            return;
+        }
+        let kept = grid::kept(rows.clone(), self.columns, self.tile_count(Tab::Local), THUMBS_AROUND);
+        if kept == self.kept {
+            return;
+        }
+        self.kept = kept.clone();
+        let near: HashSet<String> = self
+            .local
+            .iter()
+            .flatten()
+            .flatten()
+            .skip(kept.start)
+            .take(kept.len())
+            .map(|picture| picture.version())
+            .collect();
+        self.drop_thumbs(|key, _| !key.starts_with("wh:") && !near.contains(key), Some(window), cx);
     }
 
     // ── What is on screen ────────────────────────────────────────────────
 
-    fn tiles(&self, tab: Tab) -> Vec<Tile> {
+    fn tile_count(&self, tab: Tab) -> usize {
         match tab {
-            Tab::Local => self
-                .local
-                .iter()
-                .flatten()
-                .flatten()
-                .map(|picture| Tile {
-                    key: picture.version(),
-                    name: picture.name.clone(),
-                    detail: String::new(),
-                    mark: None,
-                    picked: Picked::File(picture.path.clone()),
-                    source: Some(thumbs::Source::File { path: picture.path.clone(), version: picture.version() }),
-                    showing: self.showing.as_ref() == Some(&picture.path),
-                })
-                .collect(),
+            Tab::Local => self.local.iter().flatten().map(Vec::len).sum(),
+            Tab::Wallhaven => self.page.iter().flatten().map(|page| page.wallpapers.len()).sum(),
+        }
+    }
+
+    /// The tile at `index` of the tab's grid, made only when it is needed.
+    fn tile_at(&self, tab: Tab, index: usize) -> Option<Tile> {
+        match tab {
+            Tab::Local => self.local.iter().flatten().flatten().nth(index).map(|picture| Tile {
+                key: picture.version(),
+                name: picture.name.clone(),
+                detail: String::new(),
+                mark: None,
+                picked: Picked::File(picture.path.clone()),
+                source: Some(thumbs::Source::File { path: picture.path.clone(), version: picture.version() }),
+                showing: self.showing.as_ref() == Some(&picture.path),
+            }),
             Tab::Wallhaven => self
                 .page
                 .iter()
                 .flatten()
                 .flat_map(|page| &page.wallpapers)
-                .map(|wallpaper| wallhaven_tile(wallpaper, self.showing.as_ref()))
-                .collect(),
+                .nth(index)
+                .map(|wallpaper| wallhaven_tile(wallpaper, self.showing.as_ref())),
         }
     }
 
@@ -401,13 +477,13 @@ impl WallWindow {
     }
 
     /// Asks for the thumbnails of the rows on screen first.
-    fn want_thumbnails(&mut self, rows: Range<usize>, tiles: &[Tile]) {
+    fn want_thumbnails(&mut self, rows: Range<usize>) {
         let short = self.tab == Tab::Wallhaven;
-        let wanted: Vec<Wanted> = grid::wanted(rows, self.columns, tiles.len(), short)
+        let wanted: Vec<Wanted> = grid::wanted(rows, self.columns, self.tile_count(self.tab), short)
             .into_iter()
-            .filter_map(|index| tiles.get(index))
+            .filter_map(|index| self.tile_at(self.tab, index))
             .filter(|tile| !self.thumbs.contains_key(&tile.key))
-            .filter_map(|tile| Some(Wanted { key: tile.key.clone(), source: tile.source.clone()? }))
+            .filter_map(|tile| Some(Wanted { key: tile.key, source: tile.source? }))
             .collect();
         let keys: Vec<String> = wanted.iter().map(|wanted| wanted.key.clone()).collect();
         if keys != self.asked {
@@ -484,7 +560,7 @@ impl WallWindow {
                 match line.kind {
                     LineKind::Search => {
                         self.search.words = line.text.trim().to_owned();
-                        self.search.page = 1;
+                        self.search.restart();
                         self.tab = Tab::Wallhaven;
                         self.run_search();
                     }
@@ -502,7 +578,7 @@ impl WallWindow {
     }
 
     fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.tiles(self.tab).len();
+        let count = self.tile_count(self.tab);
         let cursor = self.cursor();
         let columns = self.columns as isize;
         match action {
@@ -548,13 +624,15 @@ impl WallWindow {
                 Tab::Local => self.send(Request::ListLocal),
                 Tab::Wallhaven => self.run_search(),
             },
+            // Closing ends the program, and with it a wallpaper half set.
+            Action::Quit if self.applying.is_some() && !self.quitting => self.quitting = true,
             Action::Quit => window.remove_window(),
         }
     }
 
-    /// The pages of Wallhaven's results the last search found.
+    /// The pages of Wallhaven's results the last search that worked found.
     fn pages(&self) -> u32 {
-        self.page.as_ref().and_then(|page| page.as_ref().ok()).map_or(1, |page| page.pages)
+        self.pages
     }
 
     /// `c`, `s` and `o` change Wallhaven's search, on its tab only.
@@ -566,7 +644,7 @@ impl WallWindow {
     }
 
     fn apply_selected(&mut self) {
-        let Some(tile) = self.tiles(self.tab).into_iter().nth(self.cursor()) else { return };
+        let Some(tile) = self.tile_at(self.tab, self.cursor()) else { return };
         self.apply(tile.picked, tile.name, Some(Crop::default()));
     }
 
@@ -592,7 +670,7 @@ impl WallWindow {
     }
 
     fn open_preview(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tile) = self.tiles(self.tab).into_iter().nth(index) else { return };
+        let Some(tile) = self.tile_at(self.tab, index) else { return };
         self.close_preview(window, cx);
         self.preview_generation += 1;
         self.progress = None;
@@ -660,7 +738,7 @@ impl WallWindow {
             PreviewAction::ToggleFit => open.fit = !open.fit,
             PreviewAction::Step(step) => {
                 let (tab, index) = (open.tab, open.index);
-                let count = self.tiles(tab).len();
+                let count = self.tile_count(tab);
                 let next = grid::step(index, step, count);
                 if next != index && self.applying.is_none() {
                     self.tab = tab;
@@ -750,15 +828,16 @@ impl WallWindow {
         uniform_list(
             "tiles",
             rows,
-            cx.processor(move |this, range: Range<usize>, _, cx| {
-                let tiles = this.tiles(this.tab);
-                this.want_thumbnails(range.clone(), &tiles);
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                this.keep_thumbs_near(&range, window, cx);
+                this.want_thumbnails(range.clone());
                 let columns = this.columns;
                 range
                     .map(|row| {
                         let mut line = div().flex().flex_row().gap(px(grid::GAP)).pb(px(grid::GAP));
-                        for (index, tile) in tiles.iter().enumerate().skip(row * columns).take(columns) {
-                            line = line.child(this.tile(index, tile, tile_width, cx));
+                        for index in row * columns..(row + 1) * columns {
+                            let Some(tile) = this.tile_at(this.tab, index) else { break };
+                            line = line.child(this.tile(index, &tile, tile_width, cx));
                         }
                         line.into_any_element()
                     })
@@ -788,7 +867,7 @@ impl WallWindow {
                     |picture, delta| picture.opacity(delta),
                 )
                 .into_any_element(),
-            Some(Thumb::Failed) => placeholder(width, height, "Not a picture", PROBLEM),
+            Some(Thumb::Failed(label)) => placeholder(width, height, label, PROBLEM),
             None => placeholder(width, height, "", MUTED),
         };
         let mut label = div()
@@ -960,7 +1039,7 @@ impl WallWindow {
 
     fn status(&self, count: usize) -> (String, u32, bool, String) {
         let right = match &self.preview {
-            Some(open) => format!("{} / {}", open.index + 1, self.tiles(open.tab).len()),
+            Some(open) => format!("{} / {}", open.index + 1, self.tile_count(open.tab)),
             None if count > 0 => format!("{} / {count}", self.cursor() + 1),
             None => String::new(),
         };
@@ -981,7 +1060,8 @@ impl WallWindow {
                 Some((_, share)) if *share < 1.0 => format!(" {:.0}%", share * 100.0),
                 _ => String::new(),
             };
-            return (format!("Setting {name}…{share}"), ACCENT, false, right);
+            let then = if self.quitting { ", then closing: q again closes now" } else { "" };
+            return (format!("Setting {name}…{share}{then}"), ACCENT, false, right);
         }
         if let Some(message) = &self.message {
             return match message {
@@ -1059,7 +1139,7 @@ impl Render for WallWindow {
         let tile_width = grid::tile_width(width, self.columns) - 8.0;
         let row_height = tile_width * TILE_SHAPE + LABEL_HEIGHT + 8.0 + grid::GAP;
         self.rows_on_screen = (view_height / row_height).floor().max(1.0) as usize;
-        let count = self.tiles(self.tab).len();
+        let count = self.tile_count(self.tab);
         self.cursors[self.tab as usize] = self.cursor().min(count.saturating_sub(1));
         let rows = count.div_ceil(self.columns);
         if self.scroll_to_cursor && self.preview.is_none() {
@@ -1179,5 +1259,13 @@ mod tests {
         assert_eq!((tile.detail.as_str(), tile.mark.as_deref()), ("3840×2160", Some("sketchy")));
         assert!(!wallhaven_tile(&wallpaper, Some(&PathBuf::from("/w/wallhaven-94x38zz.jpg"))).showing);
         assert!(!wallhaven_tile(&wallpaper, None).showing);
+    }
+
+    #[test]
+    fn a_thumbnail_that_could_not_be_fetched_does_not_call_itself_not_a_picture() {
+        assert_eq!(failed_label("Could not fetch: timed out"), "Could not fetch");
+        assert_eq!(failed_label("Wallhaven answered 503"), "Could not fetch");
+        assert_eq!(failed_label("Not a picture: bad header"), "Not a picture");
+        assert_eq!(failed_label("Could not read: permission denied"), "Could not read");
     }
 }

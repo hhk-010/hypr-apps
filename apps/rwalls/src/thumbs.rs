@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+use std::time::{Duration, SystemTime};
 
 use image::DynamicImage;
 use image::imageops::FilterType;
@@ -22,6 +23,13 @@ use image::imageops::FilterType;
 /// twice, and Wallhaven's own are smaller.
 pub const WIDTH: u32 = 480;
 const THREADS: usize = 4;
+/// A thumbnail not shown for this long goes from the cache: every Wallhaven
+/// page browsed and every fitted copy since swept from the folder would
+/// otherwise stay there for good.
+const KEPT_FOR: Duration = Duration::from_secs(60 * 24 * 60 * 60);
+/// A thumbnail read back is marked as used again at most this often, so
+/// showing the grid does not write to every file in it each time.
+const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -92,6 +100,10 @@ pub fn spawn(cache: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> (Thumbn
     let shared = Arc::new(Shared { queue: Mutex::new(queue), changed: Condvar::new() });
     let (outbox, replies) = channel();
     let wake = Arc::new(wake);
+    {
+        let cache = cache.clone();
+        thread::spawn(move || prune(&cache, KEPT_FOR));
+    }
     for _ in 0..THREADS {
         let (shared, outbox, wake, cache) = (shared.clone(), outbox.clone(), wake.clone(), cache.clone());
         thread::spawn(move || work(&shared, &outbox, &*wake, &cache));
@@ -144,6 +156,7 @@ fn make(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<Thumbnail,
     if let Ok(bytes) = fs::read(&path)
         && let Ok(picture) = image::load_from_memory(&bytes)
     {
+        touch(&path);
         return Ok(to_bgra(shrink(picture)));
     }
     let (picture, kept) = match source {
@@ -177,6 +190,28 @@ fn make(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<Thumbnail,
         let _ = fs::rename(&beside, &path);
     }
     Ok(to_bgra(picture))
+}
+
+/// Marks a thumbnail in the cache as just used, so `prune` keeps it.
+fn touch(path: &Path) {
+    let used = fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
+    if used.is_none_or(|used| used.elapsed().is_ok_and(|age| age > TOUCHED_EVERY)) {
+        let _ = fs::File::options().write(true).open(path).and_then(|file| file.set_modified(SystemTime::now()));
+    }
+}
+
+/// Removes the thumbnails in `cache` not used for longer than `kept_for`.
+fn prune(cache: &Path, kept_for: Duration) {
+    let Ok(entries) = fs::read_dir(cache) else { return };
+    for entry in entries.filter_map(Result::ok) {
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|used| used.elapsed().is_ok_and(|age| age > kept_for));
+        if old && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn shrink(picture: DynamicImage) -> DynamicImage {
@@ -254,6 +289,26 @@ mod tests {
         let (thumbnails, replies) = spawn(folder.path().join("cache"), || {});
         thumbnails.want(vec![Wanted { key: "b".to_owned(), source: Source::File { path, version: "b".to_owned() } }]);
         assert!(replies.recv_timeout(Duration::from_secs(20)).unwrap().thumbnail.is_err());
+    }
+
+    #[test]
+    fn thumbnails_not_shown_for_long_go_from_the_cache_and_one_read_back_stays() {
+        let cache = tempfile::tempdir().unwrap();
+        let long_ago = SystemTime::now() - Duration::from_secs(90 * 24 * 60 * 60);
+        for name in ["old", "used", "new"] {
+            fs::write(cache.path().join(name), jpeg(4, 4)).unwrap();
+        }
+        for name in ["old", "used"] {
+            fs::File::options().write(true).open(cache.path().join(name)).unwrap().set_modified(long_ago).unwrap();
+        }
+        touch(&cache.path().join("used"));
+        prune(cache.path(), KEPT_FOR);
+        let mut left: Vec<String> = fs::read_dir(cache.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["new", "used"]);
     }
 
     #[test]

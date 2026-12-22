@@ -47,6 +47,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("o", "order"),
             ("Tab", "local"),
             ("gg G", "first, last"),
+            ("Ctrl+d u", "half a page"),
             ("r", "reload"),
             ("q", "quit"),
         ],
