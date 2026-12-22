@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Context, FontId, Rect, Sense, Ui, pos2, vec2};
+use hyprland::Hyprland;
 use viewer::bars::{self, ACCENT, Areas, BACKGROUND, MUTED, PADDING, PROBLEM, SELECTED, Status, TEXT};
 use viewer::keys::keys_in;
 
@@ -121,8 +122,10 @@ impl Popup {
             self.note = Some(Note::Problem(format!("Could not open tmux session {session}: {problem}")));
             return;
         }
-        if !self.config.popup.terminal_class.is_empty() {
-            focus_window(&self.config.popup.terminal_class);
+        if !self.config.popup.terminal_class.is_empty()
+            && let Ok(hyprland) = Hyprland::connect()
+        {
+            focus_window(&hyprland, &self.config.popup.terminal_class);
         }
         self.note = Some(Note::Calm(format!("Went to {} in tmux session {session}", row.name)));
     }
@@ -303,29 +306,24 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// Focuses the first window with this class, through Hyprland.
-fn focus_window(class: &str) {
-    let Ok(output) = Command::new("hyprctl").args(["clients", "-j"]).stdin(Stdio::null()).output() else { return };
-    let Some(address) = window_address(&output.stdout, class) else { return };
-    let _ = Command::new("hyprctl")
-        .args(["dispatch", &format!("hl.dsp.focus({{ window = \"address:{address}\" }})")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// Focuses the first window with this class. It is only a help after the
+/// switch itself, so a Hyprland that does not answer is let be.
+fn focus_window(hyprland: &Hyprland, class: &str) {
+    let Ok(clients) = hyprland.json("clients") else { return };
+    let Some(address) = window_address(&clients, class) else { return };
+    let _ = hyprland.dispatch(&format!("hl.dsp.focus({{ window = {} }})", hyprland::window_selector(address)));
 }
 
-/// The address of the first window of `class` in `hyprctl clients -j`'s answer.
-fn window_address(clients: &[u8], class: &str) -> Option<String> {
-    let clients: Vec<serde_json::Value> = serde_json::from_slice(clients).ok()?;
-    let window = clients.iter().find(|client| client.get("class").and_then(|value| value.as_str()) == Some(class))?;
-    let address = window.get("address")?.as_str()?;
-    // It goes into a Lua string: only an address's own characters pass.
-    address.chars().all(|character| character.is_ascii_alphanumeric()).then(|| address.to_owned())
+/// The address of the first window of `class` among Hyprland's clients.
+fn window_address<'a>(clients: &'a serde_json::Value, class: &str) -> Option<&'a str> {
+    let window = clients.as_array()?.iter().find(|client| client["class"].as_str() == Some(class))?;
+    window["address"].as_str()
 }
 
 #[cfg(test)]
 mod tests {
+    use hyprland::fake::FakeHyprland;
+
     use super::*;
 
     #[test]
@@ -347,12 +345,17 @@ mod tests {
     }
 
     #[test]
-    fn the_terminal_is_found_by_its_class() {
-        let clients = br#"[{"class":"firefox","address":"0x1"},{"class":"tui.code","address":"0x55d0a1"},
-            {"class":"tui.code","address":"0x9"}]"#;
-        assert_eq!(window_address(clients, "tui.code").as_deref(), Some("0x55d0a1"));
-        assert_eq!(window_address(clients, "rAgents"), None);
-        assert_eq!(window_address(br#"[{"class":"x","address":"0x1\"})"}]"#, "x"), None);
+    fn the_terminal_is_found_by_its_class_and_focused() {
+        let fake = FakeHyprland::start(|request| match request {
+            "j/clients" => r#"[{"class":"firefox","address":"0x1"},{"class":"tui.code","address":"0x55d0a1"},
+                {"class":"tui.code","address":"0x9"}]"#
+                .to_owned(),
+            _ => "ok".to_owned(),
+        });
+        focus_window(&fake.hyprland, "tui.code");
+        focus_window(&fake.hyprland, "rAgents");
+        let focus = "dispatch hl.dsp.focus({ window = 'address:0x55d0a1' })";
+        assert_eq!(fake.requests(), ["j/clients", focus, "j/clients"]);
     }
 
     #[test]

@@ -3,8 +3,8 @@
 //! reads its config as Lua, and so does its socket: binds, window rules and
 //! dispatchers are Lua expressions, sent with `eval` or `dispatch`.
 //!
-//! rLauncher was first; rTasks, rServers, rProjects, rKeys and rWalls use it
-//! too (`grep -l hyprland apps/*/Cargo.toml` lists them), so a change here needs
+//! rLauncher was first; rTasks, rServers, rProjects, rKeys, rWalls, rAgents
+//! and rDictate use it too (`grep -l hyprland apps/*/Cargo.toml` lists them), so a change here needs
 //! all their tests. Unix only: on other systems the crate is empty.
 #![cfg(unix)]
 

@@ -3,8 +3,6 @@
 //! that is not a virtual keyboard while a virtual one is main, as the
 //! dotfiles' `noctalia-layout-resync` picks it.
 
-use std::process::Command;
-
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -22,10 +20,11 @@ struct Keyboard {
     active_keymap: String,
 }
 
-/// The layout's name, or `None` outside Hyprland.
+/// The layout's name, or `None` outside Hyprland. Asked on Hyprland's socket,
+/// as the other apps ask it, rather than by starting hyprctl for every text.
 pub fn current() -> Option<String> {
-    let output = Command::new("hyprctl").args(["devices", "-j"]).output().ok()?;
-    output.status.success().then(|| active(&output.stdout)).flatten()
+    let devices = hyprland::Hyprland::connect().ok()?.request("j/devices").ok()?;
+    active(devices.as_bytes())
 }
 
 pub fn active(devices: &[u8]) -> Option<String> {

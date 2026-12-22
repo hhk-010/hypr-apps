@@ -84,7 +84,7 @@ real keyboard's layout.
 wtype's keymap has no layout name, so Hyprland reports the layout as "none"
 and Noctalia's bar showed "--" until the next switch; the dotfiles'
 `noctalia-layout-resync` put it back. rDictate names its keymap after the real
-keyboard's active layout (from `hyprctl devices -j`), so the bar keeps showing
+keyboard's active layout (Hyprland's `devices` list), so the bar keeps showing
 what it showed. That script is still needed for Noctalia's own paste keyboard,
 which reports the first layout whatever the active one is.
 

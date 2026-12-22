@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = "0.18.2"
+# The real keyboard's layout, asked on Hyprland's socket; shared with rAgents,
+# rLauncher and the GPUI apps.
+hyprland = { path = "../../crates/hyprland" }
 resident = { path = "../../crates/resident" }
 serde = { version = "1.0.229", features = ["derive"] }
 # Reading config.toml, shared with the other apps.

@@ -4913,6 +4913,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "eframe",
+ "hyprland",
  "resident",
  "serde",
  "serde_json",
@@ -5055,6 +5056,7 @@ name = "rdictate"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "hyprland",
  "resident",
  "serde",
  "serde_json",
