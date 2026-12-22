@@ -139,9 +139,12 @@ impl<S: System> Dictation<S> {
             // Whoever is there has most likely moved on, so minutes of the
             // room are not typed into whatever has the focus now.
             Some(since) if now.duration_since(since) >= longest => {
-                let minutes = longest.as_secs().div_ceil(60);
-                let unit = if minutes == 1 { "minute" } else { "minutes" };
-                self.cancel(Cue::Problem(format!("Recording stopped after {minutes} {unit}; nothing typed")));
+                let after = match longest.as_secs() {
+                    60 => "1 minute".to_owned(),
+                    seconds if seconds % 60 == 0 => format!("{} minutes", seconds / 60),
+                    seconds => format!("{seconds} seconds"),
+                };
+                self.cancel(Cue::Problem(format!("Recording stopped after {after}; nothing typed")));
             }
             _ => {}
         }

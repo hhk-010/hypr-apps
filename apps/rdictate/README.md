@@ -53,10 +53,10 @@ records nothing.
 
 ## What a press does
 
-1. Down: recording starts at once, and if PipeWire then says the microphone is
-   muted, the cue says so and the recording is dropped. Otherwise recording starts, as 16 kHz mono if the device
-   gives it, or as it likes and converted (averaged into one channel, brought
-   down to 16 kHz).
+1. Down: recording starts at once, as 16 kHz mono if the device gives it, or
+   as it likes and converted (averaged into one channel, brought down to
+   16 kHz). If PipeWire then says the microphone is muted, the cue says so and
+   the recording is dropped; asking first would clip the first word.
 2. Up: a press under `shortest_seconds` is taken for an accident, and a
    recording that never gets louder than `quiet_peak` for silence (Whisper
    would hear "you" or "Thank you." in it). Neither is transcribed.
@@ -69,9 +69,10 @@ records nothing.
 
 A recording still going after `longest_seconds` has lost its key release and is
 stopped, and nothing is typed: whoever pressed has most likely moved on, and
-minutes of the room would land in whatever window has the focus by then. The cue is Noctalia's OSD, the one pill in the middle of the
-screen (`noctalia msg osd-show`): listening, transcribing, typed, or what went
-wrong; on another shell it is a notification.
+minutes of the room would land in whatever window has the focus by then. The
+cue is Noctalia's OSD, the one pill in the middle of the screen
+(`noctalia msg osd-show`): listening, transcribing, typed, or what went wrong;
+on another shell it is a notification.
 
 ## Typing and the bar's layout
 
