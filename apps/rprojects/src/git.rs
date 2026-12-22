@@ -164,6 +164,18 @@ pub fn within(mut command: Command, timeout: Duration) -> Result<Option<Finished
             Err(error) => return Err(error.to_string()),
         }
     };
+    // Something it put in the background can keep its pipes open after it
+    // ended (a terminal started without its output sent elsewhere), and
+    // reading to their end would wait as long as that runs. It is left
+    // running: the command itself finished, and it may be what was asked for.
+    let mut pause = Duration::from_millis(1);
+    while !(printed.is_finished() && said.is_finished()) {
+        if started.elapsed() >= timeout {
+            return Ok(None);
+        }
+        thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(20));
+    }
     let printed = printed.join().unwrap_or_default();
     let said = said.join().unwrap_or_default();
     Ok(Some(Finished { status, printed, said }))

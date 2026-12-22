@@ -192,6 +192,14 @@ mod tests {
     }
 
     #[test]
+    fn an_open_command_that_leaves_something_holding_its_output_is_not_waited_for_past_its_time() {
+        let started = Instant::now();
+        let problem = run_shell("sleep 5 & exit 0", Duration::from_millis(200));
+        assert_eq!(problem, Err("it took longer than 0 s".into()));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
     fn hyprland_goes_to_the_code_workspace_first_and_focuses_the_terminal_after() {
         let folder = tempfile::tempdir().unwrap();
         let fake = FakeHyprland::start(|request| {

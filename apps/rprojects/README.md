@@ -108,7 +108,7 @@ defaults stand in and the status line says what was wrong.
 | File | What it holds |
 | --- | --- |
 | `main.rs` | The flags, `--status`, and the window's start. |
-| `projects.rs` | Which folders are projects, and their tmux session names. |
+| `projects.rs` | Which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
 | `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
 | `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's and `a`'s commands, one watching rAgents' state file. |
 | `agents.rs` | rAgents' sessions, and which project each belongs to (the deepest one holding its folder). |

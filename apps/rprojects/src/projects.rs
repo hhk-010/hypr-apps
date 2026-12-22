@@ -6,6 +6,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long the roots may take to search. A root on a network mount that went
+/// away hangs in a folder read and does not answer a kill, so its search is left
+/// on its thread and finds nothing, rather than holding the list, and
+/// `--status` with it, for good. A real search takes milliseconds.
+const ROOT_LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -31,17 +40,15 @@ pub fn session_name(folder_name: &str) -> String {
 }
 
 /// Every repository in `roots`, in the order of the roots and then by path,
-/// each once, down to `depth` levels below its root.
+/// each once, down to `depth` levels below its root. Each root is searched on
+/// a thread of its own, and a root still searching at `ROOT_LIMIT` finds none.
 pub fn find(roots: &[PathBuf], depth: usize) -> Vec<Project> {
+    let searches: Vec<_> = roots.iter().map(|root| search(root.clone(), depth)).collect();
+    let deadline = Instant::now() + ROOT_LIMIT;
     let mut found: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        let mut here = Vec::new();
-        if is_repository(root) {
-            here.push(root.clone());
-        }
-        walk(root, depth, &mut here);
-        here.sort();
-        for folder in here {
+    for search in searches {
+        let left = deadline.saturating_duration_since(Instant::now());
+        for folder in search.recv_timeout(left).unwrap_or_default() {
             // Two roots can overlap, or one can be named twice.
             let same = |known: &PathBuf| known == &folder || same_folder(known, &folder);
             if !found.iter().any(same) {
@@ -50,6 +57,21 @@ pub fn find(roots: &[PathBuf], depth: usize) -> Vec<Project> {
         }
     }
     found.into_iter().map(Project::of).collect()
+}
+
+/// The repositories in `root` and below it, sorted, sent when the search ends.
+fn search(root: PathBuf, depth: usize) -> Receiver<Vec<PathBuf>> {
+    let (send, found) = mpsc::channel();
+    thread::spawn(move || {
+        let mut here = Vec::new();
+        if is_repository(&root) {
+            here.push(root.clone());
+        }
+        walk(&root, depth, &mut here);
+        here.sort();
+        let _ = send.send(here);
+    });
+    found
 }
 
 fn walk(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
