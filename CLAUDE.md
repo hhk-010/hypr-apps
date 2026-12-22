@@ -249,9 +249,8 @@ The parts that span several files:
 - **Usage comes from the status line**: Claude Code's statusLine input carries `rate_limits.five_hour` and
   `seven_day` (`used_percentage`, `resets_at` in Unix seconds) for subscribers. `--status-line` writes its input
   back out, so it sits in front of `context-bar.mjs` in a pipe.
-- **The popup** (`app.rs`) reads the state file twice a second and asks the running copy only to forget a session.
-  Enter selects the pane in tmux, runs the config's `open` (`tmux-project open`), and focuses the terminal through
-  Hyprland's socket (`crates/hyprland`).
+- **No window**: rProjects shows the sessions and the limits from the state file, and its `x` runs `rAgents --forget`,
+  so only rAgents knows its messages. A `[popup]` section in an older config file is read and ignored.
 
 ## rDictate architecture
 
@@ -294,8 +293,9 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
 - **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`projects.rs`), each read through the
   git CLI on a pool of threads (`pool.rs`, `git.rs`) with a time limit, `--no-optional-locks` and
   `GIT_TERMINAL_PROMPT=0`; reads carry generations and a newer one replaces an older. Enter runs `tmux-project open`;
-  `agents.rs` reads rAgents' state file for the sessions per project. `rProjects --status` is `repos.py`'s JSON. One
-  copy per home. Tests make real repositories with a bare remote.
+  `agents.rs` reads rAgents' state file, whose limits `usage.rs` turns into the header's meters. The list is
+  `Board::lines`: each project, its sessions under it by name, then the sessions in no project; the selection is kept by
+  its `Subject`, since sessions come and go by themselves. `rProjects --status` is `repos.py`'s JSON. One copy per home. Tests make real repositories with a bare remote.
 - **rKeys** (`apps/rkeys`): `loader.rs` reads Hyprland's `j/binds`, the bind files' `-- N. Name` headings and the leader
   submaps (`hypr.rs`, as `hypr-keybind-index`'s list mode), and tmux's noted keys from the running server
   (`list-keys -F`, else `-N` table by table) or the config (`tmux.rs`); `merge.rs` folds runs (Super 1–9) into one

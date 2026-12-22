@@ -15,7 +15,7 @@ rather than for sharing.
 | [rAgents](apps/ragents/)     | Claude Code scripts  | What each Claude Code session does, and the limits  |
 | [rDictate](apps/rdictate/)   | The dictate script   | Hold a key, talk, and it is typed                   |
 | [rServers](apps/rservers/)   | media-stack's status | The servers, Sunshine and the download stack        |
-| [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state, opened in tmux           |
+| [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state and Claude Code sessions  |
 | [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
 
@@ -33,7 +33,7 @@ apply to all of them.
 Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
 status line, dialogs and window that rPDF and rView share, whose egui half
-rShelf and rAgents draw with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
+rShelf draws with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
 GPUI (rTasks, rServers, rProjects, rKeys, rWalls).
 [crates/bitwarden](crates/bitwarden/) and [crates/todoist](crates/todoist/) are
 rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`

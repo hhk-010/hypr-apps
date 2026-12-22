@@ -3,10 +3,14 @@
 Every project and what git says about it, in one popup. Each git repository
 `tmux-sessionizer` would offer is a row with its branch, how many changes are
 uncommitted, how many commits no remote has yet, and how far it is behind its
-upstream, with its last commit under it. Projects with a Claude Code session
-are marked, from rAgents' state file, and one waiting for an answer is
-highlighted. Enter opens the project in tmux exactly as `tmux-project open`
-does, by running it.
+upstream, with its last commit under it. Under a project is a line for each of
+its Claude Code sessions, from rAgents' state file: what it is doing and its
+last prompt, one waiting for an answer highlighted. The header has the plan's
+5-hour and weekly limits. Enter opens the project in tmux exactly as
+`tmux-project open` does, by running it, or goes to the session's pane.
+
+rAgents, which takes in Claude Code's hooks, had a window of its own for the
+sessions and the limits until December 2026; this one took it over.
 
 It replaces `tmux-sessionizer` for picking a project, and the bar's `repos.py`:
 `rProjects --status` prints the same JSON, to the byte, so `repos.luau` draws
@@ -54,13 +58,14 @@ to the real running copy.
 
 | Key | What it does |
 | --- | --- |
-| `j` / `k`, Down / Up, Ctrl+j / Ctrl+k | Next / previous project; a count first moves that many (`5j`). |
-| `gg` / `G`, Home / End | First / last project; `3G` or `3gg` the third. |
+| `j` / `k`, Down / Up, Ctrl+j / Ctrl+k | Next / previous line, a project or a session; a count first moves that many (`5j`). |
+| `gg` / `G`, Home / End | First / last line; `3G` or `3gg` the third. |
 | Ctrl+d / Ctrl+u, PageDown / PageUp | Half a screen down / up. |
-| Enter, `o`, a double click | Opens the project in tmux: `tmux-project open <session> <folder>`, after going to the Code workspace, then focuses the Code window, which hides the popup. |
-| `a` | Goes to the project's Claude Code session, the waiting one first, as rAgents' popup does: its tmux window and pane are chosen, then that pane's session is opened as Enter opens one. |
-| `w` | The next project with a session waiting for an answer, going round. |
-| `/` | Searches: every word typed must be in the name, the branch or the folder. Enter keeps the results, Ctrl+j / Ctrl+k move under the line, Ctrl+u clears it, Esc drops it. |
+| Enter, `o`, a double click | Opens the project in tmux: `tmux-project open <session> <folder>`, after going to the Code workspace, then focuses the Code window, which hides the popup. On a session: goes to it, as `a` does. |
+| `a` | Goes to the project's Claude Code session, the waiting one first, then the one heard from last: its tmux window and pane are chosen, then that pane's session is opened as Enter opens one. |
+| `w` | The next session waiting for an answer, going round. |
+| `x` | On a session: has rAgents forget it (`rAgents --forget`), for one that is gone without saying so. |
+| `/` | Searches: every word typed must be in a project's name, branch or folder, which keeps all its sessions, or in those and a session's name and prompt, which keeps that session. Enter keeps the results, Ctrl+j / Ctrl+k move under the line, Ctrl+u clears it, Esc drops it. |
 | `f` | Fetches the selected project's remotes (`git fetch --all --prune`), then reads it again. |
 | `F` | Fetches every project's. |
 | `r` | Looks for the projects again and reads them all. |
@@ -76,12 +81,21 @@ to the real running copy.
 | `↑2` | Commits on any branch that no remote-tracking branch holds, as `repos.py` counts them; never shown for a repository with no remote. |
 | `↓1` | Commits the branch's upstream has and the branch does not, as of the last fetch. |
 | `clean` | None of the three. |
-| `● Claude waiting +1` | The project's most urgent Claude Code session and how many more it has. A waiting one also tints the row and draws a bar down its left. |
 | `2h ago  Fix the footer` | The last commit, under the folder; `no commits yet` in a repository just made. |
 | `can't read` | git could not read the repository, or took longer than `git.read_timeout_seconds`; why is under the name. |
 
-The header counts the projects, those with work not yet on a remote (what the
-bar counts), those behind, and the sessions waiting.
+A session's line starts with the mark its tmux tab has: `●` waiting for you,
+which also tints the line and draws a bar down its left, `◐` working, `✓`
+done, or `○` idle, quiet for so long that it is most likely gone. Then come its
+name and its last prompt, and on the right its state and when it was last
+heard from. Sessions in no project's folder are at the end, under "Elsewhere",
+with their folder.
+
+The header counts the projects, the sessions waiting, the projects with work
+not yet on a remote (what the bar counts) and those behind. Its two meters are
+the plan's limits, `5h` and `Week`, each with when it resets; they turn yellow
+from 70% and red from 90%, where the bar's number does. One is missing until a
+session on a Pro, Max or Ultra plan has had a reply since it last reset.
 
 ## Config
 
@@ -111,10 +125,11 @@ the line it is on.
 | `main.rs` | The flags, `--status`, and the window's start: one running copy per home, through `crates/resident`'s `popup`. |
 | `projects.rs` | Which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
 | `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
-| `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's and `a`'s commands, one watching rAgents' state file. |
-| `agents.rs` | rAgents' sessions, and which project each belongs to (the deepest one holding its folder). |
-| `open.rs` | Enter and `a`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
-| `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the search, the counts. |
+| `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's, `a`'s and `x`'s commands, one watching rAgents' state file. |
+| `agents.rs` | rAgents' state file (sessions, limits, a problem with its config), and which project each belongs to (the deepest one holding its folder). |
+| `usage.rs` | The limits as the header's meters, pure. |
+| `open.rs` | Enter, `a` and `x`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
+| `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the list's lines, the search, the counts. |
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |
 | `status.rs` | `--status`'s JSON, written as Python's `json.dumps` writes it. |
 | `config.rs`, `paths.rs` | The config, and where it lives, both through `crates/settings`. |

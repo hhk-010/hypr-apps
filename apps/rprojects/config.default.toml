@@ -31,8 +31,8 @@ workspace = 1
 terminal_class = "tui.code"
 
 [agents]
-# rAgents' state file, where the Claude Code sessions come from. Empty: where
+# rAgents' state file, where the Claude Code sessions and limits come from. Empty: where
 # rAgents writes it (~/.local/state/rAgents/state.json, or in RAGENTS_HOME).
-# `a` goes to a session as rAgents' popup does: it chooses the session's tmux
-# window and pane, then runs [open]'s command with that pane's session.
+# Going to a session chooses its tmux window and pane, then runs [open]'s
+# command with that pane's session.
 state_file = ""
