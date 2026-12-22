@@ -171,6 +171,15 @@ impl Player {
         Ok(())
     }
 
+    /// Steps `count` frames on, or back when it is negative, then pauses. It is
+    /// one counted step: mpv does not add up back steps sent one after another,
+    /// and a large count would otherwise be as many commands on the window's thread.
+    /// Only a seek can go back.
+    pub fn step_frames(&self, count: i32) -> Result<(), String> {
+        let frames = count.to_string();
+        if count > 0 { self.command(&["frame-step", &frames]) } else { self.command(&["frame-step", &frames, "seek"]) }
+    }
+
     pub fn stop(&self) {
         let _ = self.run(&[c"stop"]);
     }
@@ -489,8 +498,9 @@ mod tests {
         assert!(!seen.iter().any(|event| matches!(event, Event::Failed(_))), "{seen:?}");
     }
 
-    #[test]
-    fn a_counted_step_back_goes_back_that_many_frames() {
+    /// Plays the test video half a second in, pauses it, steps `frames` and
+    /// checks it lands that many frames of its 25 a second away.
+    fn step_and_check(frames: i32) {
         let mut player = player();
         player.load(Path::new(TEST_VIDEO)).unwrap();
         wait_for(&player, |event| *event == Event::Loaded);
@@ -504,15 +514,24 @@ mod tests {
         player.command(&["set", "pause", "yes"]).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let paused = player.state().position.unwrap();
-        // Five frames of a 25-frame second.
-        player.command(&["frame-step", "-5", "seek"]).unwrap();
-        let wanted = paused - 0.2;
+        player.step_frames(frames).unwrap();
+        let wanted = paused + f64::from(frames) / 25.0;
         let mut position = player.state().position;
         while position.is_none_or(|position| (position - wanted).abs() > 0.01) {
             assert!(start.elapsed() < Duration::from_secs(20), "{paused} s went to {position:?}, not {wanted}");
             std::thread::sleep(Duration::from_millis(20));
             position = player.state().position;
         }
+    }
+
+    #[test]
+    fn a_counted_step_back_goes_back_that_many_frames() {
+        step_and_check(-5);
+    }
+
+    #[test]
+    fn a_counted_step_on_goes_on_that_many_frames() {
+        step_and_check(5);
     }
 
     #[test]

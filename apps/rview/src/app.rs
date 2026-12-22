@@ -228,10 +228,7 @@ impl Viewer {
                 }
             }
             Action::LongSeek(minutes) => seek(minutes * LONG_SEEK_STEP),
-            // One counted step: mpv does not add up back steps sent one after
-            // another, and a large count would be as many commands.
-            Action::Frames(count) if count > 0 => player.command(&["frame-step", &count.to_string()]),
-            Action::Frames(count) => player.command(&["frame-step", &count.to_string(), "seek"]),
+            Action::Frames(count) => player.step_frames(count),
             Action::Mute => player.command(&["cycle", "mute"]),
             Action::Subtitles => {
                 let cycled = player.command(&["cycle", "sub"]);
