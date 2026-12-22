@@ -51,7 +51,6 @@ pub fn elided(ui: &Ui, text: &str, font: FontId, colour: Color32, max_width: f32
     ui.painter().layout_job(job)
 }
 
-/// Draws a full-width list row and reports clicks on it.
 /// Whether a row of `height` placed next would be on screen, worked out before
 /// it is drawn so that a row scrolled out of sight asks for no icon: the
 /// loader serves the newest request first, and those are the lowest rows.
@@ -59,6 +58,7 @@ pub fn next_row_is_visible(ui: &Ui, height: f32) -> bool {
     ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height)))
 }
 
+/// Draws a full-width list row and reports clicks on it.
 pub fn row(ui: &mut Ui, theme: &Theme, row: &Row) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     if !ui.is_rect_visible(rect) {

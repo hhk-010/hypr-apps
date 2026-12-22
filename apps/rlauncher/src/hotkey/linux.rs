@@ -16,7 +16,7 @@
 //! home may be gone by the time the key is pressed.
 
 use std::env;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -82,10 +82,16 @@ pub fn is_running() -> bool {
     }
 }
 
-/// The lock on `path`, or `None` when another process holds it.
+/// The lock on `path`, or `None` when another process holds it. A file that
+/// cannot be locked at all is an error, not a sign of another copy, or this
+/// one would hand its request to a copy that is not there and end.
 fn claim(path: &Path) -> std::io::Result<Option<File>> {
     let lock = File::options().create(true).truncate(false).write(true).open(path)?;
-    Ok(lock.try_lock().is_ok().then_some(lock))
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(problem)) => Err(problem),
+    }
 }
 
 /// One socket per instance in the runtime folder. A home path can be longer

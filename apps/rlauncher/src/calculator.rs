@@ -247,8 +247,6 @@ impl ProductOperator {
     }
 }
 
-/// Whether `text` begins with something that has a value: a number, a
-/// bracket, or the name of a constant or function. `of` and `mod` do not.
 /// Whole numbers joined by dashes with no spaces, such as `2026-12-22`,
 /// `2024-01` or `0770-123-4567`: a date or a phone number being searched
 /// for, not a sum. Two dashes, or a part with a leading zero, tell it from
@@ -260,6 +258,8 @@ fn is_dashed_number(text: &str) -> bool {
     all_digits && parts.len() > 1 && (parts.len() > 2 || leading_zero)
 }
 
+/// Whether `text` begins with something that has a value: a number, a
+/// bracket, or the name of a constant or function. `of` and `mod` do not.
 fn starts_a_value(text: &str) -> bool {
     let name_length = text.find(|next: char| !next.is_ascii_alphabetic()).unwrap_or(text.len());
     let name = text[..name_length].to_ascii_lowercase();

@@ -284,8 +284,9 @@ own and again each time the keyword starts, so tmux's sessions are always the
 current ones. The item reaches `run` quoted, and a line that is a full path is
 shown as a name and its folder. If the command prints nothing and fails, the
 window shows what it said. A list stops at 10,000 lines, and a command still
-running after 10 seconds is stopped with what it printed so far. The two Linux defaults open a new Ghostty window;
-change that in `run` if your terminal is another:
+running after 10 seconds is stopped with what it printed so far. The two
+Linux defaults open a new Ghostty window; change that in `run` if your
+terminal is another:
 
 ```toml
 [[keywords]]
@@ -502,9 +503,10 @@ needs adding to Hyprland's config for it to work:
   to bind each hotkey to `rLauncher --launcher` or `rLauncher --clipboard`,
   which hands over to the running copy through a socket in
   `$XDG_RUNTIME_DIR`. A lock beside the socket keeps two copies started at
-  once, by two quick presses, from both going on to run. A reload of Hyprland's config drops such binds, so
-  rLauncher listens for reloads and binds them again. The binds outlive
-  rLauncher, so after Quit the hotkey starts it again. Each bind is described
+  once, by two quick presses, from both going on to run. A reload of
+  Hyprland's config drops such binds, so rLauncher listens for reloads and
+  binds them again. The binds outlive rLauncher, so after Quit the hotkey
+  starts it again. Each bind is described
   as rLauncher's, so a restart replaces the binds it made before instead of
   adding a second set, which would toggle the window twice per key press. A key
   that something else has bound, in `hyprland.lua` or by another copy, is left
