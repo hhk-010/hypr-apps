@@ -18,6 +18,7 @@
 use std::env;
 use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -158,7 +159,10 @@ impl HotkeyService {
     }
 }
 
-/// Opens the socket, taking over one a crashed rLauncher left behind.
+/// Opens the socket, taking over one a crashed rLauncher left behind: this
+/// copy holds the home's lock (`is_running`), so no live one listens there.
+/// Only this user may connect, since without `XDG_RUNTIME_DIR` it is in the
+/// shared temporary folder, where anyone could otherwise send `quit`.
 fn listen(ui: UiSender) {
     let path = socket_path();
     let _ = std::fs::remove_file(&path);
@@ -166,6 +170,9 @@ fn listen(ui: UiSender) {
         Ok(listener) => listener,
         Err(problem) => return log::warn(format!("no socket for a second rLauncher at {}: {problem}", path.display())),
     };
+    if let Err(problem) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+        log::warn(format!("the socket at {} may be open to other users: {problem}", path.display()));
+    }
     thread::spawn(move || {
         for socket in listener.incoming().map_while(Result::ok) {
             if let Some(remote) = receive(socket) {
