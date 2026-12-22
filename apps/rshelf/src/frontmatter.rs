@@ -139,8 +139,12 @@ fn unquote(raw: &str) -> String {
     if raw.starts_with('"') {
         return serde_json::from_str(raw).unwrap_or_else(|_| raw.to_owned());
     }
-    if raw.len() >= 2 && raw.starts_with('\'') {
-        return raw[1..raw.len() - 1].replace("''", "'");
+    // records.py's `raw[1:-1]`, by characters: a closing quote left off
+    // costs the last character, as there, and never splits one in two.
+    if let Some(inner) = raw.strip_prefix('\'') {
+        let mut characters = inner.chars();
+        characters.next_back();
+        return characters.as_str().replace("''", "'");
     }
     raw.to_owned()
 }
@@ -381,5 +385,12 @@ mod tests {
         assert_eq!(safe_name("JoJo's Bizarre Adventure: Stone Ocean"), "JoJos Bizarre Adventure Stone Ocean");
         assert_eq!(safe_name("3-gatsu no Lion"), "3 gatsu no Lion");
         assert_eq!(safe_name("Re:Zero  −  Starting Life"), "Re Zero Starting Life");
+    }
+
+    #[test]
+    fn a_single_quote_left_open_before_an_accent_is_read_as_records_py_reads_it() {
+        assert_eq!(scalar("title: 'Pokémon Café"), Some("Pokémon Caf".to_owned()));
+        assert_eq!(scalar("title: 'It''s'"), Some("It's".to_owned()));
+        assert_eq!(scalar("title: '"), Some(String::new()));
     }
 }

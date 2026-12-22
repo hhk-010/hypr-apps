@@ -52,6 +52,7 @@ public.
 | ------------------------- | ------------------------------------------------------- |
 | `h` `j` `k` `l`, arrows   | Move through the grid; a count repeats                  |
 | `gg` `G`, `12G`           | First card, last card, card 12                          |
+| `Home` `End`              | First card, last card                                   |
 | `Ctrl + d` `Ctrl + u`     | Half a screen down or up                                |
 | `Ctrl + f` `Ctrl + b`     | A screen down or up                                     |
 | `/`                       | Search titles and aliases, as you type                  |
@@ -65,11 +66,14 @@ public.
 | `S`, `:sync`              | Sync the anime with AniList, as `anilist_sync.py` does  |
 | `R`                       | Read the notes again                                    |
 | `Esc`                     | Clear the search and any message                        |
-| `:12`, `:q`               | Go to card 12, quit                                     |
+| `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
 | `q`                       | Quit                                                    |
 
 The notes are also read again whenever the window comes back into focus, so a
-change made in Obsidian shows up.
+change made in Obsidian shows up; only the notes whose time changed are read.
+
+Quitting just after changing an anime waits, up to ten seconds, for the change
+to reach AniList and its note.
 
 ## What a change writes
 
