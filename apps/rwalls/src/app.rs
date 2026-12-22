@@ -653,9 +653,11 @@ impl WallWindow {
                 Tab::Local => self.send(Request::ListLocal),
                 Tab::Wallhaven => self.run_search(),
             },
+            // Esc clears a note or a problem first, as the other popups clear before they close.
+            Action::Back if self.message.is_some() => self.message = None,
             // Closing ends the program, and with it a wallpaper half set.
-            Action::Quit if self.applying.is_some() && !self.quitting => self.quitting = true,
-            Action::Quit => window.remove_window(),
+            Action::Quit | Action::Back if self.applying.is_some() && !self.quitting => self.quitting = true,
+            Action::Quit | Action::Back => window.remove_window(),
         }
     }
 

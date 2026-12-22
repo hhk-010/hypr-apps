@@ -40,6 +40,8 @@ pub enum Action {
     /// `o`: ascending or descending.
     Order,
     Reload,
+    /// `Esc`: clears the message under the grid, or quits when there is none.
+    Back,
     Quit,
 }
 
@@ -100,7 +102,8 @@ impl Keys {
             Key::Char('S') => Action::Sorting(-1),
             Key::Char('o') => Action::Order,
             Key::Char('r') => Action::Reload,
-            Key::Char('q') | Key::Escape => Action::Quit,
+            Key::Escape => Action::Back,
+            Key::Char('q') => Action::Quit,
             _ => return None,
         };
         Some(action)
@@ -177,7 +180,13 @@ mod tests {
         assert_eq!(keys.press(Key::Enter), Some(Action::Apply));
         assert_eq!(keys.press(Key::Ctrl('d')), Some(Action::HalfPage(1)));
         assert_eq!(keys.press(Key::Ctrl('u')), Some(Action::HalfPage(-1)));
-        assert_eq!(keys.press(Key::Escape), Some(Action::Quit));
+    }
+
+    #[test]
+    fn escape_goes_back_and_q_quits() {
+        let mut keys = Keys::default();
+        assert_eq!(keys.press(Key::Escape), Some(Action::Back));
+        assert_eq!(keys.press(Key::Char('q')), Some(Action::Quit));
     }
 
     #[test]

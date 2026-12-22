@@ -87,7 +87,8 @@ In the grid. A number before a move repeats it (`3l`).
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, or search again |
-| `q`, `Esc`                                   | Quit (`Esc` after a count or `g` only drops it); while a wallpaper is being set, once it is set, or not if it fails (pressed again, at once) |
+| `q`                                          | Quit; while a wallpaper is being set, once it is set, or not if it fails (pressed again, at once) |
+| `Esc`                                        | Clear the message under the grid, or quit as `q` does when there is none (after a count or `g`, only drop it) |
 
 In the preview:
 
