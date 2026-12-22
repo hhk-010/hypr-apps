@@ -327,7 +327,6 @@ fn logins_in(items: Vec<ListedItem>) -> Vec<Login> {
     logins
 }
 
-/// A program started from a window would otherwise flash a console on Windows.
 /// An API token read from the vault when first needed and then kept in
 /// memory only, by rLauncher, rTasks and rShelf alike.
 #[derive(Debug, Default)]
@@ -382,6 +381,7 @@ impl Token {
     }
 }
 
+/// A program started from a window would otherwise flash a console on Windows.
 #[cfg(windows)]
 fn hide_console(command: &mut Command) {
     use std::os::windows::process::CommandExt;
