@@ -54,7 +54,7 @@ struct Running {
 pub struct Threads {
     pub worker: Worker,
     pub woken: async_channel::Receiver<()>,
-    /// A later start, once its window has been shown (`instance`).
+    /// A later start, once its window has been shown (`resident::popup`).
     pub shown: Option<async_channel::Receiver<()>>,
 }
 

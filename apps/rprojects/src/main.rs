@@ -18,8 +18,6 @@ mod footer;
 #[cfg(target_os = "linux")]
 mod git;
 #[cfg(target_os = "linux")]
-mod instance;
-#[cfg(target_os = "linux")]
 mod keys;
 #[cfg(target_os = "linux")]
 mod open;
@@ -85,10 +83,14 @@ fn window() {
 
     // A popup has no console, so a crash would close it without a word.
     viewer::dialog::report_panics("rProjects");
-    let shows = match instance::take_over(&paths::socket()) {
-        instance::Start::HandedOver => return,
-        instance::Start::Running(shows) => Some(shows),
-        instance::Start::Alone => None,
+    // A start while a copy runs is that copy's to show (the app menu, the
+    // launcher, a key that misses the popup): the running copy shows its
+    // window and reads the projects again. The socket is held until the
+    // window is gone.
+    let (_resident, shows) = match resident::popup::take_over(&paths::socket(), b"show", 16, resident::popup::show) {
+        resident::popup::Start::HandedOver => return,
+        resident::popup::Start::Running(resident, shows) => (Some(resident), Some(shows)),
+        resident::popup::Start::Alone => (None, None),
     };
     let (config, problem) = config::load(&paths::config_file());
     // One wake-up waiting is enough: the window takes every reply when it wakes.

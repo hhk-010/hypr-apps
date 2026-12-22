@@ -107,7 +107,7 @@ defaults stand in and the status line says what was wrong.
 
 | File | What it holds |
 | --- | --- |
-| `main.rs` | The flags, `--status`, and the window's start. |
+| `main.rs` | The flags, `--status`, and the window's start: one running copy per home, through `crates/resident`'s `popup`. |
 | `projects.rs` | Which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
 | `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
 | `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's and `a`'s commands, one watching rAgents' state file. |
@@ -116,7 +116,6 @@ defaults stand in and the status line says what was wrong.
 | `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the search, the counts. |
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |
 | `status.rs` | `--status`'s JSON, written as Python's `json.dumps` writes it. |
-| `instance.rs` | One running copy per home, through `crates/resident`. |
 | `config.rs`, `paths.rs` | The config, and where it lives, both through `crates/settings`. |
 | `app.rs` | The GPUI window: glue and painting. |
 

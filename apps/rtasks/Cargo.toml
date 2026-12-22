@@ -40,8 +40,7 @@ viewer = { path = "../../crates/viewer", default-features = false, features = ["
 gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
 # One running copy per home: a later start hands over through a socket, and the
 # running copy shows its window through Hyprland.
-hyprland = { path = "../../crates/hyprland" }
-resident = { path = "../../crates/resident" }
+resident = { path = "../../crates/resident", features = ["popup"] }
 
 [target.'cfg(windows)'.dependencies]
 gpui_platform_windows = { version = "0.3.0", default-features = false, features = ["d3d11"] }

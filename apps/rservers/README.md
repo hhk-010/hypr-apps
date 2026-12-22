@@ -170,7 +170,7 @@ why on stderr.
 
 | File | What it holds |
 |------|---------------|
-| `src/main.rs` | The flags: the popup, or `--status` |
+| `src/main.rs` | The flags: the popup, or `--status`; one running copy per home, through `crates/resident`'s `popup` |
 | `src/servers.rs` | Asking every server, rule for rule as `servers.py`, and what the window asks beyond it |
 | `src/ask.rs` | A program's output with a timeout, and plain HTTP to this machine |
 | `src/status.rs` | The `--status` line, written as Python's `json.dumps` writes it |
@@ -180,7 +180,6 @@ why on stderr.
 | `src/jobs.rs` | Pure: which command a key means on a row, and its lines made plain |
 | `src/worker.rs` | The asking thread on its schedule, and the thread that runs commands under the job lock |
 | `src/open.rs` | Opening a page through Hyprland, as `open-server` does |
-| `src/instance.rs` | One running copy per home, as rTasks' |
 | `src/app.rs` | The window, drawn with GPUI |
 | `src/config.rs`, `src/paths.rs` | The config, and where it lives, both through `crates/settings` |
 

@@ -48,16 +48,16 @@ fn main() {
         arguments.iter().position(|argument| argument == "--task").and_then(|at| arguments.get(at + 1)).cloned();
     // A start while a copy runs is that copy's to show (Linux).
     #[cfg(target_os = "linux")]
-    let calls = match mode {
+    let (resident, calls) = match mode {
         Mode::Full => {
             let call = wanted_task.clone().map_or(instance::Call::Show, instance::Call::Task);
             match instance::take_over(&paths::socket(), &call) {
                 instance::Start::HandedOver => return,
-                instance::Start::Running(calls) => Some(calls),
-                instance::Start::Alone => None,
+                instance::Start::Running(resident, calls) => (Some(resident), Some(calls)),
+                instance::Start::Alone => (None, None),
             }
         }
-        Mode::AddOnly => None,
+        Mode::AddOnly => (None, None),
     };
     #[cfg(not(target_os = "linux"))]
     let calls = None;
@@ -105,7 +105,11 @@ fn main() {
         .detach();
     });
     // The window is gone, the thread is not: a tick, a label or a new task
-    // sent just before quitting is still on its way to Todoist.
+    // sent just before quitting is still on its way to Todoist. The socket
+    // goes first, so a start meanwhile opens a window of its own rather than
+    // handing over to this one, which has none.
+    #[cfg(target_os = "linux")]
+    drop(resident);
     finish.wait(FINISH_LIMIT);
 }
 

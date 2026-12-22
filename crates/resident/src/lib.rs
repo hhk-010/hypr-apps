@@ -4,11 +4,19 @@
 //! after a login or an update brings it up. A lock beside the socket keeps a
 //! second copy from starting while the first is still binding.
 //!
-//! rAgents, rDictate, rTasks, rServers and rProjects share this (`grep -l resident
-//! apps/*/Cargo.toml` lists them), so a change here needs all their tests. It is
-//! Unix only: on other systems the crate is empty, so the workspace still builds
-//! for Windows.
+//! A popup is not started by a command that sends: a second start of it is the
+//! user asking for the window again. `take_over` is that start, and
+//! `popup::take_over` (feature `popup`) adds the window's side, shown through
+//! Hyprland.
+//!
+//! rAgents, rDictate, rTasks, rServers, rProjects, rKeys and rWalls share this
+//! (`grep -l resident apps/*/Cargo.toml` lists them), so a change here needs all
+//! their tests. It is Unix only: on other systems the crate is empty, so the
+//! workspace still builds for Windows.
 #![cfg(unix)]
+
+#[cfg(feature = "popup")]
+pub mod popup;
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
@@ -83,6 +91,40 @@ fn start(serve_flag: &str) -> io::Result<Child> {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
+}
+
+/// What a start that would be the running copy found.
+pub enum Claim {
+    /// A running copy took the message: this one exits.
+    HandedOver,
+    /// This is the running copy now; later starts' messages arrive here.
+    Claimed(Resident),
+    /// No socket could be had: this copy runs on its own.
+    Alone,
+}
+
+/// Hands `message` to the copy running on `socket`, or becomes that copy.
+/// When another copy holds the lock but is not listening yet (both were
+/// started at once), the message is sent again until it is, for as long as a
+/// starting copy is waited for; and the lock is tried again each time, since
+/// a copy that ends before it binds lets go of it, and this one should then
+/// run in its place rather than alone.
+pub fn take_over(socket: &Path, message: &[u8]) -> Claim {
+    if send(socket, message).is_ok() {
+        return Claim::HandedOver;
+    }
+    for _ in 0..START_TRIES {
+        match Resident::claim(socket) {
+            Ok(Some(resident)) => return Claim::Claimed(resident),
+            Ok(None) => {}
+            Err(_) => return Claim::Alone,
+        }
+        thread::sleep(START_PAUSE);
+        if send(socket, message).is_ok() {
+            return Claim::HandedOver;
+        }
+    }
+    Claim::Alone
 }
 
 /// The running copy's end: the lock and the socket. Dropping it removes the
@@ -208,6 +250,34 @@ mod tests {
         let delivered = deliver_starting(&socket, b"x", || Command::new("false").spawn());
         assert!(delivered.is_err());
         assert!(started.elapsed() < START_PAUSE * START_TRIES / 2, "waited {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_second_start_hands_its_message_to_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("app.sock");
+        let Claim::Claimed(mut resident) = take_over(&socket, b"show") else { panic!("the first copy did not run") };
+        let messages = resident.messages(16);
+        assert!(matches!(take_over(&socket, b"task 8"), Claim::HandedOver));
+        assert_eq!(messages.recv().unwrap(), b"task 8");
+        drop(resident);
+        assert!(matches!(take_over(&socket, b"show"), Claim::Claimed(_)));
+    }
+
+    #[test]
+    fn a_copy_that_ends_before_binding_leaves_the_socket_to_the_next() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("app.sock");
+        // Held as a copy holds it between taking the lock and binding.
+        let starting = File::create(socket.with_extension("lock")).unwrap();
+        starting.try_lock().unwrap();
+        let next = thread::spawn({
+            let socket = socket.clone();
+            move || take_over(&socket, b"show")
+        });
+        thread::sleep(START_PAUSE * 3);
+        drop(starting);
+        assert!(matches!(next.join().unwrap(), Claim::Claimed(_)));
     }
 
     #[test]

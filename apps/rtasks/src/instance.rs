@@ -39,93 +39,35 @@ impl Call {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{Start, take_over};
+pub use resident::popup::Start;
 
+/// The longest call read: a word and a task id.
 #[cfg(target_os = "linux")]
-mod linux {
-    use std::path::Path;
-    use std::thread;
-    use std::time::Duration;
+const LONGEST: u64 = 256;
 
-    use super::Call;
-
-    /// The longest call read: a word and a task id.
-    const LONGEST: u64 = 256;
-    /// How long to wait for a copy that is starting at the same moment.
-    const TRIES: u32 = 40;
-    const PAUSE: Duration = Duration::from_millis(50);
-
-    pub enum Start {
-        /// A running copy took the call: this one exits.
-        HandedOver,
-        /// This is the running copy; later starts' calls arrive here.
-        Running(async_channel::Receiver<Call>),
-        /// No socket could be had: this copy runs on its own, as on Windows.
-        Alone,
-    }
-
-    pub fn take_over(socket: &Path, call: &Call) -> Start {
-        if resident::send(socket, call.word().as_bytes()).is_ok() {
-            return Start::HandedOver;
-        }
-        match resident::Resident::claim(socket) {
-            Ok(Some(resident)) => Start::Running(listen(resident)),
-            // Another copy holds the lock and is about to listen.
-            Ok(None) => {
-                for _ in 0..TRIES {
-                    thread::sleep(PAUSE);
-                    if resident::send(socket, call.word().as_bytes()).is_ok() {
-                        return Start::HandedOver;
-                    }
-                }
-                Start::Alone
-            }
-            Err(_) => Start::Alone,
-        }
-    }
-
-    /// The window is shown from this thread, which needs nothing from the
-    /// window: a hidden one gets no frames, so it could not do it itself.
-    fn listen(mut resident: resident::Resident) -> async_channel::Receiver<Call> {
-        let messages = resident.messages(LONGEST);
-        let (calls, received) = async_channel::unbounded();
-        thread::spawn(move || {
-            // Held for as long as the process runs; a socket left by a crash is
-            // replaced by the next copy.
-            let _resident = resident;
-            for message in messages {
-                let Some(call) = Call::of(&message) else { continue };
-                if let Ok(hyprland) = hyprland::Hyprland::connect() {
-                    let _ = hyprland.show_window_of(std::process::id());
-                }
-                if calls.send_blocking(call).is_err() {
-                    break;
-                }
-            }
-        });
-        received
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn a_second_start_hands_its_call_to_the_first() {
-            let folder = tempfile::tempdir().unwrap();
-            let socket = folder.path().join("rTasks.sock");
-            let Start::Running(calls) = take_over(&socket, &Call::Show) else { panic!("the first copy did not run") };
-            assert!(matches!(take_over(&socket, &Call::Task("8".to_owned())), Start::HandedOver));
-            assert!(matches!(take_over(&socket, &Call::Show), Start::HandedOver));
-            assert_eq!(calls.recv_blocking().unwrap(), Call::Task("8".to_owned()));
-            assert_eq!(calls.recv_blocking().unwrap(), Call::Show);
-        }
-    }
+/// Hands `call` to the running copy, or becomes it (`resident::popup`).
+#[cfg(target_os = "linux")]
+pub fn take_over(socket: &std::path::Path, call: &Call) -> Start<Call> {
+    resident::popup::take_over(socket, call.word().as_bytes(), LONGEST, Call::of)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_second_start_hands_its_call_to_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("rTasks.sock");
+        let Start::Running(_resident, calls) = take_over(&socket, &Call::Show) else {
+            panic!("the first copy did not run")
+        };
+        assert!(matches!(take_over(&socket, &Call::Task("8".to_owned())), Start::HandedOver));
+        assert!(matches!(take_over(&socket, &Call::Show), Start::HandedOver));
+        assert_eq!(calls.recv_blocking().unwrap(), Call::Task("8".to_owned()));
+        assert_eq!(calls.recv_blocking().unwrap(), Call::Show);
+    }
 
     #[test]
     fn calls_are_words() {

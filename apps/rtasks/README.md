@@ -190,7 +190,7 @@ afterwards, asks for the master password.
 | `src/keys.rs`      | Pure: what each key does (GPUI's keystrokes are sorted by `crates/viewer`) |
 | `src/footer.rs`    | Pure: the key hints for what is on screen |
 | `src/cache.rs`     | The last full load, kept for a fresh start |
-| `src/instance.rs`  | One running copy per home on Linux, through `crates/resident` |
+| `src/instance.rs`  | What a later start asks the running copy, handed over through `crates/resident`'s `popup` on Linux |
 | `src/config.rs`, `src/paths.rs` | The config, and where every file lives, both through `crates/settings` |
 
 ## Tests

@@ -15,8 +15,6 @@ mod config;
 #[cfg(target_os = "linux")]
 mod footer;
 #[cfg(target_os = "linux")]
-mod instance;
-#[cfg(target_os = "linux")]
 mod jobs;
 #[cfg(target_os = "linux")]
 mod keys;
@@ -87,11 +85,13 @@ fn popup() {
 
     // Without a console a crash would close the window without a word.
     viewer::dialog::report_panics("rServers");
-    // A start while a copy runs is that copy's to show.
-    let (resident, shown) = match instance::take_over(&paths::socket()) {
-        instance::Start::HandedOver => return,
-        instance::Start::Running(resident, shown) => (Some(resident), Some(shown)),
-        instance::Start::Alone => (None, None),
+    // A start while a copy runs is that copy's to show (a click on the bar's
+    // server icons, the app menu): the running copy shows its window and asks
+    // every server again.
+    let (resident, shown) = match resident::popup::take_over(&paths::socket(), b"show", 16, resident::popup::show) {
+        resident::popup::Start::HandedOver => return,
+        resident::popup::Start::Running(resident, shown) => (Some(resident), Some(shown)),
+        resident::popup::Start::Alone => (None, None),
     };
     let config = config::load(&paths::config_file());
     let home = paths::home();
