@@ -36,7 +36,10 @@ Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
 The script builds the optimised program, copies it to `~/.local/lib/rServers`,
 links it into `~/.local/bin`, and writes a desktop entry, so it is in the app
 menu and the launcher. Run it again after a change to update the installed
-copy. `./install.sh --uninstall` removes the program, the link and the entry.
+copy: it stops the installed copy if it runs, so the next start is the new
+build, unless that copy is running a command, which it is left to finish.
+`./install.sh --uninstall` stops it too and removes the program, the link and
+the entry.
 
 Its window class is `rServers`, so the dotfiles' `popup()` shows and hides it
 on a special workspace of its own, as it does rTasks.
@@ -88,8 +91,10 @@ line has no queues.
 
 One thread asks every server, each on a thread of its own so one slow server
 costs one timeout, not four: at once when the window opens, then every half
-minute, and again when the window comes back into view, on `r`, and a few times
-quickly after a command, while what it started comes up.
+minute while it is in view, and again when the window comes back into view, on
+`r`, and a few times quickly after a command, while what it started comes up.
+A hidden window asks nothing on the schedule: nobody sees it, and the bar runs
+`--status` for itself.
 
 ## Keys
 
@@ -102,6 +107,7 @@ quickly after a command, while what it started comes up.
 | Enter, `o`, double click | Open the server's page (see below) |
 | `s` / `S` / `R` | Start / stop / restart: `media-stack` on the download stack's rows, Sunshine's user unit on its row |
 | `c` | `media-stack check`: the stack goes out through the VPN, and nowhere while the tunnel is down |
+| Ctrl+`c` | Stop the command running, with what it started |
 | `r` | Ask every server now |
 | `/` | Search the rows by name and state; Enter keeps the results, Escape drops them, Ctrl+`j` / `k` move meanwhile |
 | Escape | Clear the search or the message; with neither, close |
@@ -114,7 +120,11 @@ printed, in red if it failed. Closing the window while a command runs does not
 cut it off: media-stack writes to a pipe only rServers reads, so it would die at
 its next line, half way through a start or in `check` with the tunnel stopped.
 The process stays until the command ends, having given up its socket, so a
-start meanwhile opens a new window. Tailscale and Jellyfin are system services, which
+start meanwhile opens a new window; that window refuses `s`, `S`, `R` and `c`
+until the closed one's command ends, through `rServers.job.lock` beside the
+socket, so two media-stack commands never run side by side. A command runs in
+a process group of its own: Ctrl+`c` stops it, and so do fifteen minutes, which
+only a stuck one (a wedged Docker daemon) takes. Tailscale and Jellyfin are system services, which
 need root, so their rows leave starting and stopping to a terminal.
 
 Enter opens what the bar's icons and leader keys open: Jellyfin's, Sunshine's
@@ -136,11 +146,12 @@ it. Gluetun has no page.
 `~/.config/rServers/config.toml` (or `$RSERVERS_HOME/config.toml`), written
 from `config.default.toml` on the first run and read at each start. A line
 rServers cannot read leaves the defaults in place and says so in the status
-line; `--status` then uses the defaults too.
+line, with the line it is on; `--status` then uses the defaults too, and says
+why on stderr.
 
 | Option | Default | Means |
 |--------|---------|-------|
-| `asking.every_seconds` | `30` | Seconds between two rounds of asking, the bar's half minute |
+| `asking.every_seconds` | `30` | Seconds between two rounds of asking while the window is in view, the bar's half minute |
 | `tailscale.unit` | `tailscaled.service` | Tailscale's system unit |
 | `tailscale.page` | `https://login.tailscale.com/admin/machines` | What Enter opens on Tailscale's row |
 | `jellyfin.unit` | `jellyfin.service` | Jellyfin's system unit |
@@ -167,7 +178,7 @@ line; `--status` then uses the defaults too.
 | `src/keys.rs` | Pure: what each key does (GPUI's keystrokes are sorted into keys and text by `crates/viewer`) |
 | `src/footer.rs` | Pure: the key hints for the selected row |
 | `src/jobs.rs` | Pure: which command a key means on a row, and its lines made plain |
-| `src/worker.rs` | The asking thread on its schedule, and the thread that runs commands |
+| `src/worker.rs` | The asking thread on its schedule, and the thread that runs commands under the job lock |
 | `src/open.rs` | Opening a page through Hyprland, as `open-server` does |
 | `src/instance.rs` | One running copy per home, as rTasks' |
 | `src/app.rs` | The window, drawn with GPUI |

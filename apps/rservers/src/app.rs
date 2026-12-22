@@ -88,16 +88,24 @@ impl ServerWindow {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // Out of view, nobody reads the rounds, so the schedule waits for it.
         cx.observe_window_activation(window, |this, window, _| {
             if window.is_window_active() {
+                this.worker.ask(Ask::Shown);
                 this.ask_if_stale();
+            } else {
+                this.worker.ask(Ask::Hidden);
             }
         })
         .detach();
         if let Some(shown) = threads.shown {
             cx.spawn_in(window, async move |this, cx| {
                 while shown.recv().await.is_ok() {
-                    if this.update(cx, |this, _| this.ask_if_stale()).is_err() {
+                    let shown = |this: &mut Self, _: &mut Context<Self>| {
+                        this.worker.ask(Ask::Shown);
+                        this.ask_if_stale();
+                    };
+                    if this.update(cx, shown).is_err() {
                         break;
                     }
                 }
@@ -185,6 +193,10 @@ impl ServerWindow {
                     (false, Some(last)) => Message::Problem(format!("{label} failed: {last}")),
                     (false, None) => Message::Problem(format!("{label} failed")),
                 });
+            }
+            Reply::Refused(problem) => {
+                self.running = None;
+                self.message = Some(Message::Problem(problem));
             }
             Reply::Opened(Ok(())) => {}
             Reply::Opened(Err(problem)) => {
@@ -329,6 +341,13 @@ impl ServerWindow {
                     Err(problem) => self.message = Some(Message::Problem(problem)),
                 }
             }
+            Action::Cancel => match &mut self.running {
+                Some(running) => {
+                    running.said = Some("stopping".to_owned());
+                    self.worker.cancel();
+                }
+                None => self.message = Some(Message::Note("No command is running".to_owned())),
+            },
             Action::Refresh => {
                 if !self.asking {
                     self.worker.ask(Ask::Now);
@@ -521,7 +540,7 @@ impl Render for ServerWindow {
         }
         let (left, colour, typing, right) = self.status(&shown);
         let page = shown.get(self.cursor).is_none_or(|row| page_of(row.server, &self.config).is_some());
-        let hints = footer::hints(self.hints(&shown), page);
+        let hints = footer::hints(self.hints(&shown), page, self.running.is_some());
         let view = if shown.is_empty() {
             note("Nothing matches the search", MUTED)
         } else {
@@ -606,14 +625,18 @@ fn item_row(row: &Row) -> Div {
 }
 
 /// The state as a dot: filled while it runs, a ring while it is off, and a
-/// slow pulse while it is in use or being asked.
+/// slow pulse while it is in use or being asked. The pulse is capped at a few
+/// frames a second: each frame of it draws the whole window again.
 fn dot(index: usize, state: State) -> AnyElement {
     let base = div().flex_none().size(px(10.0)).rounded_full();
     let pulse = |dot: Div, colour: u32| {
         dot.bg(rgb(colour))
             .with_animation(
                 ("pulse", index),
-                Animation::new(Duration::from_millis(2200)).repeat().with_easing(pulsating_between(0.35, 1.0)),
+                Animation::new(Duration::from_millis(2200))
+                    .repeat()
+                    .with_easing(pulsating_between(0.35, 1.0))
+                    .with_max_fps(15.0),
                 |dot, delta| dot.opacity(delta),
             )
             .into_any_element()

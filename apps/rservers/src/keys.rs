@@ -28,6 +28,8 @@ pub enum Action {
     Open,
     /// `s`, `S`, `R`, `c`: a command for the selected row.
     Run(Verb),
+    /// Ctrl+c: stop the command running.
+    Cancel,
     /// `r`: ask every server now.
     Refresh,
     /// Escape: clears the search and any message, or closes.
@@ -66,6 +68,7 @@ impl Keys {
             Key::Char('S') => Action::Run(Verb::Stop),
             Key::Char('R') => Action::Run(Verb::Restart),
             Key::Char('c') => Action::Run(Verb::Check),
+            Key::Ctrl('c') => Action::Cancel,
             Key::Char('r') => Action::Refresh,
             Key::Char('q') => Action::Quit,
             Key::Escape => Action::Escape,
@@ -104,6 +107,7 @@ mod tests {
         assert_eq!(keys.press(Key::Down), Some(Action::Move(1)));
         assert_eq!(keys.press(Key::Enter), Some(Action::Open));
         assert_eq!(keys.press(Key::Escape), Some(Action::Escape));
+        assert_eq!(keys.press(Key::Ctrl('c')), Some(Action::Cancel));
     }
 
     #[test]

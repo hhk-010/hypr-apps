@@ -58,7 +58,11 @@ fn main() -> ExitCode {
     match argument.as_deref() {
         None => popup(),
         Some("--status") => {
-            let (config, _) = config::load(&paths::config_file());
+            // The bar reads only stdout; this says why it shows the defaults.
+            let (config, problem) = config::load(&paths::config_file());
+            if let Some(problem) = problem {
+                eprintln!("rServers: {problem}");
+            }
             let places = servers::Places::of(&config, &paths::home());
             let line = status::line(&servers::ask(&places, servers::Detail::Line));
             let mut stdout = std::io::stdout().lock();
@@ -95,7 +99,7 @@ fn popup() {
     let every = Duration::from_secs(config.0.asking.every_seconds.max(1));
     // One wake-up waiting is enough: the window takes every reply when it wakes.
     let (wake, woken) = async_channel::bounded(1);
-    let worker = worker::Worker::spawn(places, every, move || _ = wake.try_send(()));
+    let worker = worker::Worker::spawn(places, every, paths::job_lock(), move || _ = wake.try_send(()));
     let commands = worker.commands();
     gpui::Application::with_platform(gpui_platform_linux::current_platform(false)).run(move |cx| {
         let options = WindowOptions {

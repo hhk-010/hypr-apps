@@ -28,6 +28,12 @@ pub fn socket() -> PathBuf {
     }
 }
 
+/// Held while a command runs, beside the socket: a copy whose window closed
+/// during a command gives up the socket but keeps this until it ends.
+pub fn job_lock() -> PathBuf {
+    socket().with_file_name("rServers.job.lock")
+}
+
 /// The user's home folder, which `~/` in the config stands for.
 pub fn home() -> PathBuf {
     PathBuf::from(env::var_os("HOME").unwrap_or_default())

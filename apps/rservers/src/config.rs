@@ -131,7 +131,11 @@ pub fn load(path: &Path) -> (Config, Option<String>) {
     };
     match toml::from_str(&text) {
         Ok(config) => (config, None),
-        Err(error) => (Config::default(), Some(format!("config.toml: {}", error.message()))),
+        Err(error) => {
+            // The line, so the mistake can be found without a TOML checker.
+            let line = error.span().map(|span| format!(" line {}:", text[..span.start].matches('\n').count() + 1));
+            (Config::default(), Some(format!("config.toml:{} {}", line.unwrap_or_default(), error.message())))
+        }
     }
 }
 
@@ -169,7 +173,8 @@ mod tests {
         fs::write(&path, "[jellyfin]\nprot = 8097\n").unwrap();
         let (config, problem) = load(&path);
         assert_eq!(config, Config::default());
-        assert!(problem.unwrap().contains("prot"));
+        let problem = problem.unwrap();
+        assert!(problem.starts_with("config.toml: line 2:") && problem.contains("prot"), "{problem}");
     }
 
     #[test]
