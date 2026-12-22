@@ -93,7 +93,9 @@ one in `pdfium\`.
 
 Each file opens in its own window. Opening the same file again in a window, or
 pressing `R`, reloads it in place, which suits a PDF that another program
-rewrites, such as LaTeX output.
+rewrites, such as LaTeX output. The file is read whole when it opens, so pages
+not yet seen still show the version opened until the reload, rather than blank
+paper.
 
 ## Keys
 

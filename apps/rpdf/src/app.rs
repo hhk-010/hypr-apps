@@ -5,6 +5,7 @@
 //! thread; until a page's picture arrives it shows as blank paper.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -38,6 +39,10 @@ const PERCENT_PER_SCALE: f32 = 75.0;
 const PAGES_AHEAD: usize = 1;
 /// Pictures this many pages from the screen are let go, to free the GPU.
 const PAGES_KEPT: usize = 4;
+/// Pictures past those drawn ahead are kept only while they fit in this many
+/// bytes, since zoomed in or on a large screen each page's picture is tens of
+/// megabytes or more.
+const KEPT_BYTES: usize = 256 << 20;
 /// The table of contents panel: its share of the window and its limits, in points.
 const CONTENTS_SHARE: f32 = 0.4;
 const CONTENTS_NARROWEST: f32 = 240.0;
@@ -186,6 +191,8 @@ impl Viewer {
                     // The panel's state names headings by index, so it starts again.
                     self.outline = Outline::new(outline);
                     self.contents = None;
+                    // It names a heading of the old outline, which may have fewer.
+                    self.jumped = None;
                     self.asked.clear();
                     self.message = None;
                     self.goal = self.reload_anchor.take().map(Goal::Anchor);
@@ -375,7 +382,9 @@ impl Viewer {
             Action::NextMatch | Action::PreviousMatch => self.step_match(action == Action::NextMatch, layout, window),
             Action::Clear => {
                 self.found = None;
-                self.searching = None;
+                if self.searching.take().is_some() {
+                    let _ = self.requests.send(Request::StopSearch);
+                }
                 self.message = None;
             }
             Action::Headings { count, top_level } => self.step_heading(count, top_level, layout, window),
@@ -438,6 +447,10 @@ impl Viewer {
 
     fn step_match(&mut self, next: bool, layout: &Layout, window: Vec2) {
         let Some(found) = &mut self.found else {
+            // While a search runs, asking again would only start it over.
+            if self.searching.is_some() {
+                return;
+            }
             // After Escape, `n` brings the last search back.
             if let Some((text, backwards)) = self.last_search.clone() {
                 self.search(text, backwards);
@@ -620,11 +633,14 @@ impl Viewer {
             .map(|page| self.picture_of(page, layout.page(page).size() * pixels_per_point, largest))
             .filter(|picture| !self.has(picture))
             .collect();
+        let waiting = self.asked.iter().filter(|picture| !self.has(picture)).copied().collect();
+        self.asked = waiting;
         if wanted != self.asked {
             let _ = self.requests.send(Request::Draw(wanted.clone()));
             self.asked = wanted;
         }
-        let kept = shown.start.saturating_sub(PAGES_KEPT)..shown.end + PAGES_KEPT;
+        let sizes = self.pictures.iter().map(|(page, shown)| (*page, bytes_of(&shown.picture)));
+        let kept = pages_kept(sizes, shown);
         self.pictures.retain(|page, _| kept.contains(page));
     }
 
@@ -750,6 +766,31 @@ impl eframe::App for Viewer {
     }
 }
 
+/// The video memory a picture takes, four bytes a pixel.
+fn bytes_of(picture: &Picture) -> usize {
+    picture.width as usize * picture.height as usize * 4
+}
+
+/// Which of the pictures, given as their page and size in bytes, to keep with
+/// `shown` on screen: those on it and drawn ahead always, then the nearest of
+/// the rest within `PAGES_KEPT` while they fit in `KEPT_BYTES`.
+fn pages_kept(pictures: impl Iterator<Item = (usize, usize)>, shown: Range<usize>) -> Vec<usize> {
+    let distance = |page: usize| shown.start.saturating_sub(page).max((page + 1).saturating_sub(shown.end));
+    let mut pictures: Vec<_> = pictures.map(|(page, bytes)| (distance(page), page, bytes)).collect();
+    pictures.sort_unstable();
+    let mut spent = 0;
+    let mut kept = Vec::new();
+    for (distance, page, bytes) in pictures {
+        if distance <= PAGES_AHEAD {
+            kept.push(page);
+        } else if distance <= PAGES_KEPT && spent + bytes <= KEPT_BYTES {
+            spent += bytes;
+            kept.push(page);
+        }
+    }
+    kept
+}
+
 /// The table of contents panel's place: the left of the pages, over them.
 fn contents_area(view: Rect) -> Rect {
     let width = (view.width() * CONTENTS_SHARE).clamp(CONTENTS_NARROWEST.min(view.width()), CONTENTS_WIDEST);
@@ -766,4 +807,27 @@ fn fold_triangle(painter: &egui::Painter, centre: Pos2, open: bool) {
         vec![centre + vec2(-size / 2.0, -size), centre + vec2(size, 0.0), centre + vec2(-size / 2.0, size)]
     };
     painter.add(Shape::convex_polygon(points, MUTED, Stroke::NONE));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_near_the_screen_stay_and_far_ones_go() {
+        let small = 1 << 20;
+        let kept = pages_kept((0..20).map(|page| (page, small)), 8..10);
+        assert_eq!(kept.len(), 2 + 2 * PAGES_KEPT);
+        assert!(kept.contains(&(8 - PAGES_KEPT)) && kept.contains(&(9 + PAGES_KEPT)));
+        assert!(!kept.contains(&(7 - PAGES_KEPT)) && !kept.contains(&(10 + PAGES_KEPT)));
+    }
+
+    #[test]
+    fn large_pictures_past_those_drawn_ahead_are_let_go() {
+        let huge = KEPT_BYTES / 2 + 1;
+        let mut kept = pages_kept((0..20).map(|page| (page, huge)), 8..10);
+        kept.sort_unstable();
+        // On screen and one ahead either side, whatever their size, then the one more that fits.
+        assert_eq!(kept, [6, 7, 8, 9, 10]);
+    }
 }

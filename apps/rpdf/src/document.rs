@@ -91,6 +91,9 @@ pub enum Request {
     Draw(Vec<Picture>),
     /// Finds every place `text` appears. Lowercase text matches either case.
     Search(String),
+    /// Gives up the search under way, which would otherwise read every page
+    /// of a long book for an answer nobody waits for.
+    StopSearch,
 }
 
 pub enum Reply {
@@ -171,6 +174,7 @@ impl Worker {
             Request::Open { path, generation } => self.open(&path, generation),
             Request::Draw(pictures) => self.to_draw = pictures.into(),
             Request::Search(text) => self.start_search(text),
+            Request::StopSearch => self.search = None,
         }
     }
 
@@ -230,7 +234,10 @@ impl Worker {
 }
 
 fn open(pdfium: &'static Pdfium, path: &Path) -> Result<(PdfDocument<'static>, Vec<PageSize>)> {
-    let document = pdfium.load_pdf_from_file(path, None)?;
+    // Read whole into memory: PDFium reads a file only as it needs each part,
+    // so one rewritten in place, as pdflatex does, would be read at the old
+    // offsets and its pages left blank until a reload.
+    let document = pdfium.load_pdf_from_byte_vec(std::fs::read(path)?, None)?;
     let pages = document.pages();
     let sizes = (0..pages.len())
         .map(|index| {
@@ -605,6 +612,28 @@ pub mod tests {
         assert_eq!(opened.search("page").len(), 2);
         assert_eq!(opened.search("Page").len(), 1);
         assert!(opened.search("absent").is_empty());
+    }
+
+    #[test]
+    fn a_file_rewritten_after_opening_still_shows_what_was_opened() {
+        let (_folder, path) = sample(&["first page", "second page", "the needle is here"]);
+        let (opened, _) = DocumentThread::new(&path);
+        // As pdflatex does: the same file cut short and written again.
+        std::fs::write(&path, b"%PDF-1.7\nnot yet finished").unwrap();
+        assert_eq!(opened.search("needle").len(), 1);
+        assert!(has_ink(&opened.draw(picture(2, 300, 424)), 0.0..0.6, 0.0..0.2));
+    }
+
+    #[test]
+    fn a_stopped_search_never_answers() {
+        let lines = vec!["no match here"; 300];
+        let (_folder, path) = sample(&lines);
+        let (opened, _) = DocumentThread::new(&path);
+        opened.requests.send(Request::Search("needle".to_owned())).unwrap();
+        opened.requests.send(Request::StopSearch).unwrap();
+        opened.requests.send(Request::Draw(vec![picture(0, 50, 70)])).unwrap();
+        assert!(matches!(opened.next(), Reply::Drawn { .. }));
+        assert!(opened.replies.recv_timeout(Duration::from_secs(2)).is_err(), "no answer to the stopped search");
     }
 
     #[test]

@@ -101,8 +101,8 @@ impl Outline {
     /// at or above it, or `from`, the heading last jumped to while still shown
     /// where the jump put it.
     pub fn current(&self, places: &[Option<f32>], top: f32, from: Option<usize>) -> Option<usize> {
-        if from.is_some() {
-            return from;
+        if let Some(from) = from.filter(|&from| from < self.headings.len()) {
+            return Some(from);
         }
         (0..self.headings.len())
             .filter_map(|index| Some((index, places[index]?)))
@@ -366,6 +366,11 @@ mod tests {
         assert_eq!(outline.current(&places(), 350.0, Some(4)), Some(4), "the heading just jumped to");
         let below = vec![Some(50.0), None, None, None, None, None];
         assert_eq!(outline.current(&below, 0.0, None), None, "above the first heading there is none");
+    }
+
+    #[test]
+    fn a_jump_into_an_older_longer_outline_is_not_the_current_heading() {
+        assert_eq!(book().current(&places(), 250.0, Some(40)), Some(2));
     }
 
     #[test]

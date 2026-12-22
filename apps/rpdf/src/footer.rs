@@ -43,6 +43,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
                 ("s a", "fit width, page"),
                 ("i", "dark"),
                 ("r", "turn"),
+                ("R", "reload"),
                 ("o", "open"),
                 ("q", "quit"),
             ]);
