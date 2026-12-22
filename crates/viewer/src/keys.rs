@@ -222,8 +222,10 @@ impl<K> TypedLine<K> {
 
     /// Types what was pasted. A line break becomes a space, as the line is
     /// one line: dropped as the control character it is, it would glue the
-    /// last word of one line to the first of the next.
+    /// last word of one line to the first of the next. A break at either end
+    /// is dropped, so a password copied with its line's end is typed as it is.
     pub fn type_pasted(&mut self, text: &str) {
+        let text = text.trim_matches(['\r', '\n']);
         self.type_text(&text.replace("\r\n", " ").replace(['\r', '\n'], " "));
     }
 
@@ -375,6 +377,9 @@ mod tests {
         let mut line = TypedLine::new('/');
         line.type_pasted("one\ntwo\r\nthree\tfour");
         assert_eq!(line.text, "one two threefour");
+        let mut password = TypedLine::new(':');
+        password.type_pasted("secret\r\n");
+        assert_eq!(password.text, "secret", "no space after it");
     }
 
     #[test]
