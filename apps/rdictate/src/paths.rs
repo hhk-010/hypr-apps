@@ -39,8 +39,11 @@ pub fn scratch_folder() -> PathBuf {
     }
 }
 
+/// Made absolute here, since the running copy is started in `/` and would
+/// otherwise find a relative home somewhere else than the command that started it.
 fn home_override() -> Option<PathBuf> {
-    env::var_os(HOME_OVERRIDE).filter(|home| !home.is_empty()).map(PathBuf::from)
+    let home = PathBuf::from(env::var_os(HOME_OVERRIDE).filter(|home| !home.is_empty())?);
+    Some(std::path::absolute(&home).unwrap_or(home))
 }
 
 /// An XDG variable holds an absolute path or is ignored.

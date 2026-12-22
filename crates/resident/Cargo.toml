@@ -2,7 +2,7 @@
 name = "resident"
 version = "0.1.0"
 edition = "2024"
-description = "One running copy per user, reached through a Unix socket: rAgents, rDictate and rTasks."
+description = "One running copy per user, reached through a Unix socket: rAgents, rDictate, rTasks, rServers and rProjects."
 
 [dev-dependencies]
 tempfile = "3.27.0"
