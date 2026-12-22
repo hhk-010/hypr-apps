@@ -22,8 +22,9 @@ gpui_platform_linux = { version = "0.3.0", default-features = false, features = 
 # Hyprland's binds, from its request socket: what is really bound, descriptions included.
 hyprland = { path = "../../crates/hyprland" }
 serde = { version = "1.0.229", features = ["derive"] }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
-toml = "1.2.3"
 # The key reader, the typed line, the palette and the crash message, shared with the other apps; not their egui window.
 viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }
 

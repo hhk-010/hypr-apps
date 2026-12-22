@@ -338,6 +338,15 @@ typed line, `bars::fitting`, the palette and the crash message, and turn on `gpu
 `note`, `ring` and `faded`. A change here changes every app that uses it, so
 run their tests, and `cargo clippy -p viewer --all-targets --no-default-features` (and `--features gpui`) too.
 
+## crates/settings
+
+What every app but rLauncher, rPDF and rView shares about its own files. `settings::load` reads `config.toml` the
+one way: a missing file is written from the app's `config.default.toml` (compiled in with `include_str!`), and a
+broken one never stops the app; the defaults stand in and the problem names the line. `settings::parse` is the same
+reading for a test that the default file matches `Config::default()`, and `settings::modified` the mtime that a
+running copy compares to read the file again. Each app keeps its own structs and its own checks after reading
+(rWalls' Wallhaven values). rTasks builds for Windows, so the crate must too.
+
 ## Conventions
 
 - Unit tests sit in `#[cfg(test)] mod tests` at the bottom of each module. Test names are sentences describing

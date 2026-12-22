@@ -191,7 +191,7 @@ afterwards, asks for the master password.
 | `src/footer.rs`    | Pure: the key hints for what is on screen |
 | `src/cache.rs`     | The last full load, kept for a fresh start |
 | `src/instance.rs`  | One running copy per home on Linux, through `crates/resident` |
-| `src/config.rs`, `src/paths.rs` | The config and where every file lives |
+| `src/config.rs`, `src/paths.rs` | The config, read through `crates/settings`, and where every file lives |
 
 ## Tests
 

@@ -167,7 +167,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | `src/noctalia.rs` | `noctalia msg wallpaper-set` and `wallpaper-get`, with a time limit, and sweeping older fitted copies |
 | `src/keys.rs` | Pure: what each key does in the grid and in the preview |
 | `src/footer.rs` | Pure: which key hints the bottom row shows |
-| `src/config.rs`, `src/paths.rs` | The config and where it and the cache live |
+| `src/config.rs`, `src/paths.rs` | The config, read through `crates/settings`, and where it and the cache live |
 | `src/testing.rs` | The tests' small server for pictures |
 
 ## Tests

@@ -2,7 +2,6 @@
 //! `config.default.toml`, and a broken one never stops rServers: the defaults
 //! stand in and the status line says what was wrong.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -118,25 +117,9 @@ impl Default for Pages {
 }
 
 /// The config in `path`, written there first if missing, and what was wrong
-/// with it if it could not be read.
+/// with it, line and all, if it could not be read.
 pub fn load(path: &Path) -> (Config, Option<String>) {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(path, DEFAULT_FILE));
-            let problem = written.err().map(|error| format!("Could not write {}: {error}", path.display()));
-            return (Config::default(), problem);
-        }
-        Err(error) => return (Config::default(), Some(format!("Could not read {}: {error}", path.display()))),
-    };
-    match toml::from_str(&text) {
-        Ok(config) => (config, None),
-        Err(error) => {
-            // The line, so the mistake can be found without a TOML checker.
-            let line = error.span().map(|span| format!(" line {}:", text[..span.start].matches('\n').count() + 1));
-            (Config::default(), Some(format!("config.toml:{} {}", line.unwrap_or_default(), error.message())))
-        }
-    }
+    settings::load(path, DEFAULT_FILE)
 }
 
 /// A path from the config, where `~/` stands for the home folder, as in the
@@ -151,11 +134,13 @@ pub fn expand(path: &str, home: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
     fn the_default_file_matches_the_defaults() {
-        assert_eq!(toml::from_str::<Config>(DEFAULT_FILE).unwrap(), Config::default());
+        assert_eq!(settings::parse::<Config>(DEFAULT_FILE).unwrap(), Config::default());
     }
 
     #[test]

@@ -186,7 +186,7 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
     });
 
     let (config, problem) = config::load(config_file);
-    let mut config_changed = modified(config_file);
+    let mut config_changed = settings::modified(config_file);
     let mut server = Server::new(state_file, config, problem, System);
     server.settle(now());
     loop {
@@ -199,7 +199,7 @@ pub fn serve(socket: &Path, state_file: PathBuf, config_file: &Path) -> Result<(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        let changed = modified(config_file);
+        let changed = settings::modified(config_file);
         if changed != config_changed {
             config_changed = changed;
             let (config, problem) = config::load(config_file);
@@ -231,10 +231,6 @@ fn claim(socket: &Path) -> Result<Option<resident::Resident>, String> {
             None => thread::sleep(Duration::from_millis(20)),
         }
     }
-}
-
-fn modified(path: &Path) -> Option<SystemTime> {
-    fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
 }
 
 #[cfg(test)]

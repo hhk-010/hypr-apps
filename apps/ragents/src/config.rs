@@ -3,7 +3,6 @@
 //! stand in and the problem is said (by the popup; the running copy has no
 //! window, so it writes it into the state file).
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -79,30 +78,20 @@ impl Chimes {
 }
 
 /// The config in `path`, written there first if missing, and what was wrong
-/// with it if it could not be read.
+/// with it, line and all, if it could not be read.
 pub fn load(path: &Path) -> (Config, Option<String>) {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(path, DEFAULT_FILE));
-            let problem = written.err().map(|error| format!("Could not write {}: {error}", path.display()));
-            return (Config::default(), problem);
-        }
-        Err(error) => return (Config::default(), Some(format!("Could not read {}: {error}", path.display()))),
-    };
-    match toml::from_str(&text) {
-        Ok(config) => (config, None),
-        Err(error) => (Config::default(), Some(format!("config.toml: {}", error.message()))),
-    }
+    settings::load(path, DEFAULT_FILE)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
     fn the_default_file_matches_the_defaults() {
-        assert_eq!(toml::from_str::<Config>(DEFAULT_FILE).unwrap(), Config::default());
+        assert_eq!(settings::parse::<Config>(DEFAULT_FILE).unwrap(), Config::default());
     }
 
     #[test]
@@ -115,6 +104,16 @@ mod tests {
         let (config, problem) = load(&path);
         assert_eq!(config, Config::default());
         assert!(problem.unwrap().contains("plya"));
+    }
+
+    #[test]
+    fn a_partial_file_keeps_the_defaults_for_the_rest() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("config.toml");
+        fs::write(&path, "[chimes]\nplay = false\n").unwrap();
+        let (config, problem) = load(&path);
+        assert_eq!((config.chimes.play, config.chimes.done.as_str(), problem), (false, "claude-done.wav", None));
+        assert_eq!((config.sessions, config.popup), (Sessions::default(), Popup::default()));
     }
 
     #[test]

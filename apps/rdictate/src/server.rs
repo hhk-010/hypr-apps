@@ -99,7 +99,7 @@ pub struct Dictation<S: System> {
 impl<S: System> Dictation<S> {
     pub fn new(system: S, config_file: &Path) -> Self {
         let (config, problem) = config::load(config_file);
-        let config_changed = modified(config_file);
+        let config_changed = settings::modified(config_file);
         Dictation {
             system,
             config,
@@ -152,7 +152,7 @@ impl<S: System> Dictation<S> {
     }
 
     fn start(&mut self, now: Instant) {
-        let changed = modified(&self.config_file);
+        let changed = settings::modified(&self.config_file);
         if changed != self.config_changed {
             self.config_changed = changed;
             (self.config, self.problem) = config::load(&self.config_file);
@@ -202,10 +202,6 @@ impl<S: System> Dictation<S> {
             self.system.cue(cue);
         }
     }
-}
-
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
 }
 
 /// The transcribing side, apart for the tests.

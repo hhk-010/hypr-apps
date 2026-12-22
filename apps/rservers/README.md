@@ -182,7 +182,7 @@ why on stderr.
 | `src/open.rs` | Opening a page through Hyprland, as `open-server` does |
 | `src/instance.rs` | One running copy per home, as rTasks' |
 | `src/app.rs` | The window, drawn with GPUI |
-| `src/config.rs`, `src/paths.rs` | The config and where it lives |
+| `src/config.rs`, `src/paths.rs` | The config, read through `crates/settings`, and where it lives |
 
 ## Testing
 

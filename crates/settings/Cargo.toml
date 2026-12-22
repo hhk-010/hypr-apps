@@ -1,0 +1,13 @@
+[package]
+name = "settings"
+version = "0.1.0"
+edition = "2024"
+description = "Reading config.toml and finding an app's own files: rAgents, rDictate, rKeys, rProjects, rServers, rShelf, rTasks and rWalls."
+
+[dependencies]
+serde = "1.0.229"
+toml = "1.2.3"
+
+[dev-dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+tempfile = "3.27.0"

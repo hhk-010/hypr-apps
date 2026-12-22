@@ -135,7 +135,7 @@ RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle
 | `layout.rs`     | The real keyboard's active layout, from Hyprland                               |
 | `cue.rs`        | Noctalia's OSD, or a notification                                              |
 | `wav.rs`        | Reading a WAV file for `--transcribe`                                          |
-| `config.rs`, `paths.rs` | The settings, and where the files are                                  |
+| `config.rs`, `paths.rs` | The settings, read through `crates/settings`, and where the files are  |
 
 The socket is `$XDG_RUNTIME_DIR/rDictate.sock`, reached through
 [crates/resident](../../crates/resident/), which rAgents uses too: a command

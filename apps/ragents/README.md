@@ -148,7 +148,7 @@ RAGENTS_HOME=/tmp/ragents cargo run -p ragents
 | `tmux.rs`     | The marks on panes and windows, and choosing a pane                                  |
 | `app.rs`      | The popup                                                                            |
 | `keys.rs`, `footer.rs` | Pure: the popup's keys and the hints under its status line                  |
-| `config.rs`, `paths.rs` | The settings, and where the files are                                     |
+| `config.rs`, `paths.rs` | The settings, read through `crates/settings`, and where the files are     |
 
 The socket is `$XDG_RUNTIME_DIR/rAgents.sock`, reached through
 [crates/resident](../../crates/resident/), which rDictate uses too, with a lock
