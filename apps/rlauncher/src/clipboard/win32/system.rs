@@ -5,7 +5,6 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use image::RgbaImage;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -70,17 +69,22 @@ impl Drop for OpenClipboardGuard {
 /// copied files first, then text, then a picture. `None` covers an empty
 /// clipboard, a copy marked private, and anything over the limits.
 pub fn read(limits: &Limits) -> Result<Option<Captured>> {
-    let _clipboard = OpenClipboardGuard::open()?;
-    if is_marked_private() {
-        return Ok(None);
-    }
-    if let Some(block) = format_bytes(u32::from(CF_HDROP.0), FILE_LIST_MAX_BYTES) {
-        return Ok(Some(Captured::Files(windows_formats::decode_file_list(&block)?)));
-    }
-    if has_format(u32::from(CF_UNICODETEXT.0)) && !is_picture_with_its_link() {
-        return Ok(read_text(limits));
-    }
-    read_image(limits)
+    let (png, dib) = {
+        let _clipboard = OpenClipboardGuard::open()?;
+        if is_marked_private() {
+            return Ok(None);
+        }
+        if let Some(block) = format_bytes(u32::from(CF_HDROP.0), FILE_LIST_MAX_BYTES) {
+            return Ok(Some(Captured::Files(windows_formats::decode_file_list(&block)?)));
+        }
+        if has_format(u32::from(CF_UNICODETEXT.0)) && !is_picture_with_its_link() {
+            return Ok(read_text(limits));
+        }
+        image_bytes(limits)
+    };
+    // Decoding a large picture takes a while, and no other program can copy
+    // while the clipboard is open, so it is closed first.
+    decode_image(png, dib, limits)
 }
 
 /// A browser's "Copy image" offers the picture and its address as text; the
@@ -105,19 +109,29 @@ fn read_text(limits: &Limits) -> Option<Captured> {
     Some(Captured::Text(text))
 }
 
-/// Prefers PNG, which keeps transparency, over the plain bitmap.
-fn read_image(limits: &Limits) -> Result<Option<Captured>> {
+/// The picture as PNG, or as a plain bitmap when there is none. The
+/// clipboard must be open.
+fn image_bytes(limits: &Limits) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     let max_bytes = limits
         .max_image_pixels
         .saturating_mul(BYTES_PER_PIXEL)
         .saturating_add(BITMAP_HEADER_ALLOWANCE)
         .min(usize::MAX as u64) as usize;
     let png = format_bytes(registered(PNG_FORMAT), max_bytes);
-    if let Some(image) = png.and_then(|png| formats::decode_png(&png).ok()) {
-        return Ok(Some(Captured::Image(image)));
+    // The bitmap is only needed when there is no PNG worth reading.
+    let png_is_a_picture = png.as_deref().is_some_and(|png| image::guess_format(png).is_ok());
+    let dib = if png_is_a_picture { None } else { format_bytes(u32::from(CF_DIB.0), max_bytes) };
+    (png, dib)
+}
+
+/// Prefers PNG, which keeps transparency, over the plain bitmap, and falls
+/// back on the bitmap when the PNG cannot be read.
+fn decode_image(png: Option<Vec<u8>>, dib: Option<Vec<u8>>, limits: &Limits) -> Result<Option<Captured>> {
+    if let Some(picture) = png.and_then(|png| formats::read_picture(png, limits).ok()) {
+        return Ok(picture);
     }
-    match format_bytes(u32::from(CF_DIB.0), max_bytes) {
-        Some(dib) => Ok(Some(Captured::Image(windows_formats::dib_to_image(&dib)?))),
+    match dib {
+        Some(dib) => Ok(Some(Captured::Image(windows_formats::dib_to_image(&dib)?, None))),
         None => Ok(None),
     }
 }
@@ -189,9 +203,10 @@ pub fn file_blocks(paths: &[PathBuf]) -> Vec<Block> {
 /// and as its stored file, which a terminal pastes as a path. Windows
 /// Terminal pastes only text and files, so the file is how a picture
 /// reaches Claude Code or any other program running in it.
-pub fn image_blocks(png: &[u8], image: &RgbaImage, file: &Path) -> Result<Vec<Block>> {
-    let mut blocks =
-        vec![(registered(PNG_FORMAT), png.to_vec()), (u32::from(CF_DIB.0), windows_formats::image_to_dib(image)?)];
+pub fn image_blocks(png: Vec<u8>, file: &Path) -> Result<Vec<Block>> {
+    // Only the plain bitmap needs the pixels.
+    let dib = windows_formats::image_to_dib(&formats::decode_png(&png)?)?;
+    let mut blocks = vec![(registered(PNG_FORMAT), png), (u32::from(CF_DIB.0), dib)];
     blocks.extend(file_blocks(&[file.to_path_buf()]));
     Ok(blocks)
 }
@@ -234,7 +249,7 @@ fn set_format(format: u32, bytes: &[u8]) -> Result<()> {
 /// `cargo test -- --ignored --test-threads=1`
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
     use crate::config::ClipboardConfig;
@@ -266,13 +281,14 @@ mod tests {
     #[ignore = "replaces the real clipboard"]
     fn images_round_trip_through_the_clipboard_as_png_and_as_bitmap() {
         let image = RgbaImage::from_fn(7, 5, |x, y| Rgba([(x * 30) as u8, (y * 50) as u8, 99, 255]));
-        let png = (registered(PNG_FORMAT), formats::encode_png(&image).unwrap());
-        write(&[png, (u32::from(CF_DIB.0), windows_formats::image_to_dib(&image).unwrap())]).unwrap();
-        assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image.clone())));
+        let png = formats::encode_png(&image).unwrap();
+        let dib = (u32::from(CF_DIB.0), windows_formats::image_to_dib(&image).unwrap());
+        write(&[(registered(PNG_FORMAT), png.clone()), dib.clone()]).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image.clone(), Some(png))));
 
         // Without the PNG, the bitmap alone must give the same picture.
-        write(&[(u32::from(CF_DIB.0), windows_formats::image_to_dib(&image).unwrap())]).unwrap();
-        assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image)));
+        write(&[dib]).unwrap();
+        assert_eq!(read(&limits()).unwrap(), Some(Captured::Image(image, None)));
     }
 
     #[test]

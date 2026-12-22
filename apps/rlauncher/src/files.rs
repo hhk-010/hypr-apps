@@ -36,7 +36,10 @@ struct Found {
 impl Found {
     fn add(&mut self, entry: &DirEntry) {
         let item = Item::path(entry.path(), is_folder(entry));
-        if self.seen.insert(item.target.to_lowercase()) {
+        // Windows' disks ignore case and Linux's do not, so there `Notes.md`
+        // and `notes.md` are two files.
+        let key = if cfg!(windows) { item.target.to_lowercase() } else { item.target.clone() };
+        if self.seen.insert(key) {
             self.items.push(item);
         }
     }
@@ -146,6 +149,16 @@ mod tests {
         let mut expected = vec!["a.txt", "b.pdf", "c.docx", "deep", "sub", root_name.as_str()];
         expected.sort();
         assert_eq!(names(&items), expected);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn files_whose_names_differ_only_in_case_are_both_listed() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("Notes.md"), "").unwrap();
+        fs::write(root.path().join("notes.md"), "").unwrap();
+        let found = names(&index(&config_for(&[root.path(), root.path()])));
+        assert_eq!(found.iter().filter(|name| name.eq_ignore_ascii_case("notes.md")).count(), 2);
     }
 
     #[test]

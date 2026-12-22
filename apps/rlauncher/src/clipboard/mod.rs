@@ -36,10 +36,7 @@ fn blocks_for(content: &ClipContent, image_file: &Path) -> Result<Vec<Block>> {
             ensure!(!existing.is_empty(), "the copied files no longer exist");
             Ok(system::file_blocks(&existing))
         }
-        ClipContent::Image { .. } => {
-            let (png, image) = store::load_image(image_file)?;
-            system::image_blocks(&png, &image, image_file)
-        }
+        ClipContent::Image { .. } => system::image_blocks(std::fs::read(image_file)?, image_file),
     }
 }
 

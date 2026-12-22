@@ -1,6 +1,7 @@
 //! The window: it owns the state, reacts to the background threads, and
 //! turns keys into actions.
 
+use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -116,6 +117,14 @@ pub struct RLauncherApp {
     /// What was typed after a hand keyword while its command runs, so a
     /// second Enter does not send it twice.
     handing: Option<String>,
+    /// The tasks being ticked off, by id, and the texts being added, while
+    /// Todoist has not answered, so a second Enter does not send them twice.
+    sending_tasks: HashSet<String>,
+    /// Counts the openings of the window, so a password that reaches the
+    /// clipboard late closes only the opening that asked for it.
+    opening: u64,
+    /// The opening that last asked the vault for something to copy.
+    copy_asked_in: Option<u64>,
     /// What a command said once it had worked, shown like `notice` but
     /// not as a warning.
     told: Option<String>,
@@ -156,6 +165,9 @@ impl RLauncherApp {
             notice: None,
             armed: None,
             handing: None,
+            sending_tasks: HashSet::new(),
+            opening: 0,
+            copy_asked_in: None,
             told: None,
             theme: Theme::from(&colours),
             system_theme,
@@ -238,6 +250,7 @@ impl RLauncherApp {
         self.reload_external_commands();
         self.services.rescan_if_stale(&self.config.files);
         self.window.shown = true;
+        self.opening += 1;
         self.window.idle_since = None;
         self.window.focus_seen = false;
         self.window.previous = previous_window;
@@ -285,6 +298,7 @@ impl RLauncherApp {
             self.launcher.query.clear();
         }
         self.window.shown = false;
+        self.history.release_pictures();
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         window::hidden(self.window.handle);
         self.window.idle_since = Some(Instant::now());
@@ -495,6 +509,8 @@ impl RLauncherApp {
                 self.close_if_done(ctx, clipboard::system::write_text(&item.target));
             }
             ItemKind::Hand => self.hand_over(&item),
+            // There is nothing to do with it but read it.
+            ItemKind::Status => {}
             ItemKind::Keyword => {
                 if let Some(keyword) = self.config.keywords.iter().find(|keyword| keyword.key == item.target) {
                     self.launcher.start_keyword(keyword);
@@ -515,17 +531,21 @@ impl RLauncherApp {
         };
         self.clear_notice();
         self.told = Some("Asking the vault\u{2026}".to_owned());
+        self.copy_asked_in = Some(self.opening);
         self.services.accounts.send(AccountRequest::Copy { id: item.target.clone(), field });
     }
 
     fn close_task(&mut self, item: &Item) {
+        if !self.sending_tasks.insert(item.target.clone()) {
+            return;
+        }
         self.clear_notice();
         self.told = Some(format!("Ticking off \u{201c}{}\u{201d}\u{2026}", item.title));
         self.services.accounts.send(AccountRequest::Close { id: item.target.clone() });
     }
 
     fn add_task(&mut self, text: String) {
-        if text.is_empty() {
+        if text.is_empty() || !self.sending_tasks.insert(text.clone()) {
             return;
         }
         self.clear_notice();
@@ -558,6 +578,9 @@ impl RLauncherApp {
     fn accounts_replied(&mut self, ctx: &egui::Context, reply: AccountReply) {
         let today = Local::now().date_naive();
         self.told = None;
+        if let AccountReply::Closed { id: sent, .. } | AccountReply::Added { text: sent, .. } = &reply {
+            self.sending_tasks.remove(sent);
+        }
         let problem = match reply {
             AccountReply::Logins(logins) => self.launcher.logins_arrived(logins),
             AccountReply::Tasks(tasks) => self.launcher.tasks_arrived(tasks, today),
@@ -566,17 +589,20 @@ impl RLauncherApp {
                 None
             }
             AccountReply::Unlocked(Err(trouble)) => Some(trouble.to_string()),
+            // The opening that asked closes; any other is told, since a
+            // copy that came late must not close the window under new typing.
             AccountReply::Copied(Ok(field)) => {
-                if self.window.shown {
+                if self.window.shown && self.copy_asked_in == Some(self.opening) {
                     self.hide(ctx);
+                } else {
+                    let what = match field {
+                        Field::Password => "Password",
+                        Field::Username => "Username",
+                        Field::Totp => "Code",
+                    };
+                    let seconds = self.config.bitwarden.clear_after_seconds;
+                    self.told = Some(format!("{what} copied; it leaves the clipboard in {seconds} seconds"));
                 }
-                let what = match field {
-                    Field::Password => "Password",
-                    Field::Username => "Username",
-                    Field::Totp => "Code",
-                };
-                let seconds = self.config.bitwarden.clear_after_seconds;
-                self.told = Some(format!("{what} copied; it leaves the clipboard in {seconds} seconds"));
                 None
             }
             AccountReply::Closed { id, outcome: Ok(()) } => {
@@ -585,8 +611,9 @@ impl RLauncherApp {
                 self.told = Some(format!("Ticked off \u{201c}{title}\u{201d}"));
                 None
             }
-            AccountReply::Added(Ok(task)) => {
-                if self.launcher.account_scope() == Some(Scope::Tasks) {
+            AccountReply::Added { text, outcome: Ok(task) } => {
+                // Something typed since is the next task, not this one.
+                if self.launcher.account_scope() == Some(Scope::Tasks) && self.launcher.query.trim() == text {
                     self.launcher.query.clear();
                     self.launcher.query_changed();
                 }
@@ -596,7 +623,7 @@ impl RLauncherApp {
             }
             AccountReply::Copied(Err(trouble))
             | AccountReply::Closed { outcome: Err(trouble), .. }
-            | AccountReply::Added(Err(trouble)) => {
+            | AccountReply::Added { outcome: Err(trouble), .. } => {
                 if trouble.is_locked() {
                     self.launcher.lock();
                 }

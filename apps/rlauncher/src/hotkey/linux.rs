@@ -16,12 +16,13 @@
 //! home may be gone by the time the key is pressed.
 
 use std::env;
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -38,16 +39,53 @@ const READ_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long to wait before listening again after Hyprland's event socket
 /// closes, as it does while Hyprland restarts.
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+/// A copy that holds the home opens its socket only once its window is
+/// made, which can take a second; a request sent before then waits this long.
+const SOCKET_WAIT: Duration = Duration::from_secs(5);
+const SOCKET_RETRY: Duration = Duration::from_millis(50);
 
-/// Passes `remote` to the running instance. False when there is none.
+/// The lock this copy holds on its home for as long as it runs.
+static CLAIM: OnceLock<File> = OnceLock::new();
+
+/// Passes `remote` to the running instance, waiting a moment for one still
+/// starting to open its socket. False when there is none.
 pub fn send_to_running_instance(remote: Remote) -> bool {
-    let Ok(mut socket) = UnixStream::connect(socket_path()) else { return false };
-    socket.write_all(message(remote).as_bytes()).is_ok()
+    let deadline = Instant::now() + SOCKET_WAIT;
+    loop {
+        if let Ok(mut socket) = UnixStream::connect(socket_path()) {
+            return socket.write_all(message(remote).as_bytes()).is_ok();
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(SOCKET_RETRY);
+    }
 }
 
-/// Whether an rLauncher with the same home is already running.
+/// Whether an rLauncher with the same home is already running or starting.
+/// The first copy to ask takes a lock beside the socket and keeps it until
+/// it ends, so two copies started together cannot both go on to run, which
+/// a check of the socket alone allowed: it opens only once the window is made.
 pub fn is_running() -> bool {
-    UnixStream::connect(socket_path()).is_ok()
+    let path = socket_path().with_extension("lock");
+    match claim(&path) {
+        Ok(Some(lock)) => {
+            let _ = CLAIM.set(lock);
+            false
+        }
+        Ok(None) => true,
+        // Without a lock file, the socket is all there is to go by.
+        Err(problem) => {
+            log::warn(format!("no lock for this rLauncher at {}: {problem}", path.display()));
+            UnixStream::connect(socket_path()).is_ok()
+        }
+    }
+}
+
+/// The lock on `path`, or `None` when another process holds it.
+fn claim(path: &Path) -> std::io::Result<Option<File>> {
+    let lock = File::options().create(true).truncate(false).write(true).open(path)?;
+    Ok(lock.try_lock().is_ok().then_some(lock))
 }
 
 /// One socket per instance in the runtime folder. A home path can be longer
@@ -429,6 +467,16 @@ mod tests {
 
     fn bound(text: &str, description: &str) -> Bound {
         Bound { keys: keys_of(text), description: description.to_owned() }
+    }
+
+    #[test]
+    fn only_the_first_of_two_copies_claims_the_home() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("rLauncher.lock");
+        let first = claim(&path).unwrap().expect("nothing holds it yet");
+        assert!(claim(&path).unwrap().is_none(), "the first copy holds it");
+        drop(first);
+        assert!(claim(&path).unwrap().is_some(), "a copy that ended lets it go");
     }
 
     #[test]

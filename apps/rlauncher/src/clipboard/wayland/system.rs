@@ -11,7 +11,6 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use image::RgbaImage;
 use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat::WlSeat;
@@ -53,8 +52,8 @@ pub fn file_blocks(paths: &[PathBuf]) -> Vec<Block> {
 
 /// The picture as PNG, and as its stored file, which a terminal pastes as a
 /// path: that is how a picture reaches a program running in one.
-pub fn image_blocks(png: &[u8], _image: &RgbaImage, file: &Path) -> Result<Vec<Block>> {
-    let mut blocks = vec![(PNG.to_owned(), png.to_vec())];
+pub fn image_blocks(png: Vec<u8>, file: &Path) -> Result<Vec<Block>> {
+    let mut blocks = vec![(PNG.to_owned(), png)];
     blocks.extend(file_blocks(&[file.to_path_buf()]));
     Ok(blocks)
 }

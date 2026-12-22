@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use bitwarden::{Bitwarden, Field, Login};
-use chrono::NaiveDate;
+use chrono::{DateTime, Local, NaiveDate, TimeZone};
 use todoist::{Task, Todoist};
 
 use crate::config::BitwardenConfig;
@@ -49,7 +49,11 @@ pub enum Reply {
         id: String,
         outcome: Result<(), Trouble>,
     },
-    Added(Result<Task, Trouble>),
+    /// The text that was sent, and the task Todoist made of it.
+    Added {
+        text: String,
+        outcome: Result<Task, Trouble>,
+    },
 }
 
 /// Every active task, and the names of the projects they are in.
@@ -116,10 +120,42 @@ impl TaskList {
     }
 }
 
-/// The day a task is due, whatever its time.
+/// The order to handle the requests waiting at once in. A copy goes before the
+/// loads, since someone is waiting on it with the window open, and if it came
+/// after a whole Todoist load the secret could land on the clipboard after
+/// they had copied something else. A load asked for more than once, as each
+/// start of pw or todo does, is done once. Settings and unlocking come first,
+/// since everything after them may need them.
+fn in_turn(mut waiting: Vec<Request>) -> Vec<Request> {
+    let turn = |request: &Request| match request {
+        Request::Configure(_) | Request::Unlock(_) => 0,
+        Request::Copy { .. } => 1,
+        Request::Close { .. } | Request::Add(_) => 2,
+        Request::Logins | Request::Tasks => 3,
+    };
+    waiting.sort_by_key(turn);
+    let (mut logins, mut tasks) = (false, false);
+    waiting.retain(|request| match request {
+        Request::Logins => !std::mem::replace(&mut logins, true),
+        Request::Tasks => !std::mem::replace(&mut tasks, true),
+        _ => true,
+    });
+    waiting
+}
+
+/// The day a task is due here, whatever its time.
 fn due_date(task: &Task) -> Option<NaiveDate> {
-    let date = task.due.as_ref()?.date.get(..10)?;
-    NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+    day_of(&task.due.as_ref()?.date, &Local)
+}
+
+/// A due time fixed to a time zone comes in UTC, ending in `Z`, and falls on
+/// the day it is in `zone`, which may not be UTC's; a floating date or time
+/// is the same day everywhere.
+fn day_of(date: &str, zone: &impl TimeZone) -> Option<NaiveDate> {
+    if date.ends_with('Z') {
+        return DateTime::parse_from_rfc3339(date).ok().map(|time| time.with_timezone(zone).date_naive());
+    }
+    NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()
 }
 
 /// A login's row: its name, then its username and the site it is for, by
@@ -175,9 +211,12 @@ impl Worker {
     }
 
     fn serve(mut self, requests: Receiver<Request>, reply: impl Fn(Reply)) {
-        while let Ok(request) = requests.recv() {
-            if let Some(answer) = self.handle(request) {
-                reply(answer);
+        while let Ok(first) = requests.recv() {
+            let waiting = std::iter::once(first).chain(requests.try_iter()).collect();
+            for request in in_turn(waiting) {
+                if let Some(answer) = self.handle(request) {
+                    reply(answer);
+                }
             }
         }
     }
@@ -202,7 +241,10 @@ impl Worker {
                 let outcome = self.todoist(|todoist| todoist.close(&id));
                 Reply::Closed { id, outcome }
             }
-            Request::Add(text) => Reply::Added(self.todoist(|todoist| todoist.quick_add(&text))),
+            Request::Add(text) => {
+                let outcome = self.todoist(|todoist| todoist.quick_add(&text));
+                Reply::Added { text, outcome }
+            }
         })
     }
 
@@ -327,11 +369,12 @@ mod tests {
         ]);
         let api = format!("http://127.0.0.1:{}", todoist.port());
         let mut worker = Worker::new(config(vault.port()), &api, no_copy());
-        assert!(matches!(worker.handle(Request::Add("first".into())), Some(Reply::Added(Ok(_)))));
-        let Some(Reply::Added(Ok(task))) = worker.handle(Request::Add("second tomorrow".into())) else {
+        assert!(matches!(worker.handle(Request::Add("first".into())), Some(Reply::Added { outcome: Ok(_), .. })));
+        let Some(Reply::Added { text, outcome: Ok(task) }) = worker.handle(Request::Add("second tomorrow".into()))
+        else {
             panic!("not added after the token was read again")
         };
-        assert_eq!(task.content, "second");
+        assert_eq!((text.as_str(), task.content.as_str()), ("second tomorrow", "second"));
         assert_eq!(vault.requests().len(), 2);
         let sent: serde_json::Value = serde_json::from_str(&todoist.requests()[2].body).unwrap();
         assert_eq!(sent, json!({ "text": "second tomorrow" }));
@@ -365,6 +408,16 @@ mod tests {
     }
 
     #[test]
+    fn a_due_time_fixed_in_utc_falls_on_the_day_it_is_here() {
+        let baghdad = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
+        let day = |year, month, day| NaiveDate::from_ymd_opt(year, month, day);
+        assert_eq!(day_of("2026-12-21T22:30:00Z", &baghdad), day(2026, 12, 22));
+        assert_eq!(day_of("2026-12-21T22:30:00", &baghdad), day(2026, 12, 21), "a floating time");
+        assert_eq!(day_of("2026-12-21", &baghdad), day(2026, 12, 21));
+        assert_eq!(day_of("soon", &baghdad), None);
+    }
+
+    #[test]
     fn a_login_row_shows_its_username_and_site() {
         let login = |username: &str, uris: &[&str]| Login {
             id: "i".into(),
@@ -377,6 +430,27 @@ mod tests {
         assert_eq!(login_row(&login("", &["androidapp://com.x"])).subtitle, "com.x");
         assert_eq!(login_row(&login("me", &[])).subtitle, "me");
         assert_eq!(login_row(&login("", &[])).target, "i");
+    }
+
+    #[test]
+    fn a_copy_waiting_behind_loads_goes_first_and_each_load_is_done_once() {
+        let waiting = vec![
+            Request::Tasks,
+            Request::Logins,
+            Request::Tasks,
+            Request::Copy { id: "a1".into(), field: Field::Password },
+            Request::Unlock("pw".into()),
+            Request::Logins,
+        ];
+        let name = |request: &Request| match request {
+            Request::Unlock(_) => "unlock",
+            Request::Copy { .. } => "copy",
+            Request::Tasks => "tasks",
+            Request::Logins => "logins",
+            _ => "other",
+        };
+        let order: Vec<&str> = in_turn(waiting).iter().map(name).collect();
+        assert_eq!(order, ["unlock", "copy", "tasks", "logins"]);
     }
 
     #[test]

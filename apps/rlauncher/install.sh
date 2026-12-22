@@ -84,6 +84,22 @@ Categories=Utility;
 StartupWMClass=$name
 ENTRY
 
-# In a session of its own, so closing this terminal does not stop it.
-setsid "$program" --background >/dev/null 2>&1 < /dev/null &
+# Started by Hyprland while it runs, so the copy, and the list and hand keyword
+# commands it runs itself, get the session's environment rather than this
+# terminal's: a Python venv or tmux's variables would otherwise reach them until
+# the next sign-in.
+started=
+case "$program" in
+    *[\'\"\\]*) ;;
+    *)
+        if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1 &&
+            [ "$(hyprctl dispatch "hl.dsp.exec_cmd('\"$program\" --background')" 2>/dev/null)" = ok ]; then
+            started=yes
+        fi
+        ;;
+esac
+if [ -z "$started" ]; then
+    # In a session of its own, so closing this terminal does not stop it.
+    setsid "$program" --background >/dev/null 2>&1 < /dev/null &
+fi
 echo "Installed and started $program"

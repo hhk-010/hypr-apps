@@ -23,8 +23,11 @@ pub fn item_for(query: &str) -> Option<Item> {
 }
 
 /// The value of `text` if it is a calculation. A bare number is not one, so
-/// typing `2024` still only searches.
+/// typing `2024` still only searches, and nor is a date or a phone number.
 pub fn evaluate(text: &str) -> Option<f64> {
+    if is_dashed_number(text.trim()) {
+        return None;
+    }
     let mut parser = Parser { rest: text.trim(), operations: 0, depth: 0 };
     let value = parser.sum()?.value;
     let is_calculation = parser.rest.is_empty() && parser.operations > 0 && value.is_finite();
@@ -246,6 +249,17 @@ impl ProductOperator {
 
 /// Whether `text` begins with something that has a value: a number, a
 /// bracket, or the name of a constant or function. `of` and `mod` do not.
+/// Whole numbers joined by dashes with no spaces, such as `2026-12-22`,
+/// `2024-01` or `0770-123-4567`: a date or a phone number being searched
+/// for, not a sum. Two dashes, or a part with a leading zero, tell it from
+/// a quick `10-3`.
+fn is_dashed_number(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    let all_digits = parts.iter().all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+    let leading_zero = parts.iter().any(|part| part.len() > 1 && part.starts_with('0'));
+    all_digits && parts.len() > 1 && (parts.len() > 2 || leading_zero)
+}
+
 fn starts_a_value(text: &str) -> bool {
     let name_length = text.find(|next: char| !next.is_ascii_alphabetic()).unwrap_or(text.len());
     let name = text[..name_length].to_ascii_lowercase();
@@ -439,6 +453,15 @@ mod tests {
         for text in ["1 / 0", "(2 + 3", "2 + 3)", "2 ^^ 3", "1e999 * 2", "ln(-1)"] {
             assert_eq!(evaluate(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_date_or_a_phone_number_is_not_a_sum() {
+        for text in ["2026-12-22", "2024-01", "0770-123-4567", " 2026-12-22 "] {
+            assert_eq!(evaluate(text), None, "{text:?}");
+        }
+        assert_eq!(evaluate("10-3"), Some(7.0));
+        assert_eq!(evaluate("2026 - 12 - 22"), Some(1992.0));
     }
 
     #[test]

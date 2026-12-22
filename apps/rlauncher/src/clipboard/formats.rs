@@ -5,7 +5,9 @@
 use std::io::Cursor;
 
 use anyhow::Result;
-use image::{ImageFormat, RgbaImage};
+use image::{ImageFormat, ImageReader, RgbaImage};
+
+use super::store::{Captured, Limits};
 
 pub fn decode_png(png: &[u8]) -> Result<RgbaImage> {
     let image = image::load_from_memory_with_format(png, ImageFormat::Png)?;
@@ -16,6 +18,21 @@ pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
     let mut png = Cursor::new(Vec::new());
     image.write_to(&mut png, ImageFormat::Png)?;
     Ok(png.into_inner())
+}
+
+/// Reads a copied picture, or `None` when its header says it has more pixels
+/// than `limits` allow: a PNG is far smaller than its pixels, so only the
+/// header can tell before the memory for them is taken. A PNG keeps its
+/// bytes, which are stored as they are rather than encoded again.
+pub fn read_picture(bytes: Vec<u8>, limits: &Limits) -> Result<Option<Captured>> {
+    let format = image::guess_format(&bytes)?;
+    let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format).into_dimensions()?;
+    if !limits.allows_image(width, height) {
+        return Ok(None);
+    }
+    let pixels = image::load_from_memory_with_format(&bytes, format)?.into_rgba8();
+    let png = (format == ImageFormat::Png).then_some(bytes);
+    Ok(Some(Captured::Image(pixels, png)))
 }
 
 /// Shrinks an image to fit `max_side`, keeping its shape. Small images are
@@ -51,6 +68,34 @@ mod tests {
     fn png_round_trips() {
         let image = gradient(5, 3);
         assert_eq!(decode_png(&encode_png(&image).unwrap()).unwrap(), image);
+    }
+
+    fn limits() -> Limits {
+        Limits::from(&crate::config::ClipboardConfig::default())
+    }
+
+    #[test]
+    fn a_copied_png_keeps_its_bytes_and_a_bitmap_is_decoded() {
+        let image = gradient(5, 3);
+        let png = encode_png(&image).unwrap();
+        let read = read_picture(png.clone(), &limits()).unwrap();
+        assert_eq!(read, Some(Captured::Image(image.clone(), Some(png))));
+        let mut bmp = Cursor::new(Vec::new());
+        image.write_to(&mut bmp, ImageFormat::Bmp).unwrap();
+        let Some(Captured::Image(pixels, None)) = read_picture(bmp.into_inner(), &limits()).unwrap() else {
+            panic!("a bitmap is decoded and has no PNG to keep");
+        };
+        assert_eq!(pixels.dimensions(), (5, 3));
+    }
+
+    #[test]
+    fn a_picture_with_too_many_pixels_is_turned_away_before_it_is_decoded() {
+        let png = encode_png(&RgbaImage::new(400, 300)).unwrap();
+        // Far fewer bytes than pixels, so the byte limit alone would let it in.
+        let tight = Limits { max_image_pixels: 119_999, ..limits() };
+        assert!((png.len() as u64) < tight.max_image_pixels, "a blank picture packs small");
+        assert_eq!(read_picture(png.clone(), &tight).unwrap(), None);
+        assert!(read_picture(png, &limits()).unwrap().is_some());
     }
 
     #[test]

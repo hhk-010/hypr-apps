@@ -19,6 +19,11 @@ impl Usage {
         Self { counts, file: Some(file) }
     }
 
+    /// Nothing opened yet, so no key need be looked up.
+    pub fn is_empty(&self) -> bool {
+        self.counts.is_empty()
+    }
+
     pub fn count(&self, key: &str) -> u32 {
         self.counts.get(key).copied().unwrap_or(0)
     }
@@ -29,14 +34,18 @@ impl Usage {
         self.save();
     }
 
-    /// Losing a count is harmless, so a failed write is not an error.
+    /// Losing a count is harmless, so a failed write is not an error. It is
+    /// written beside the file and renamed over it, since a write cut short
+    /// would lose every count, not one.
     fn save(&self) {
         let Some(file) = &self.file else { return };
         if let Some(folder) = file.parent() {
             let _ = fs::create_dir_all(folder);
         }
-        if let Ok(text) = serde_json::to_string(&self.counts) {
-            let _ = fs::write(file, text);
+        let Ok(text) = serde_json::to_string(&self.counts) else { return };
+        let unfinished = file.with_extension("json.tmp");
+        if fs::write(&unfinished, text).is_ok() {
+            let _ = fs::rename(&unfinished, file);
         }
     }
 }
