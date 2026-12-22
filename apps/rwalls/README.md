@@ -40,7 +40,11 @@ thumbnails.
 
 rWalls is a Wayland program. Its window class is `rWalls`, so the dotfiles'
 `popup()` can float it over the current workspace and show and hide it, as it
-does rTasks. It asks Hyprland which monitor is focused and Noctalia (`noctalia
+does rTasks. One copy runs per home: starting rWalls again (the app menu, the
+launcher) sends `show` on `$XDG_RUNTIME_DIR/rWalls.sock` and exits, and the
+running copy shows its window through Hyprland, turning to Wallhaven's tab for
+`--wallhaven` unless a preview is open, so there is never a second window under
+the same class nor one clearing the other's preview download. It asks Hyprland which monitor is focused and Noctalia (`noctalia
 msg wallpaper-set`) to show the wallpaper, so both need to be running.
 
 ### Trying a build without installing it
@@ -50,8 +54,8 @@ RWALLS_HOME=/tmp/rwalls cargo run -p rwalls
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
 ```
 
-`RWALLS_HOME` moves the config and the cache into that folder, so a
-development copy leaves the real ones alone. The wallpapers stay in the folder
+`RWALLS_HOME` moves the config, the cache and the socket into that folder, so
+a development copy leaves the real ones alone and never hands its start to them. The wallpapers stay in the folder
 the config names.
 
 ## Flags
@@ -155,7 +159,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 
 | File | What it holds |
 | ---- | ------------- |
-| `src/main.rs` | The flags: the window, or `--set` with no window |
+| `src/main.rs` | The flags: the window, or `--set` with no window; one running copy per home, through `crates/resident`'s `popup` |
 | `src/app.rs` | The window, drawn with GPUI: the two grids, the preview with its crop, the status line and hints; it owns all state |
 | `src/worker.rs` | The two threads: one asks Hyprland, Noctalia and Wallhaven and lists the folder; the other fetches, previews, crops and sets |
 | `src/wallhaven.rs` | Wallhaven's search: the address, the answer read into a page, the call |

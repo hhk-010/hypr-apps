@@ -15,6 +15,11 @@ pub fn config_file() -> PathBuf {
     HOME.config_file()
 }
 
+/// Where a later start reaches the running copy.
+pub fn socket() -> PathBuf {
+    HOME.socket()
+}
+
 pub fn cache_folder() -> PathBuf {
     match HOME.overridden() {
         Some(home) => home.join("cache"),

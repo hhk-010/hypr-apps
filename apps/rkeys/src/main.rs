@@ -56,6 +56,14 @@ fn main() -> std::process::ExitCode {
     }
     // Started from a key, with no terminal, a crash would close the window without a word.
     viewer::dialog::report_panics("rKeys");
+    // A start while a copy runs is that copy's to show (the app menu, the
+    // launcher), so one window keeps the app id the dotfiles' popup() toggles.
+    // The socket is held until the window is gone.
+    let (_resident, shows) = match resident::popup::take_over(&paths::socket(), b"show", 16, resident::popup::show) {
+        resident::popup::Start::HandedOver => return std::process::ExitCode::SUCCESS,
+        resident::popup::Start::Running(resident, shows) => (Some(resident), Some(shows)),
+        resident::popup::Start::Alone => (None, None),
+    };
     let (config, problem) = config::load(&paths::config_file());
     let home = paths::home();
     let expand = |files: &[String]| files.iter().map(|file| settings::expand_in(file, &home)).collect();
@@ -69,7 +77,7 @@ fn main() -> std::process::ExitCode {
     // One wake-up waiting is enough: the window takes every sheet when it wakes.
     let (wake, woken) = async_channel::bounded(1);
     let (requests, sheets) = loader::spawn(sources, move || _ = wake.try_send(()));
-    let loader = app::Loader { requests, sheets, woken };
+    let loader = app::Loader { requests, sheets, woken, shows };
     gpui::Application::with_platform(gpui_platform_linux::current_platform(false)).run(move |cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1000.0), px(680.0)), cx))),

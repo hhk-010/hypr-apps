@@ -97,8 +97,12 @@ change; an open rKeys keeps running the old one. `./install.sh --uninstall`
 removes the program, the link and the entry.
 
 The window's class is `rKeys`, so the dotfiles' `popup()` can show and hide it
-on a special workspace as it does rTasks. rKeys keeps no running copy of its
-own: closing it ends it, and the popup key starts it again.
+on a special workspace as it does rTasks. One copy runs per home: starting
+rKeys again (the app menu, the launcher) sends `show` on
+`$XDG_RUNTIME_DIR/rKeys.sock` and exits, and the running copy shows its window
+through Hyprland and reads the sheet again if it is stale, so there is never a
+second window under the same class. Closing it ends it, and the popup key
+starts it again.
 
 ### Trying a build without installing it
 
@@ -106,14 +110,14 @@ own: closing it ends it, and the popup key starts it again.
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 ```
 
-`RKEYS_HOME` moves the config into that folder, so a development copy leaves
-the real one alone.
+`RKEYS_HOME` moves the config and the socket into that folder, so a
+development copy leaves the real one alone and never hands its start to it.
 
 ## Files
 
 | File | What it holds |
 | --- | --- |
-| `src/main.rs` | the flags, the loader thread and the window |
+| `src/main.rs` | the flags, the loader thread and the window; one running copy per home, through `crates/resident`'s `popup` |
 | `src/app.rs` | the window: the places along the top, the sheet, the status line and hints; it owns all state |
 | `src/sheet.rs` | the sheet's places, sections and binds, the rows a search leaves, and moving between them |
 | `src/hypr.rs` | Hyprland's binds and the leader's, and the headings of the bind files |

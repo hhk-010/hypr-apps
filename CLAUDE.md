@@ -300,7 +300,7 @@ The parts that span several files:
 Linux-only popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
 dotfiles' `popup()` by its app id (the bin name), takes its status line, hints and key reader from `viewer::gpui`,
 keeps its logic in pure modules (`board.rs` or `sheet.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
-every network call and process on a thread. A later start of rServers or rProjects hands over to the running copy
+every network call and process on a thread. A later start of any of the four hands over to the running copy
 through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 

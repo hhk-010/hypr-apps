@@ -127,11 +127,22 @@ fn set(file: &std::path::Path) -> ExitCode {
 fn window(tab: app::Tab) -> ExitCode {
     use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
+    // A start while a copy runs is that copy's to show (the app menu, the
+    // launcher), on the tab this start would have opened. The socket is held
+    // until the window is gone.
+    let (_resident, shows) = match resident::popup::take_over(&paths::socket(), tab.word(), 32, app::Tab::asked) {
+        resident::popup::Start::HandedOver => return ExitCode::SUCCESS,
+        resident::popup::Start::Running(resident, shows) => {
+            // Pictures left by a preview that never closed, such as a crash.
+            // Only the running copy clears them: `--set`, or a copy running
+            // alone beside it, must not take its download.
+            let _ = std::fs::remove_dir_all(paths::full_pictures(&paths::cache_folder()));
+            (Some(resident), Some(shows))
+        }
+        resident::popup::Start::Alone => (None, None),
+    };
     let (config, config_problem) = config::load(&paths::config_file());
     let folder = paths::expand(&config.folders.wallpapers);
-    // Pictures left by a preview that never closed, such as a crash. Only the
-    // window clears them: `--set` beside an open window must not take its download.
-    let _ = std::fs::remove_dir_all(paths::full_pictures(&paths::cache_folder()));
     // One wake-up waiting is enough: the window takes every reply when it wakes.
     let (wake, woken) = async_channel::bounded::<()>(1);
     let thumbnail_wake = wake.clone();
@@ -145,6 +156,7 @@ fn window(tab: app::Tab) -> ExitCode {
         thumbnails,
         thumbnail_replies,
         woken,
+        shows,
     };
     gpui::Application::with_platform(gpui_platform_linux::current_platform(false)).run(move |cx| {
         let options = WindowOptions {

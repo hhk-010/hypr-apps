@@ -21,6 +21,9 @@ gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
 gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
 # Hyprland's binds, from its request socket: what is really bound, descriptions included.
 hyprland = { path = "../../crates/hyprland" }
+# One running copy per home: a later start hands over through a socket, and the
+# running copy shows its window through Hyprland.
+resident = { path = "../../crates/resident", features = ["popup"] }
 serde = { version = "1.0.229", features = ["derive"] }
 # Reading config.toml, shared with the other apps.
 settings = { path = "../../crates/settings" }

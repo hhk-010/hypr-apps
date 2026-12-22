@@ -24,6 +24,9 @@ hyprland = { path = "../../crates/hyprland" }
 # Wallhaven sends JPEG and PNG; the wallpaper folder may hold WebP too. The
 # same crate crops and writes the fitted wallpaper.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+# One running copy per home: a later start hands over through a socket, and the
+# running copy shows its window through Hyprland.
+resident = { path = "../../crates/resident", features = ["popup"] }
 # HTTPS with rustls on ring, installed as the process default in main.rs, as rTasks does.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }

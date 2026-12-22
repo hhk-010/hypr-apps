@@ -49,6 +49,9 @@ pub struct Loader {
     pub requests: Sender<Request>,
     pub sheets: Receiver<Sheet>,
     pub woken: async_channel::Receiver<()>,
+    /// A unit for each later start, once its window has been shown
+    /// (`resident::popup`); none when this copy runs alone.
+    pub shows: Option<async_channel::Receiver<()>>,
 }
 
 pub struct KeySheet {
@@ -96,6 +99,20 @@ impl KeySheet {
             }
         })
         .detach();
+        if let Some(shows) = loader.shows {
+            cx.spawn_in(window, async move |this, cx| {
+                while shows.recv().await.is_ok() {
+                    let shown = this.update(cx, |this, cx| {
+                        this.reload_if_stale();
+                        cx.notify();
+                    });
+                    if shown.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let mut this = Self {
             requests: loader.requests,
             sheets: loader.sheets,

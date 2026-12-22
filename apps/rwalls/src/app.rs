@@ -47,6 +47,27 @@ pub enum Tab {
     Wallhaven,
 }
 
+impl Tab {
+    /// What a later start sends the running copy: show the window and, for
+    /// `--wallhaven`, turn to that tab. A plain start leaves the tab as it
+    /// was left, as showing the window with the popup key does.
+    pub fn word(self) -> &'static [u8] {
+        match self {
+            Tab::Local => b"show",
+            Tab::Wallhaven => b"show wallhaven",
+        }
+    }
+
+    /// A later start's message: to show, and the tab it named if any.
+    pub fn asked(message: &[u8]) -> Option<Option<Tab>> {
+        match message.trim_ascii() {
+            b"show" => Some(None),
+            b"show wallhaven" => Some(Some(Tab::Wallhaven)),
+            _ => None,
+        }
+    }
+}
+
 /// What the line under the grid is typed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineKind {
@@ -122,6 +143,9 @@ pub struct Threads {
     pub thumbnails: Thumbnails,
     pub thumbnail_replies: Receiver<thumbs::Reply>,
     pub woken: async_channel::Receiver<()>,
+    /// Each later start, with the tab it asked for, once its window has been shown
+    /// (`resident::popup`); none when this copy runs alone.
+    pub shows: Option<async_channel::Receiver<Option<Tab>>>,
 }
 
 pub struct WallWindow {
@@ -203,6 +227,25 @@ impl WallWindow {
             }
         })
         .detach();
+        if let Some(shows) = threads.shows {
+            cx.spawn_in(window, async move |this, cx| {
+                while let Ok(asked) = shows.recv().await {
+                    let shown = this.update(cx, |this, cx| {
+                        this.send(Request::Screens);
+                        this.send(Request::ListLocal);
+                        // A preview stays as it was: its picture may be half set.
+                        if this.preview.is_none() && asked.is_some_and(|tab| tab != this.tab) {
+                            this.switch_tab();
+                        }
+                        cx.notify();
+                    });
+                    if shown.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let search = Search::new(&config.wallhaven);
         let mut this = Self {
             config,
@@ -247,6 +290,15 @@ impl WallWindow {
             this.run_search();
         }
         this
+    }
+
+    fn switch_tab(&mut self) {
+        self.tab = if self.tab == Tab::Local { Tab::Wallhaven } else { Tab::Local };
+        self.scroll_to_cursor = true;
+        self.asked.clear();
+        if self.tab == Tab::Wallhaven && self.page.is_none() && !self.searching {
+            self.run_search();
+        }
     }
 
     fn send(&self, request: Request) {
@@ -592,14 +644,7 @@ impl WallWindow {
             }
             Action::First => self.set_cursor(0),
             Action::Last => self.set_cursor(count.saturating_sub(1)),
-            Action::SwitchTab => {
-                self.tab = if self.tab == Tab::Local { Tab::Wallhaven } else { Tab::Local };
-                self.scroll_to_cursor = true;
-                self.asked.clear();
-                if self.tab == Tab::Wallhaven && self.page.is_none() && !self.searching {
-                    self.run_search();
-                }
-            }
+            Action::SwitchTab => self.switch_tab(),
             Action::Search => {
                 self.message = None;
                 self.line = Some(viewer::keys::TypedLine { kind: LineKind::Search, text: self.search.words.clone() });
@@ -1243,6 +1288,14 @@ fn chip(text: String, colour: u32) -> Div {
 mod tests {
     use super::*;
     use crate::wallhaven::Thumbs;
+
+    #[test]
+    fn a_later_start_names_a_tab_only_for_wallhaven() {
+        assert_eq!(Tab::asked(Tab::Local.word()), Some(None));
+        assert_eq!(Tab::asked(Tab::Wallhaven.word()), Some(Some(Tab::Wallhaven)));
+        assert_eq!(Tab::asked(b"show\n"), Some(None));
+        assert_eq!(Tab::asked(b"quit"), None);
+    }
 
     #[test]
     fn a_wallhaven_tile_knows_when_its_wallpaper_or_a_crop_of_it_is_on_screen() {
