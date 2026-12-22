@@ -1,7 +1,8 @@
 //! The Bitwarden vault through `bw serve`, the local API of Bitwarden's
 //! command line tool: rTasks' and rLauncher's Todoist token, rShelf's AniList
 //! token, and rLauncher's passwords.
-//! Nothing is written to disk: what is read lives in the caller's memory.
+//! Nothing is written to disk: what is read lives in the caller's memory, a
+//! token in a [`Token`], which also decides when it is read again.
 //!
 //! A token's item is a Login with the token as its password, or a Secure Note
 //! holding just the token. On Linux Noctalia's Bitwarden plugin normally runs
@@ -327,6 +328,60 @@ fn logins_in(items: Vec<ListedItem>) -> Vec<Login> {
 }
 
 /// A program started from a window would otherwise flash a console on Windows.
+/// An API token read from the vault when first needed and then kept in
+/// memory only, by rLauncher, rTasks and rShelf alike.
+#[derive(Debug, Default)]
+pub struct Token(Option<String>);
+
+impl Token {
+    /// Calls `call` with the token, reading it from the item `item` first if
+    /// it is not known. A token the service turns down (`refused`) is
+    /// forgotten at once, so the next call reads the vault again rather than
+    /// sending it once more. One that was known before this call may have
+    /// been changed in the vault since, so it is read again at once and the
+    /// call tried a second time; one just read would only come back the same.
+    ///
+    /// The outer error is the vault's, the inner one the call's.
+    pub fn with<T, E>(
+        &mut self,
+        vault: &Bitwarden,
+        item: &str,
+        refused: impl Fn(&E) -> bool,
+        mut call: impl FnMut(&str) -> Result<T, E>,
+    ) -> Result<Result<T, E>, Problem> {
+        let was_known = self.0.is_some();
+        let outcome = call(self.read(vault, item)?);
+        if !outcome.as_ref().is_err_and(&refused) {
+            return Ok(outcome);
+        }
+        self.0 = None;
+        if !was_known {
+            return Ok(outcome);
+        }
+        let outcome = call(self.read(vault, item)?);
+        if outcome.as_ref().is_err_and(&refused) {
+            self.0 = None;
+        }
+        Ok(outcome)
+    }
+
+    /// Forgets the token, as when the config names another item.
+    pub fn forget(&mut self) {
+        self.0 = None;
+    }
+
+    pub fn is_known(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn read(&mut self, vault: &Bitwarden, item: &str) -> Result<&str, Problem> {
+        if self.0.is_none() {
+            self.0 = Some(vault.token(item)?);
+        }
+        Ok(self.0.as_deref().unwrap_or_default())
+    }
+}
+
 #[cfg(windows)]
 fn hide_console(command: &mut Command) {
     use std::os::windows::process::CommandExt;
@@ -345,6 +400,56 @@ mod tests {
 
     fn listed(items: Value) -> Value {
         serde_json::json!({ "success": true, "data": { "object": "list", "data": items } })
+    }
+
+    fn token_list(token: &str) -> Reply {
+        Reply::json(200, listed(serde_json::json!([{ "name": "Token", "notes": token }])))
+    }
+
+    #[test]
+    fn a_token_is_read_once_and_kept() {
+        let server = FakeServer::start(vec![token_list("t")]);
+        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
+        for _ in 0..2 {
+            let used = token.with(&vault, "Token", |_: &()| true, |token| Ok(token.to_owned()));
+            assert_eq!(used, Ok(Ok("t".to_owned())));
+        }
+        assert_eq!(server.requests().len(), 1);
+    }
+
+    #[test]
+    fn a_known_token_turned_down_is_read_again_once() {
+        let server = FakeServer::start(vec![token_list("old"), token_list("new")]);
+        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
+        let mut sent = Vec::new();
+        let mut call = |token: &str| {
+            sent.push(token.to_owned());
+            if sent.len() == 2 { Err("refused") } else { Ok(()) }
+        };
+        assert_eq!(token.with(&vault, "Token", |_| true, &mut call), Ok(Ok(())));
+        assert_eq!(token.with(&vault, "Token", |_| true, &mut call), Ok(Ok(())));
+        assert_eq!(sent, ["old", "old", "new"]);
+    }
+
+    #[test]
+    fn a_token_turned_down_as_soon_as_it_is_read_is_forgotten() {
+        let server = FakeServer::start(vec![token_list("bad"), token_list("good")]);
+        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
+        let refused = |problem: &&str| *problem == "refused";
+        let first = token.with(&vault, "Token", refused, |token| if token == "bad" { Err("refused") } else { Ok(()) });
+        assert_eq!(first, Ok(Err("refused")));
+        assert!(!token.is_known());
+        let second = token.with(&vault, "Token", refused, |token| if token == "bad" { Err("refused") } else { Ok(()) });
+        assert_eq!(second, Ok(Ok(())));
+        assert_eq!(server.requests().len(), 2);
+    }
+
+    #[test]
+    fn a_failure_that_is_not_a_refusal_keeps_the_token() {
+        let server = FakeServer::start(vec![token_list("t")]);
+        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
+        assert_eq!(token.with(&vault, "Token", |_| false, |_| Err::<(), _>("offline")), Ok(Err("offline")));
+        assert!(token.is_known());
     }
 
     #[test]

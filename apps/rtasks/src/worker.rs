@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use crate::board::FilterTasks;
 use crate::cache::{self, Snapshot};
-use bitwarden::Bitwarden;
+use bitwarden::{Bitwarden, Token};
 use todoist::{self, Resources, Task, Todoist};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,8 +189,12 @@ fn spawn_with_inbox(
     let worker_shared = Arc::clone(&shared);
     thread::spawn(move || {
         let shared = worker_shared;
-        let mut worker =
-            Worker { bitwarden: Bitwarden::new(setup.bitwarden_port), token: None, setup, shared: Arc::clone(&shared) };
+        let mut worker = Worker {
+            bitwarden: Bitwarden::new(setup.bitwarden_port),
+            token: Token::default(),
+            setup,
+            shared: Arc::clone(&shared),
+        };
         while let Ok(request) = inbox.recv() {
             // A load already waiting makes another one pointless. The last is
             // kept, so a load asked for after a change still sees it.
@@ -228,7 +232,7 @@ fn spawn_with_inbox(
 struct Worker {
     setup: Setup,
     bitwarden: Bitwarden,
-    token: Option<String>,
+    token: Token,
     shared: Arc<Shared>,
 }
 
@@ -255,7 +259,7 @@ impl Worker {
                 // The token came from the old item or server, so it is read again.
                 if (bitwarden_port, &bitwarden_item) != (self.setup.bitwarden_port, &self.setup.bitwarden_item) {
                     self.bitwarden = Bitwarden::new(bitwarden_port);
-                    self.token = None;
+                    self.token.forget();
                     (self.setup.bitwarden_port, self.setup.bitwarden_item) = (bitwarden_port, bitwarden_item);
                 }
                 true
@@ -306,28 +310,17 @@ impl Worker {
         send(Reply::Loaded)
     }
 
-    /// Calls Todoist with the token, reading it first if need be. A token
-    /// turned down is read again once, in case it was changed in Bitwarden.
+    /// Calls Todoist with the token from Bitwarden (see [`Token::with`] for
+    /// when it is read again).
     fn call<T>(&mut self, call: impl Fn(&Todoist) -> Result<T, todoist::Problem>) -> Result<T, Trouble> {
-        let was_known = self.token.is_some();
-        let todoist = self.todoist()?;
-        match call(&todoist) {
-            Err(todoist::Problem::Refused) if was_known => {
-                self.token = None;
-                let todoist = self.todoist()?;
-                call(&todoist).map_err(Trouble::Todoist)
-            }
-            result => result.map_err(Trouble::Todoist),
-        }
-    }
-
-    fn todoist(&mut self) -> Result<Todoist, Trouble> {
-        let token = match &self.token {
-            Some(token) => token.clone(),
-            None => self.bitwarden.token(&self.setup.bitwarden_item).map_err(Trouble::Bitwarden)?,
-        };
-        self.token = Some(token.clone());
-        Ok(Todoist::at(&self.setup.api, token))
+        let refused = |problem: &todoist::Problem| matches!(problem, todoist::Problem::Refused);
+        let api = &self.setup.api;
+        self.token
+            .with(&self.bitwarden, &self.setup.bitwarden_item, refused, |token| {
+                call(&Todoist::at(api, token.to_owned()))
+            })
+            .map_err(Trouble::Bitwarden)?
+            .map_err(Trouble::Todoist)
     }
 }
 

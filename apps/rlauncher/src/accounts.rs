@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use bitwarden::{Bitwarden, Field, Login};
+use bitwarden::{Bitwarden, Field, Login, Token};
 use chrono::{DateTime, Local, NaiveDate, TimeZone};
 use todoist::{Task, Todoist};
 
@@ -201,13 +201,13 @@ struct Worker {
     config: BitwardenConfig,
     bitwarden: Bitwarden,
     api: String,
-    token: Option<String>,
+    token: Token,
     copy: CopySecret,
 }
 
 impl Worker {
     fn new(config: BitwardenConfig, api: &str, copy: CopySecret) -> Self {
-        Self { bitwarden: Bitwarden::new(config.port), config, api: api.to_owned(), token: None, copy }
+        Self { bitwarden: Bitwarden::new(config.port), config, api: api.to_owned(), token: Token::default(), copy }
     }
 
     fn serve(mut self, requests: Receiver<Request>, reply: impl Fn(Reply)) {
@@ -228,7 +228,7 @@ impl Worker {
                     self.bitwarden = Bitwarden::new(config.port);
                 }
                 if config.todoist_item != self.config.todoist_item {
-                    self.token = None;
+                    self.token.forget();
                 }
                 self.config = config;
                 return None;
@@ -261,29 +261,14 @@ impl Worker {
         Ok(TaskList { tasks, projects })
     }
 
-    /// Calls Todoist with the token, reading it from the vault first if it
-    /// is not known yet, and again once if Todoist turns a known one down,
-    /// since it may have been changed there.
+    /// Calls Todoist with the token from the vault (see [`Token::with`] for
+    /// when it is read again).
     fn todoist<T>(&mut self, call: impl Fn(&Todoist) -> Result<T, todoist::Problem>) -> Result<T, Trouble> {
-        let was_known = self.token.is_some();
-        let token = self.token()?;
-        match call(&Todoist::at(&self.api, token)) {
-            Err(todoist::Problem::Refused) if was_known => {
-                self.token = None;
-                let token = self.token()?;
-                Ok(call(&Todoist::at(&self.api, token))?)
-            }
-            done => Ok(done?),
-        }
-    }
-
-    fn token(&mut self) -> Result<String, Trouble> {
-        if let Some(token) = &self.token {
-            return Ok(token.clone());
-        }
-        let token = self.bitwarden.token(&self.config.todoist_item)?;
-        self.token = Some(token.clone());
-        Ok(token)
+        let refused = |problem: &todoist::Problem| matches!(problem, todoist::Problem::Refused);
+        let api = &self.api;
+        Ok(self.token.with(&self.bitwarden, &self.config.todoist_item, refused, |token| {
+            call(&Todoist::at(api, token.to_owned()))
+        })??)
     }
 }
 
@@ -455,10 +440,12 @@ mod tests {
 
     #[test]
     fn a_new_config_needs_no_reply() {
-        let mut worker = Worker::new(config(1), "http://unused", no_copy());
-        worker.token = Some("old".into());
-        let changed = BitwardenConfig { todoist_item: "Other".into(), ..config(1) };
+        let vault = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let mut worker = Worker::new(config(vault.port()), "http://unused", no_copy());
+        assert_eq!(worker.todoist(|_| Ok(())), Ok(()));
+        assert!(worker.token.is_known());
+        let changed = BitwardenConfig { todoist_item: "Other".into(), ..config(vault.port()) };
         assert!(worker.handle(Request::Configure(changed)).is_none());
-        assert_eq!(worker.token, None);
+        assert!(!worker.token.is_known());
     }
 }

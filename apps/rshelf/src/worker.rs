@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use bitwarden::{Bitwarden, Problem as VaultProblem};
+use bitwarden::{Bitwarden, Problem as VaultProblem, Token};
 
 use crate::anilist::{self, Client, Problem};
 use crate::edit::Entry;
@@ -63,7 +63,7 @@ pub fn spawn(setup: Setup, wake: impl Fn() + Send + 'static) -> (Sender<Request>
             client: Client::new(&setup.api),
             vault: Bitwarden::new(setup.bitwarden_port),
             setup,
-            token: None,
+            token: Token::default(),
             waiting: Vec::new(),
         };
         for request in inbox {
@@ -91,7 +91,7 @@ struct Worker {
     client: Client,
     vault: Bitwarden,
     setup: Setup,
-    token: Option<String>,
+    token: Token,
     /// The changes that wait for the vault to be unlocked, oldest first.
     waiting: Vec<Request>,
 }
@@ -141,31 +141,16 @@ impl Worker {
         }
     }
 
+    /// Saves to AniList with the token from Bitwarden (see [`Token::with`]
+    /// for when it is read again).
     fn save(&mut self, anilist_id: u64, before: &Entry, entry: &Entry) -> Result<anilist::ListEntry, Stop> {
-        let fresh = self.token.is_none();
-        let token = self.token()?;
-        match self.client.save(&token, anilist_id, before, entry) {
-            Err(Problem::Refused) if !fresh => {
-                // The token may have been replaced in the vault since it was read.
-                self.token = None;
-                let token = self.token()?;
-                self.client
-                    .save(&token, anilist_id, before, entry)
-                    .map_err(|problem| Stop::Problem(problem.to_string()))
-            }
-            outcome => outcome.map_err(|problem| Stop::Problem(problem.to_string())),
-        }
-    }
-
-    fn token(&mut self) -> Result<String, Stop> {
-        if let Some(token) = &self.token {
-            return Ok(token.clone());
-        }
-        match self.vault.token(&self.setup.token_item) {
-            Ok(token) => {
-                self.token = Some(token.clone());
-                Ok(token)
-            }
+        let refused = |problem: &Problem| matches!(problem, Problem::Refused);
+        let client = &self.client;
+        let saved = self
+            .token
+            .with(&self.vault, &self.setup.token_item, refused, |token| client.save(token, anilist_id, before, entry));
+        match saved {
+            Ok(saved) => saved.map_err(|problem| Stop::Problem(problem.to_string())),
             Err(VaultProblem::Locked) => Err(Stop::Locked),
             Err(problem) => Err(Stop::Problem(problem.to_string())),
         }
