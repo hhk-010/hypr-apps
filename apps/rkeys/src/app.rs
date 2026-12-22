@@ -251,6 +251,7 @@ impl KeySheet {
             }
             Action::First => sheet::first(items),
             Action::Last => sheet::last(items),
+            Action::GoTo(bind) => sheet::step(items, sheet::first(items), bind.saturating_sub(1) as isize),
             Action::Section(forward) => return self.jump_to(sheet::jump(items, self.cursor, forward, false)),
             Action::Place(forward) => return self.jump_to(sheet::jump(items, self.cursor, forward, true)),
             Action::Search => {

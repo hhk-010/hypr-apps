@@ -625,6 +625,7 @@ impl WallWindow {
             }
             Action::First => self.set_cursor(0),
             Action::Last => self.set_cursor(count.saturating_sub(1)),
+            Action::GoTo(wallpaper) => self.set_cursor(wallpaper.saturating_sub(1).min(count.saturating_sub(1))),
             Action::SwitchTab => self.switch_tab(),
             Action::Search => {
                 self.message = None;

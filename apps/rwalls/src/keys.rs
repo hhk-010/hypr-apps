@@ -7,7 +7,7 @@
 //! included, so `input_of` sorts them into keys, text, Tab and paste first.
 
 pub use viewer::gpui::{Input, input_of};
-use viewer::keys::{Key, Pending};
+use viewer::keys::{Key, Motion, Pending};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -19,6 +19,8 @@ pub enum Action {
     HalfPage(isize),
     First,
     Last,
+    /// The wallpaper with this number, counted from one (`12G`).
+    GoTo(usize),
     /// Tab: between the wallpaper folder and Wallhaven.
     SwitchTab,
     /// `/`: a line to search Wallhaven.
@@ -69,19 +71,23 @@ impl Default for Keys {
 impl Keys {
     pub fn press(&mut self, key: Key) -> Option<Action> {
         let press = self.0.press(key)?;
-        if press.prefix == Some('g') {
-            return (press.key == Key::Char('g')).then_some(Action::First);
+        // A list's moves go by rows here, as the grid's rows are its lines.
+        if let Some(motion) = press.list_motion() {
+            return Some(match motion {
+                Motion::Move(rows) => Action::Rows(rows as isize),
+                Motion::HalfPage(times) => Action::HalfPage(times as isize),
+                Motion::First => Action::First,
+                Motion::Last => Action::Last,
+                Motion::GoTo(wallpaper) => Action::GoTo(wallpaper),
+            });
+        }
+        if press.prefix.is_some() {
+            return None;
         }
         let times = press.times() as isize;
         let action = match press.key {
             Key::Char('l') | Key::Right => Action::Move(times),
             Key::Char('h') | Key::Left => Action::Move(-times),
-            Key::Char('j') | Key::Down | Key::Ctrl('j' | 'n') => Action::Rows(times),
-            Key::Char('k') | Key::Up | Key::Ctrl('k' | 'p') => Action::Rows(-times),
-            Key::Ctrl('d') | Key::PageDown => Action::HalfPage(1),
-            Key::Ctrl('u') | Key::PageUp => Action::HalfPage(-1),
-            Key::Char('G') | Key::End => Action::Last,
-            Key::Home => Action::First,
             Key::Char('/') => Action::Search,
             Key::Enter => Action::Apply,
             Key::Space | Key::Char('p') => Action::Preview,
@@ -145,6 +151,7 @@ mod tests {
     fn hjkl_move_in_the_grid_with_counts_and_gg_and_g_go_to_the_ends() {
         assert_eq!(actions("hjkl"), [Action::Move(-1), Action::Rows(1), Action::Rows(-1), Action::Move(1)]);
         assert_eq!(actions("3lggG"), [Action::Move(3), Action::First, Action::Last]);
+        assert_eq!(actions("12G3gg"), [Action::GoTo(12), Action::GoTo(3)]);
     }
 
     #[test]

@@ -262,9 +262,10 @@ impl ServerWindow {
 
     fn type_into_line(&mut self, input: Input, shown: &[Row], window: &mut Window, cx: &mut Context<Self>) {
         // While searching, the rows still move under the line.
-        if let Input::Key(Key::Ctrl(letter @ ('j' | 'k' | 'n' | 'p'))) = input {
-            let step = if matches!(letter, 'j' | 'n') { 1 } else { -1 };
-            return self.act(Action::Move(step), shown, window);
+        match input {
+            Input::Key(Key::Ctrl('j' | 'n') | Key::Down) => return self.act(Action::Move(1), shown, window),
+            Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return self.act(Action::Move(-1), shown, window),
+            _ => {}
         }
         let Some(line) = &mut self.line else { return };
         let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
@@ -310,6 +311,7 @@ impl ServerWindow {
             }
             Action::First => self.move_to(0),
             Action::Last => self.move_to(last),
+            Action::GoTo(row) => self.move_to(row.saturating_sub(1).min(last)),
             Action::Search => {
                 self.message = None;
                 self.line = Some(TypedLine { kind: (), text: self.query.clone() });

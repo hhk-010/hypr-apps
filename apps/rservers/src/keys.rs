@@ -7,7 +7,7 @@
 //! included, so `input_of` sorts them into keys, text and paste first; it is
 //! rTasks' own.
 
-use viewer::keys::{Key, Pending};
+use viewer::keys::{Key, Motion, Pending};
 
 use crate::jobs::Verb;
 pub use viewer::gpui::{Input, input_of};
@@ -22,6 +22,8 @@ pub enum Action {
     HalfPage(i32),
     First,
     Last,
+    /// The row with this number, counted from one (`3G`).
+    GoTo(usize),
     /// `/`: a line to search the rows.
     Search,
     /// Enter or `o`: the selected server's page.
@@ -49,19 +51,22 @@ impl Default for Keys {
 impl Keys {
     pub fn press(&mut self, key: Key) -> Option<Action> {
         let press = self.0.press(key)?;
-        let times = press.times();
-        if press.prefix == Some('g') {
-            return (press.key == Key::Char('g')).then_some(Action::First);
+        if let Some(motion) = press.list_motion() {
+            return Some(match motion {
+                Motion::Move(rows) => Action::Move(rows),
+                Motion::HalfPage(times) => Action::HalfPage(times),
+                Motion::First => Action::First,
+                Motion::Last => Action::Last,
+                Motion::GoTo(row) => Action::GoTo(row),
+            });
         }
+        if press.prefix.is_some() {
+            return None;
+        }
+        let times = press.times();
         let action = match press.key {
-            Key::Char('j') | Key::Down | Key::Ctrl('j' | 'n') => Action::Move(times),
-            Key::Char('k') | Key::Up | Key::Ctrl('k' | 'p') => Action::Move(-times),
             Key::Char('J') | Key::Char('}') => Action::Server(times),
             Key::Char('K') | Key::Char('{') => Action::Server(-times),
-            Key::Ctrl('d') | Key::PageDown => Action::HalfPage(times),
-            Key::Ctrl('u') | Key::PageUp => Action::HalfPage(-times),
-            Key::Char('G') | Key::End => Action::Last,
-            Key::Home => Action::First,
             Key::Char('/') => Action::Search,
             Key::Char('o') | Key::Enter => Action::Open,
             Key::Char('s') => Action::Run(Verb::Start),
@@ -97,6 +102,15 @@ mod tests {
     fn vim_moves_take_counts_and_gg_goes_to_the_top() {
         assert_eq!(actions("j3kggG"), [Action::Move(1), Action::Move(-3), Action::First, Action::Last]);
         assert_eq!(actions("JK2J"), [Action::Server(1), Action::Server(-1), Action::Server(2)]);
+        assert_eq!(actions("3G2gg"), [Action::GoTo(3), Action::GoTo(2)]);
+    }
+
+    #[test]
+    fn escape_after_a_count_only_drops_it() {
+        let mut keys = Keys::default();
+        keys.press(Key::Char('5'));
+        assert_eq!(keys.press(Key::Escape), None, "the popup stays open");
+        assert_eq!(keys.press(Key::Escape), Some(Action::Escape));
     }
 
     #[test]

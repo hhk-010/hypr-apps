@@ -50,14 +50,14 @@ without a restart. Enter runs nothing: the sheet only shows the keys.
 | --- | --- |
 | `j` `k`, `↓` `↑`, `Ctrl+j` `Ctrl+k`, `Ctrl+n` `Ctrl+p` | next / previous bind; a count first moves that many (`5j`) |
 | `Ctrl+d` `Ctrl+u`, `PageDown` `PageUp` | half a page down / up |
-| `gg` `G`, `Home` `End` | first / last bind |
+| `gg` `G`, `Home` `End` | first / last bind; `12G` or `12gg` the twelfth |
 | `l` `h`, `}` `{`, `→` `←` | next section / back to this section's start, then the one before |
 | `]` `[` | next / previous place (Hyprland, Leader, tmux) |
 | `/` | search: every word typed, in any order, must be in the bind's description, its keys, its section or its place; the cursor goes to the bind whose words start with what was typed, its first word counting most and words in brackets least, so `/sc` is on "Screenshot region" |
 | `Enter` (searching) | keep the results and move through them with the keys above |
 | `Ctrl+j` `Ctrl+k`, `↓` `↑` (searching) | move through the results while typing |
 | `Ctrl+u` (searching) | clear the line |
-| `Esc` | while searching: cancel; with results kept: show everything again; otherwise close |
+| `Esc` | after a count or `g`: drop it; while searching: cancel; with results kept: show everything again; otherwise close |
 | `r` | read the keys again |
 | `q` | close |
 

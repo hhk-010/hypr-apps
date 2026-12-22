@@ -152,7 +152,7 @@ A digit jumps to that list, as in the Todoist panel, so keys take no counts.
 
 Search finds every task whose name, description, project, section or labels
 hold each word typed, in any case, and narrows as you type; `Ctrl + j` and
-`Ctrl + k` move through the results meanwhile. `Enter` keeps the results on
+`Ctrl + k`, or `Down` and `Up`, move through the results meanwhile. `Enter` keeps the results on
 screen until `Esc`. While typing a search, a task or the master password,
 `Ctrl + u` clears the line and `Esc` or `Backspace` on an empty line closes it.
 

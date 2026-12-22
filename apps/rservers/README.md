@@ -103,14 +103,14 @@ A hidden window asks nothing on the schedule: nobody sees it, and the bar runs
 | `j` / `k`, Down / Up, Ctrl+`j` / `k` | Next / previous row; a count first moves that many |
 | `J` / `K`, `}` / `{` | Next / previous server, past its downloads |
 | Ctrl+`d` / Ctrl+`u`, Page Down / Up | Half a screen down / up |
-| `gg` / `G`, Home / End | First / last row |
+| `gg` / `G`, Home / End | First / last row; `3G` or `3gg` the third |
 | Enter, `o`, double click | Open the server's page (see below) |
 | `s` / `S` / `R` | Start / stop / restart: `media-stack` on the download stack's rows, Sunshine's user unit on its row |
 | `c` | `media-stack check`: the stack goes out through the VPN, and nowhere while the tunnel is down |
 | Ctrl+`c` | Stop the command running, with what it started |
 | `r` | Ask every server now |
-| `/` | Search the rows by name and state; Enter keeps the results, Escape drops them, Ctrl+`j` / `k` move meanwhile |
-| Escape | Clear the search or the message; with neither, close |
+| `/` | Search the rows by name and state; Enter keeps the results, Escape drops them, Ctrl+`j` / `k` and Down / Up move meanwhile |
+| Escape | Drop a count or `g` being typed; else clear the search or the message; with none of them, close |
 | `q` | Close |
 
 A command runs on a thread, one at a time, with its output and errors in one

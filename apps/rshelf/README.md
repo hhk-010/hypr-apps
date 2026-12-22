@@ -65,7 +65,7 @@ public.
 | `Enter`, double click     | Open the note in Obsidian                               |
 | `S`, `:sync`              | Sync the anime with AniList, as `anilist_sync.py` does  |
 | `R`                       | Read the notes again                                    |
-| `Esc`                     | Clear the search and any message                        |
+| `Esc`                     | Clear the search and any message; after a count or a waiting letter, only drop it |
 | `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
 | `q`                       | Quit                                                    |
 

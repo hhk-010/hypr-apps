@@ -123,7 +123,7 @@ A number typed first repeats a key or names a page: `5j` scrolls five steps,
 | `][` `[]`                                  | Next or previous heading of any level          |
 | `3]]`                                      | Three top-level headings on                    |
 | `t`                                        | Show or hide the table of contents             |
-| `Esc`                                      | Clear the search and any message               |
+| `Esc`                                      | Clear the search and any message; after a count or a waiting `g` `[` `]`, only drop it |
 | `R`                                        | Reload the file                                |
 | `o`                                        | Open another file                              |
 | `F11`                                      | Full screen                                    |

@@ -76,7 +76,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `h` `l`, `Left` `Right`                      | Previous or next wallpaper |
 | `j` `k`, `Down` `Up`, `Ctrl + j` `Ctrl + k`  | A row down or up (`Ctrl + n` `Ctrl + p` too) |
 | `Ctrl + d` `Ctrl + u`, `Page Down` `Page Up` | Half a screen down or up |
-| `gg` or `Home`, `G` or `End`                 | First or last |
+| `gg` or `Home`, `G` or `End`                 | First or last; `12G` or `12gg` the twelfth |
 | `Tab`                                        | The wallpaper folder or Wallhaven |
 | `Enter`                                      | Fetch it if it is Wallhaven's, crop it for the focused monitor and set it there |
 | `Space` or `p`                               | The picture large, with the crop |
@@ -87,7 +87,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, or search again |
-| `q`, `Esc`                                   | Quit; while a wallpaper is being set, once it is set, or not if it fails (pressed again, at once) |
+| `q`, `Esc`                                   | Quit (`Esc` after a count or `g` only drops it); while a wallpaper is being set, once it is set, or not if it fails (pressed again, at once) |
 
 In the preview:
 

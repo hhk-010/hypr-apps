@@ -7,7 +7,7 @@
 //! rTasks' does.
 
 pub use viewer::gpui::{Input, input_of};
-use viewer::keys::{Key, Pending};
+use viewer::keys::{Key, Motion, Pending};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -50,27 +50,16 @@ impl Default for Keys {
 impl Keys {
     pub fn press(&mut self, key: Key) -> Option<Action> {
         let press = self.0.press(key)?;
-        if press.prefix == Some('g') {
-            return (press.key == Key::Char('g')).then_some(match press.count {
-                Some(row) => Action::GoTo(row),
-                None => Action::First,
+        if let Some(motion) = press.list_motion() {
+            return Some(match motion {
+                Motion::Move(rows) => Action::Move(rows),
+                Motion::HalfPage(times) => Action::HalfPage(times),
+                Motion::First => Action::First,
+                Motion::Last => Action::Last,
+                Motion::GoTo(row) => Action::GoTo(row),
             });
         }
-        // As in Vim, Escape after a count drops the count and does nothing else.
-        if press.key == Key::Escape && press.count.is_some() {
-            return None;
-        }
-        let times = press.times();
         let action = match press.key {
-            Key::Char('j') | Key::Down | Key::Ctrl('j' | 'n') => Action::Move(times),
-            Key::Char('k') | Key::Up | Key::Ctrl('k' | 'p') => Action::Move(-times),
-            Key::Ctrl('d') | Key::PageDown => Action::HalfPage(times),
-            Key::Ctrl('u') | Key::PageUp => Action::HalfPage(-times),
-            Key::Char('G') | Key::End => match press.count {
-                Some(row) => Action::GoTo(row),
-                None => Action::Last,
-            },
-            Key::Home => Action::First,
             Key::Char('/') => Action::Search,
             Key::Char('o') | Key::Enter => Action::Open,
             Key::Char('a') => Action::Agent,

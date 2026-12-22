@@ -62,7 +62,7 @@ stays whatever comes after it in the pipe.
 | `gg` `G`       | First, last session; with a count, that session                              |
 | Enter          | Goes to the session's tmux window and pane (also a double click)             |
 | `x`            | Forgets a session that is gone without saying so                             |
-| `q`, Escape    | Closes the popup                                                             |
+| `q`, Escape    | Closes the popup; Escape after a count or `g` only drops it                  |
 
 Enter chooses the session's window and pane in its tmux session, then runs the
 config's `open` command, which brings that tmux session up in the terminal

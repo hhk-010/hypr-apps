@@ -495,9 +495,12 @@ impl TaskWindow {
     fn type_into_line(&mut self, input: Input, shown: &[Shown], window: &mut Window, cx: &mut Context<Self>) {
         // While searching, the list still moves under the line.
         let searching = self.line.as_ref().is_some_and(|line| line.kind == LineKind::Search);
-        if searching && let Input::Key(Key::Ctrl(letter @ ('j' | 'k' | 'n' | 'p'))) = input {
-            let step = if matches!(letter, 'j' | 'n') { 1 } else { -1 };
-            return self.act(Action::Move(step), shown, window);
+        if searching {
+            match input {
+                Input::Key(Key::Ctrl('j' | 'n') | Key::Down) => return self.act(Action::Move(1), shown, window),
+                Input::Key(Key::Ctrl('k' | 'p') | Key::Up) => return self.act(Action::Move(-1), shown, window),
+                _ => {}
+            }
         }
         let Some(line) = &mut self.line else { return };
         let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
