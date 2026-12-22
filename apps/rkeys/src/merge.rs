@@ -61,10 +61,7 @@ fn collapse(group: &str, mut binds: Vec<Bind>, title: &str) -> Bind {
         let mut digits: Vec<String> =
             binds.iter().filter_map(|bind| Some(single(bind)?.1.keys.first()?.clone())).collect();
         digits.sort_by_key(|digit| ordinal(digit));
-        let span = match (digits.first(), digits.last()) {
-            (Some(low), Some(high)) => format!("{low}–{high}"),
-            _ => String::new(),
-        };
+        let span = spans(&digits);
         let desc = numbered(&first.desc);
         let desc = if desc == "N" { format!("{} N", capitalised(title)) } else { desc };
         return Bind { desc, keys: vec![with(vec![span])] };
@@ -130,6 +127,24 @@ fn direction(desc: &str) -> Option<(&str, &'static str)> {
     let (prefix, last) = desc.rsplit_once(' ')?;
     let dir = DIRECTIONS.into_iter().find(|dir| *dir == last)?;
     Some((prefix, dir))
+}
+
+/// Sorted digits as the runs they make, `1–3 5`: a cheat sheet that wrote
+/// `1–5` would say 4 is bound too.
+fn spans(digits: &[String]) -> String {
+    let mut runs: Vec<(&str, &str)> = Vec::new();
+    for digit in digits {
+        match runs.last_mut() {
+            Some((_, high)) if ordinal(high) + 1 == ordinal(digit) => *high = digit,
+            Some((_, high)) if *high == digit.as_str() => {}
+            _ => runs.push((digit, digit)),
+        }
+    }
+    let runs: Vec<String> = runs
+        .into_iter()
+        .map(|(low, high)| if low == high { low.to_owned() } else { format!("{low}–{high}") })
+        .collect();
+    runs.join(" ")
 }
 
 /// 0 comes after 9, as on the keyboard.
@@ -232,6 +247,15 @@ mod tests {
                 vec![Chord::alone("Leader"), Chord::alone("W"), Chord::alone("S"), Chord::alone("1–3")]
             )]
         );
+    }
+
+    #[test]
+    fn a_gap_in_a_run_of_digits_is_shown() {
+        let binds =
+            [1, 2, 3, 5].into_iter().map(|n| super_bind(&format!("Go to workspace {n}"), &["Super"], &n.to_string()));
+        assert_eq!(merge(binds.collect(), "Workspaces")[0].keys[0][0].keys, ["1–3 5"]);
+        let binds = [1, 3].into_iter().map(|n| super_bind(&format!("Go to workspace {n}"), &["Super"], &n.to_string()));
+        assert_eq!(merge(binds.collect(), "Workspaces")[0].keys[0][0].keys, ["1 3"]);
     }
 
     #[test]

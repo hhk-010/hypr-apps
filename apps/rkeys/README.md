@@ -28,7 +28,7 @@ bound rather than what a file says:
 
 | Place | Keys | Descriptions and sections |
 | --- | --- | --- |
-| Hyprland | the running Hyprland's `binds` list, through its socket | each bind's description; the section is the heading above the line that writes the description out as a literal (`description = "..."`, or `"Focus " .. dir`), in `[hyprland] files` |
+| Hyprland | the running Hyprland's `binds` list, through its socket | each bind's description; the section is the heading above the line that writes the description out as a literal (`description = "..."`, or `"Focus " .. dir`, the longest such start winning), in `[hyprland] files` |
 | Leader | the same list: the binds in the submaps `leader`, `leader a`, ... | a bind whose description starts with `+` names the group it opens; Esc and BackSpace (close, back) are left out |
 | tmux | the config's noted binds; when a server runs, only those it has bound, and its prefix | the note; tmux's own binds have notes too and stay out |
 
@@ -37,6 +37,8 @@ tmux server is asked for its keys with `list-keys -F`, as `hypr-keybind-index`
 asked; a tmux without `-F` (3.4 has none) is asked with `list-keys -N`, one
 key table at a time. With no server the config alone says what is bound: rKeys
 never starts a tmux server, which would load the whole config, plugins too.
+A tmux that has not answered within 2 seconds is given up on, so a hung
+server leaves the config to decide instead of holding up the whole sheet.
 
 The sheet is read on a thread when the window opens, and again each time it
 comes back into view (the popup key shows it again), so a changed bind shows
