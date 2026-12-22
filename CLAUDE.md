@@ -4,12 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Small programs in Rust for Windows and for Linux under Hyprland on Wayland (with the Noctalia shell), each
-replacing an app that does too much and built for this one PC. It is one Cargo workspace: every folder in `apps/`
-is a program with its own `Cargo.toml`, `README.md`, `install.sh` and tests (and `install.ps1` for the four older
-apps). From December 2026 new work is for Linux only: a new app gets no `install.ps1` and no Windows code, and a
-new feature in an older app need not work on Windows, though it must not break that app's Windows build. The release profile lives only in the root `Cargo.toml`, because Cargo reads profiles from the
-workspace root. Code shared by two apps goes into a crate under `crates/` once a second app needs it, not before.
+Small programs in Rust for Linux under Hyprland on Wayland (with the Noctalia shell), each replacing
+an app that does too much and built for this one PC. It is one Cargo workspace: every folder in `apps/` is a
+program with its own `Cargo.toml`, `README.md`, `install.sh` and tests. The release profile lives only in the root
+`Cargo.toml`, because Cargo reads profiles from the workspace root. Code shared by two apps goes into a crate under
+`crates/` once a second app needs it, not before.
+
+The four older apps (rLauncher, rPDF, rView, rTasks) also ran on Windows until December 2026. Their Windows code is
+being taken out (`TODO.md`), and the tag `last-windows` keeps it: what is left need not build or be kept in step, and
+no new Windows code is written.
 
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`D:\Projects\windows-dotfiles`), not here.
 
@@ -59,7 +62,6 @@ RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config
 RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
-cargo clippy -p rlauncher --all-targets --target x86_64-pc-windows-gnu -- -D warnings   # check Windows from Linux
 ```
 
 On Linux the toolchain is the host's. rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`;
@@ -161,8 +163,7 @@ The parts that span several files:
 - **Windows and Linux.** Only the dialogs differ per system, and they live in `crates/viewer`: `dialog/win32.rs`
   calls Win32, `dialog/linux.rs` asks the desktop portal through `rfd` and notifies through `notify-send`. On
   Linux rPDF is built for Wayland only, for Hyprland with the Noctalia shell. Everything else, `LIBRARY` in
-  `document.rs` aside, is shared, so keep system calls in the crate's `dialog/` and check Windows from Linux with
-  `cargo clippy -p rpdf -p viewer --all-targets --target x86_64-pc-windows-gnu`.
+  `document.rs` aside, is shared, so keep system calls in the crate's `dialog/`.
 - **Testing the real window:** `apps/rpdf/tests/manual/keys.ps1` posts keys to rPDF's window (not the focused
   one) and saves screenshots. Posted characters ride on an `F24` key-down because winit ignores a `WM_CHAR`
   that does not follow a key-down, and a real key's own translated character would be typed twice.
@@ -357,7 +358,7 @@ reading for a test that the default file matches `Config::default()`, and `setti
 running copy compares to read the file again. rTasks, rServers and rProjects keep a `settings::Watched` and read the
 config again each time the window is shown, if it changed, pushing each part to the thread that uses it, so a new
 option there must be wired into that app's `read_config_again` to apply without a restart. Each app keeps its own structs and its own checks after reading
-(rWalls' Wallhaven values). rTasks builds for Windows, so the crate must too.
+(rWalls' Wallhaven values).
 
 ## Conventions
 

@@ -83,7 +83,5 @@ report and decides before anything changes. The scripts are beside this file; `<
 - Every stage after the fixers earns its place. In the first run, the reviewers found 19 problems in the fixes and
   repaired 18, and the check found 4 regressions from the shared-code steps that no reviewer had seen. One was `g` in rProjects
   running the key after it, and one was a crash in the egui status line.
-- What the first run could not do here: check the Windows builds, since this machine has no Windows target, so the
-  user runs clippy on the Windows PC before merging. Tests that start processes or servers in parallel can flake
-  in a full run (two were fixed, and rWalls' "Text file busy" test is still there): run a failing test on its own
-  before blaming a fix.
+- Tests that start processes or servers in parallel can flake in a full run (two were fixed, and rWalls' "Text file
+  busy" test is still there): run a failing test on its own before blaming a fix.

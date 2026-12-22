@@ -113,8 +113,7 @@ const HOW = `For each finding:
 3. For a bug, add a unit test that fails without the fix where that is practical: in the module's #[cfg(test)] mod tests, named as a sentence about behaviour. Nothing that needs the real screen, clipboard, network or a running Hyprland.
 4. Keep the docs in step: a changed key, flag, config option or file goes into the app's README tables; a new config option needs its struct field, its default and a commented entry in config.default*.toml; a new key needs its footer hint. Doc comments say why, in plain English.
 5. Build nothing beyond what a finding needs.
-6. A new function or type gets a doc comment of its own. Never insert it between another item and that item's doc comment: in the first run this took the doc comment off four items.
-rlauncher, rpdf, rview and rtasks also build for Windows and must keep doing so. No Windows target is installed here, so check their cfg gates by reading.`
+6. A new function or type gets a doc comment of its own. Never insert it between another item and that item's doc comment: in the first run this took the doc comment off four items.`
 
 const COMMIT = `Commit messages follow CLAUDE.md: an imperative subject with no prefix that says what changed for the user, and a body in plain English that says why and lists the finding ids it covers. End every message with a blank line and then exactly these lines:
 ${P.trailer}`
@@ -194,7 +193,6 @@ ${needs.length ? `The app agents also left these, which needed a change outside 
 Check each finding first, as the app agents did: where the copies differ for a reason, or merging them would cost more than it saves, say so and leave them. When you move code into a crate:
 - use an existing crate where one fits, or make one under crates/ laid out like the others, with a description in its Cargo.toml naming every app that uses it;
 - keep each app's behaviour as it was, except where the finding says one copy is wrong; where the copies differed, say in the commit which way you went and why;
-- keep the Windows builds of rlauncher, rpdf, rview and rtasks compiling (cfg gates; no Windows target is installed, so check by reading);
 - update each affected app's README file table and the root README. Leave CLAUDE.md to the check that runs after you: put each line of CLAUDE.md your change makes wrong, and what it should say, in \`needs\`.
 Work one piece at a time: change it, run cargo fmt, cargo clippy --workspace --all-targets -- -D warnings and cargo test -p for every package it touches, commit it, then go on to the next.
 

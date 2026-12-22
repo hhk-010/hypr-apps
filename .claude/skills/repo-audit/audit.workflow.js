@@ -65,7 +65,7 @@ const VERDICTS = {
 const READ_ONLY = `This is a read-only audit. Do not edit, create or delete any file, and do not run cargo (build, test, clippy, run): the main session is already running clippy on the shared target folder, and builds here take minutes. Reading files, grep, ls and git (log, blame, diff, show) are fine.`
 
 const DIMENSIONS = `Look for, most important first:
-1. Bugs: wrong behaviour a user would hit. Logic errors; edge cases (empty input, unicode, huge input, missing files or tools, network failure, a process that never answers); panics from unwrap, expect, indexing or slicing on input that can be wrong; races between threads; stale replies that slip past generations; locks held across slow work; threads or child processes that leak or never end; files written non-atomically that a crash or a second copy could leave broken; errors swallowed so a failure looks like success; unsound unsafe code or FFI; for apps with a Windows build, Linux-only code that breaks it.
+1. Bugs: wrong behaviour a user would hit. Logic errors; edge cases (empty input, unicode, huge input, missing files or tools, network failure, a process that never answers); panics from unwrap, expect, indexing or slicing on input that can be wrong; races between threads; stale replies that slip past generations; locks held across slow work; threads or child processes that leak or never end; files written non-atomically that a crash or a second copy could leave broken; errors swallowed so a failure looks like success; unsound unsafe code or FFI.
 2. Speed: work on the window's thread that can block it (file I/O, processes, network, big decodes), work repeated every frame that could be done once, needless clones or allocations on hot paths, O(n^2) where n can be large, polling more often than needed, processes spawned more than needed, slow start-up.
 3. Memory: caches, queues, histories or textures that grow without limit or are never freed, whole files read where a part would do, large values cloned or kept alive longer than needed.
 4. Consistency: breaks from CLAUDE.md's rules (for example: file locations only from paths.rs; a config option needs its struct field, its default, a commented entry in the default config and a README row; README tables must match the real keys, flags and options; the footer shows a hint for each key; test names are sentences; tests that touch the real screen or clipboard are ignored), and places in your scope where apps solve the same problem differently for no reason.
@@ -92,22 +92,22 @@ const UNITS = {
   launcherUi: {
     key: 'launcher-ui',
     scope: `rLauncher's window, UI and input. In apps/rlauncher: src/ui/, window.rs and window/, win.rs, hotkey.rs and hotkey/, main.rs, events.rs, system_theme.rs and system_theme/, icons.rs and icons/, environment.rs and environment/, startup.rs and startup/, log.rs, and tests/program.rs. Another reviewer has the rest of rLauncher (clipboard, accounts, keywords, search, config, paths and the other services).`,
-    extra: `Read apps/rlauncher/README.md first: its file table and window quirks (tool window, off-screen start, late resize, the hidden Wayland window's logic running only every 250 ms) explain code that looks wrong but is deliberate. rLauncher still builds for Windows: check that cfg gates keep the Windows side compiling, without auditing Win32 behaviour in depth.`,
+    extra: `Read apps/rlauncher/README.md first: its file table and window quirks (tool window, off-screen start, late resize, the hidden Wayland window's logic running only every 250 ms) explain code that looks wrong but is deliberate.`,
   },
   launcherServices: {
     key: 'launcher-services',
     scope: `rLauncher's services and data. In apps/rlauncher: src/clipboard/ (store, watcher, the Wayland and Win32 sides), accounts.rs, keywords.rs, search.rs, item.rs, calculator.rs, config.rs, paths.rs, indexer.rs, files.rs, apps.rs and apps/, command_files.rs, usage.rs, web.rs, battery.rs and battery/, shell.rs and shell/, system.rs and system/, plus config.default.toml, config.default.linux.toml and noctalia/. Another reviewer has the window, UI and hotkeys.`,
-    extra: `Read apps/rlauncher/README.md first. Look hard at secrets: a Bitwarden password or the Todoist token must never reach a web search, the clipboard history, the log or a file, and a copied secret must be cleared as configured. The clipboard history (history.json and images/) is shared between the watcher thread and the window: check its locking, its growth and what a crash mid-write leaves behind. rLauncher still builds for Windows: check that cfg gates keep the Windows side compiling.`,
+    extra: `Read apps/rlauncher/README.md first. Look hard at secrets: a Bitwarden password or the Todoist token must never reach a web search, the clipboard history, the log or a file, and a copied secret must be cleared as configured. The clipboard history (history.json and images/) is shared between the watcher thread and the window: check its locking, its growth and what a crash mid-write leaves behind.`,
   },
   viewers: {
     key: 'viewers',
     scope: `rPDF (apps/rpdf), rView (apps/rview) and the shared crate crates/viewer.`,
-    extra: `crates/viewer is used by every app with a window, so a bug there is a bug in all of them. Check the document and loader threads' queues and generations, the picture and texture caches (are old pages, pictures and SVG redraws ever evicted?), rView's hand-written libmpv FFI (video/mpv.rs) and its GL resources for soundness and leaks, and reloads. Both apps still build for Windows: check the cfg gates.`,
+    extra: `crates/viewer is used by every app with a window, so a bug there is a bug in all of them. Check the document and loader threads' queues and generations, the picture and texture caches (are old pages, pictures and SVG redraws ever evicted?), rView's hand-written libmpv FFI (video/mpv.rs) and its GL resources for soundness and leaks, and reloads.`,
   },
   tasksShelf: {
     key: 'tasks-shelf',
     scope: `rTasks (apps/rtasks), rShelf (apps/rshelf) and the crates they use: crates/todoist, crates/bitwarden and crates/fake-server.`,
-    extra: `Tokens and the master password must stay in memory only: never in a file, a log, an error message or the cache. rShelf writes notes in the user's Obsidian vault: any way it could corrupt a note, change its body, lose a field or leave a half-written file is high severity. Check what happens when Todoist, AniList or bw serve are slow, down, or answer with errors or unexpected JSON. rTasks still builds for Windows: check the cfg gates.`,
+    extra: `Tokens and the master password must stay in memory only: never in a file, a log, an error message or the cache. rShelf writes notes in the user's Obsidian vault: any way it could corrupt a note, change its body, lose a field or leave a half-written file is high severity. Check what happens when Todoist, AniList or bw serve are slow, down, or answer with errors or unexpected JSON.`,
   },
   serversProjects: {
     key: 'servers-projects',

@@ -4,8 +4,7 @@ Ideas and planned work. Tick a task when it lands; delete it once it has been ti
 the history.
 `/work-through-todo` works through it from the top, one item at a time.
 
-From December 2026 the work below is for Linux only, under Hyprland with Noctalia: new apps get no `install.ps1`,
-and new features in the older apps need not work on Windows.
+The apps are for Linux only, under Hyprland with Noctalia.
 
 ## Drop Windows support
 
@@ -13,7 +12,7 @@ Only rLauncher, rPDF, rView and rTasks still run on Windows. Dropping it takes o
 and the rule that a change in an older app must not break its Windows build. One item per commit, with the Linux tests
 and clippy passing after each.
 
-- [ ] Tag the last commit that builds for Windows (`last-windows`), so the code is easy to find again. Then drop the
+- [x] Tag the last commit with the Windows code (`last-windows`), so the code is easy to find again. Then drop the
       rule first, so the items below need no Windows check: the intro above, "What this is" in CLAUDE.md, and the
       `--target x86_64-pc-windows-gnu` lines in CLAUDE.md, `/work-through-todo` and `/repo-audit` (its two workflow
       scripts too).

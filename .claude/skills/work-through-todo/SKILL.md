@@ -45,8 +45,7 @@ words, or the first open one in that app's section. For each item:
 4. **Do it** the way `CLAUDE.md` says:
    - `cargo fmt`, `cargo test -p <app>`, and `cargo clippy --all-targets -- -D warnings` with no warning. A change in
      a crate runs the tests of every app that uses it (`crates/viewer` also needs its own clippy runs, in
-     `CLAUDE.md`). An older app (rLauncher, rPDF, rView, rTasks) must still build for Windows: `cargo clippy -p <app>
-     --all-targets --target x86_64-pc-windows-gnu -- -D warnings`.
+     `CLAUDE.md`).
    - A window: test it under a headless sway of its own, as the app's section in `CLAUDE.md` says, with `grim` and
      one `wtype` per batch of keys. Clicks can't be tested there: they go to hhk.
    - A try on the PC: run your half, then give hhk the steps and wait for what they saw. Each problem found is
