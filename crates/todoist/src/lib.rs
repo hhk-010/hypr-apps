@@ -8,6 +8,7 @@
 //! ring's as the process default before the first call.
 
 use std::fmt;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -205,8 +206,7 @@ pub struct Todoist {
 impl Todoist {
     /// The API at `api`: `API`, or a fake one in tests.
     pub fn at(api: &str, token: String) -> Self {
-        let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build();
-        Self { agent: config.into(), api: api.trim_end_matches('/').to_owned(), token }
+        Self { agent: shared_agent(), api: api.trim_end_matches('/').to_owned(), token }
     }
 
     fn authorization(&self) -> String {
@@ -282,6 +282,16 @@ impl Todoist {
             .send_json(serde_json::json!({ "text": text }))?;
         Ok(reply.body_mut().read_json()?)
     }
+}
+
+/// One agent for every `Todoist`, so its connections are kept and reused: the
+/// callers make a `Todoist` per call, and a load is a dozen calls, each of which
+/// would otherwise open its own TLS connection. Clones share the pool.
+fn shared_agent() -> ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into())
+        .clone()
 }
 
 /// The task's page in Todoist, which opens the app or the website.
