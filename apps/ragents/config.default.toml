@@ -13,20 +13,10 @@ waiting = "claude-waiting.wav"
 [sessions]
 # A session that sent nothing for this long most likely crashed, was closed
 # without saying so, or was stopped with Esc, which sends no hook at all: the
-# bar and the popup show it as idle.
+# bar and rProjects show it as idle.
 working_stale_minutes = 30
 waiting_stale_minutes = 60
 # How long the bar shows a session that just finished as done.
 done_for_seconds = 10
 # A session gone quiet this long is forgotten.
 forget_after_hours = 24
-
-[popup]
-# What Enter runs once the session's tmux window and pane are chosen, to bring
-# its tmux session up in the terminal. {session} is the tmux session's name and
-# {folder} its pane's folder, both quoted for the shell. Empty: tmux's own
-# switch-client, which moves the most recently used tmux client.
-open = "tmux-project open {session} {folder}"
-# Then the terminal window with this class (Hyprland's) is focused, which also
-# hides the popup when it is one. Empty: no window is focused.
-terminal_class = "tui.code"

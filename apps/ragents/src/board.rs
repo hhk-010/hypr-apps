@@ -1,8 +1,8 @@
-//! The state file: what the running copy knows, as Noctalia's bar and the
-//! popup read it. `mode` is the bar's icon, `rows` the sessions in the order
-//! the popup lists them, `usage` the plan's 5-hour and weekly limits. The
-//! sessions as the running copy keeps them come last, so a restarted copy
-//! carries on where the last one stopped.
+//! The state file: what the running copy knows, as Noctalia's bar and
+//! rProjects read it. `mode` is the bar's icon, `rows` the sessions, the most
+//! urgent first as the bar lists them, `usage` the plan's 5-hour and weekly
+//! limits. The sessions as the running copy keeps them come last, so a
+//! restarted copy carries on where the last one stopped.
 //!
 //! Every time-based rule is decided here, so the bar does no sums of its own:
 //! a session quiet too long reads as idle, a finished one shows as done on the
@@ -62,17 +62,6 @@ pub enum Shown {
     Working,
     Done,
     Idle,
-}
-
-impl Shown {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Waiting => "waiting",
-            Self::Working => "working",
-            Self::Done => "done",
-            Self::Idle => "idle",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -212,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_shows_done_for_a_few_seconds_and_the_popup_until_the_next_prompt() {
+    fn the_bar_shows_done_for_a_few_seconds_and_the_list_until_the_next_prompt() {
         let mut sessions = Sessions::default();
         session(&mut sessions, "d", "/p/d", &["Stop"], 1_000);
         assert_eq!(board(&sessions, 5_000).mode, Some(Mode::Done));

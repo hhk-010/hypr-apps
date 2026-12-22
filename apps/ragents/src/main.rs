@@ -2,15 +2,12 @@
 //! plan's limits is used. Claude Code's hooks and its status line hand their
 //! JSON to `rAgents --hook` and `rAgents --status-line`, which pass it to the
 //! running copy; that copy marks the session's tmux window, plays a chime and
-//! writes the state file Noctalia's bar reads. With no flag, rAgents opens the
-//! popup that lists the sessions.
+//! writes the state file Noctalia's bar and rProjects read. It has no window:
+//! rProjects lists the sessions under their projects.
 
-mod app;
 mod board;
 mod client;
 mod config;
-mod footer;
-mod keys;
 mod paths;
 mod server;
 mod sessions;
@@ -22,18 +19,20 @@ use std::process::ExitCode;
 
 const USAGE: &str = "rAgents: Claude Code's sessions and usage.
 
-  rAgents                 the popup that lists the sessions
   rAgents --hook          a Claude Code hook: the event's JSON on stdin
   rAgents --status-line   in Claude Code's statusLine command: keeps the plan's limits
                           and writes its input back out, for the next command in a pipe
+  rAgents --forget KEY    drops a session that is gone without saying so, by its key
+                          in the state file (rProjects' x)
   rAgents --serve         the running copy; the first hook starts it
   rAgents --stop          stops the running copy (the next hook starts the new build)
+
+The sessions and the limits are shown in rProjects.
 ";
 
 fn main() -> ExitCode {
     let argument = std::env::args().nth(1);
     match argument.as_deref() {
-        None => popup(),
         Some("--hook") => {
             // A hook must never get in Claude's way: it says nothing and always succeeds.
             let input = client::read_stdin();
@@ -49,6 +48,16 @@ fn main() -> ExitCode {
                 let _ = client::deliver(&paths::socket(), &message);
             }
         }
+        Some("--forget") => {
+            let Some(key) = std::env::args().nth(2) else {
+                eprintln!("rAgents: --forget needs a session's key");
+                return ExitCode::from(2);
+            };
+            if let Err(error) = client::deliver(&paths::socket(), &client::Message::Forget { key }) {
+                eprintln!("rAgents: its running copy could not be reached: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
         Some("--serve") => {
             if let Err(problem) = server::serve(&paths::socket(), paths::state_file(), &paths::config_file()) {
                 eprintln!("rAgents: {problem}");
@@ -60,7 +69,7 @@ fn main() -> ExitCode {
                 println!("rAgents was not running.");
             }
         }
-        Some("--help" | "-h") => print!("{USAGE}"),
+        None | Some("--help" | "-h") => print!("{USAGE}"),
         Some(other) => {
             eprint!("rAgents: unknown option {other}\n\n{USAGE}");
             return ExitCode::from(2);
@@ -82,11 +91,4 @@ fn hand_on(input: &[u8]) {
     // socket opened later lands where stdout was.
     drop(unsafe { OwnedFd::from_raw_fd(1) });
     let _ = std::fs::OpenOptions::new().write(true).open("/dev/null").map(std::mem::forget);
-}
-
-fn popup() {
-    let (config, problem) = config::load(&paths::config_file());
-    viewer::run("rAgents", [900.0, 560.0], move |_| {
-        Box::new(app::Popup::new(config, problem, paths::state_file(), paths::socket()))
-    });
 }

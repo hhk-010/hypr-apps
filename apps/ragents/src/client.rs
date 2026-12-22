@@ -1,6 +1,6 @@
 //! What the short-lived commands send to the running copy: a hook's event
 //! (`--hook`), the limits from the status line (`--status-line`), a session to
-//! forget (the popup's `x`) or `--stop`. Each is one JSON message on the Unix
+//! forget (`--forget`, which rProjects' `x` runs) or `--stop`. Each is one JSON message on the Unix
 //! socket, and nothing comes back, so a hook is done in a millisecond.
 //!
 //! When no copy answers, the first command to find that starts one

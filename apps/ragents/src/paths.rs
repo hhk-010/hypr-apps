@@ -16,7 +16,7 @@ pub fn config_file() -> PathBuf {
 }
 
 /// What the running copy knows, rewritten on every change; Noctalia's bar
-/// and the popup read it.
+/// and rProjects read it.
 pub fn state_file() -> PathBuf {
     HOME.state("state.json")
 }

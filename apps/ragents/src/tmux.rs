@@ -30,22 +30,6 @@ pub fn window_mark(marks: &str) -> Option<&'static str> {
     ["waiting", "working", "done"].into_iter().find(|mark| marks.contains(mark))
 }
 
-/// What tmux says of a pane, in `format`, such as `#{session_name}`.
-pub fn describe(pane: &Pane, format: &str) -> Option<String> {
-    output(&pane.socket, &["display-message", "-p", "-t", &pane.pane, format])
-        .map(|text| text.trim_end_matches('\n').to_owned())
-}
-
-/// Chooses the pane's window and the pane in it, in its tmux session.
-pub fn select(pane: &Pane) -> bool {
-    run(&pane.socket, &["select-window", "-t", &pane.pane]) && run(&pane.socket, &["select-pane", "-t", &pane.pane])
-}
-
-/// Moves the most recently used tmux client to the pane's session.
-pub fn switch_to(pane: &Pane) -> bool {
-    run(&pane.socket, &["switch-client", "-t", &pane.pane])
-}
-
 fn run(socket: &str, arguments: &[&str]) -> bool {
     Command::new("tmux")
         .args(["-S", socket])
@@ -71,6 +55,12 @@ mod tests {
         assert_eq!(window_mark("done\nwaiting\n\nworking\n"), Some("waiting"));
         assert_eq!(window_mark("\ndone\n"), Some("done"));
         assert_eq!(window_mark("\n\n"), None);
+    }
+
+    /// What tmux says of a pane, in `format`.
+    fn describe(pane: &Pane, format: &str) -> Option<String> {
+        output(&pane.socket, &["display-message", "-p", "-t", &pane.pane, format])
+            .map(|text| text.trim_end_matches('\n').to_owned())
     }
 
     /// A tmux server of its own, on a socket in a scratch folder.

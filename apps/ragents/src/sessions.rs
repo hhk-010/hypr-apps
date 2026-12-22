@@ -100,7 +100,7 @@ pub struct Session {
     pub prompt_id: Option<String>,
     /// The agent that asked the open question, `main` for Claude itself.
     pub asker: String,
-    /// The first line of the last prompt typed, for the popup.
+    /// The first line of the last prompt typed, for rProjects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

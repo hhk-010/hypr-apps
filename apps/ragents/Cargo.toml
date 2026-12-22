@@ -2,7 +2,7 @@
 name = "ragents"
 version = "0.1.0"
 edition = "2024"
-description = "Claude Code's sessions and usage: hook events, tmux marks, chimes, a state file for the bar and a popup."
+description = "Claude Code's sessions and usage: hook events, tmux marks, chimes, and a state file for the bar and rProjects."
 
 # The program keeps the capital A of its name; the package follows Cargo's lowercase rule.
 [[bin]]
@@ -10,20 +10,12 @@ name = "rAgents"
 path = "src/main.rs"
 
 [dependencies]
-# Local times on the status line ("resets 3:40 PM").
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The socket to the running copy, shared with rDictate.
 resident = { path = "../../crates/resident" }
-eframe = { version = "0.37.0", default-features = false, features = ["glow"] }
-# Focusing the terminal after Enter, shared with rLauncher and the GPUI apps.
-hyprland = { path = "../../crates/hyprland" }
 serde = { version = "1.0.229", features = ["derive"] }
 # Reading config.toml, shared with the other apps.
 settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
-# The keys, the bars, the palette and the window, shared with rPDF, rView and rShelf.
-viewer = { path = "../../crates/viewer", default-features = false, features = ["egui"] }
 
 [dev-dependencies]
-hyprland = { path = "../../crates/hyprland", features = ["fake"] }
 tempfile = "3.27.0"

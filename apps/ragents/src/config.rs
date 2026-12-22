@@ -1,22 +1,26 @@
 //! The settings in `config.toml`. A missing file is written from
 //! `config.default.toml`, and a broken one never stops rAgents: the defaults
-//! stand in and the problem is said (by the popup; the running copy has no
-//! window, so it writes it into the state file).
+//! stand in and the problem goes into the state file, for rProjects to show, as
+//! rAgents has no window.
 
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::paths;
 
 pub const DEFAULT_FILE: &str = include_str!("../config.default.toml");
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub chimes: Chimes,
     pub sessions: Sessions,
-    pub popup: Popup,
+    /// Settings of the window rAgents had until December 2026, which rProjects
+    /// took over: files written before then still have them.
+    #[serde(rename = "popup")]
+    _popup: IgnoredAny,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -37,13 +41,6 @@ pub struct Sessions {
     pub forget_after_hours: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Popup {
-    pub open: String,
-    pub terminal_class: String,
-}
-
 impl Default for Chimes {
     fn default() -> Self {
         Self {
@@ -58,12 +55,6 @@ impl Default for Chimes {
 impl Default for Sessions {
     fn default() -> Self {
         Self { working_stale_minutes: 30, waiting_stale_minutes: 60, done_for_seconds: 10, forget_after_hours: 24 }
-    }
-}
-
-impl Default for Popup {
-    fn default() -> Self {
-        Self { open: "tmux-project open {session} {folder}".to_owned(), terminal_class: "tui.code".to_owned() }
     }
 }
 
@@ -113,7 +104,13 @@ mod tests {
         fs::write(&path, "[chimes]\nplay = false\n").unwrap();
         let (config, problem) = load(&path);
         assert_eq!((config.chimes.play, config.chimes.done.as_str(), problem), (false, "claude-done.wav", None));
-        assert_eq!((config.sessions, config.popup), (Sessions::default(), Popup::default()));
+        assert_eq!(config.sessions, Sessions::default());
+    }
+
+    #[test]
+    fn a_file_from_when_ragents_had_a_window_is_still_read() {
+        let old = "[chimes]\nplay = false\n[popup]\nopen = \"tmux-project open {session} {folder}\"\n";
+        assert!(!settings::parse::<Config>(old).unwrap().chimes.play);
     }
 
     #[test]
