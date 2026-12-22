@@ -104,7 +104,7 @@ fn hand_on(input: &[u8]) {
     // nothing else can. /dev/null then takes the lowest free number, 1, so no
     // socket opened later lands where stdout was.
     drop(unsafe { OwnedFd::from_raw_fd(1) });
-    let _ = std::fs::File::open("/dev/null").map(std::mem::forget);
+    let _ = std::fs::OpenOptions::new().write(true).open("/dev/null").map(std::mem::forget);
 }
 
 #[cfg(unix)]

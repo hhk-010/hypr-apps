@@ -52,7 +52,8 @@ pub fn hook_message(input: &str, variable: impl Fn(&str) -> Option<String>) -> O
     {
         return None;
     }
-    event.prompt = event.prompt.as_deref().and_then(first_line);
+    // A prompt with no words stays one, so it still clears the last prompt shown.
+    event.prompt = event.prompt.map(|prompt| first_line(&prompt).unwrap_or_default());
     let place =
         Place { tmux: variable("TMUX"), pane: variable("TMUX_PANE"), project_dir: variable("CLAUDE_PROJECT_DIR") };
     Some(Message::Hook { event: Box::new(event), place })
@@ -113,6 +114,13 @@ mod tests {
         assert!(serde_json::to_vec(&message).unwrap().len() < 1_000);
         let Message::Hook { event, .. } = message else { panic!("not a hook") };
         assert_eq!(event.prompt.as_deref(), Some("fix this"));
+    }
+
+    #[test]
+    fn a_prompt_with_no_words_is_still_sent_as_one() {
+        let input = r#"{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"  \n "}"#;
+        let Some(Message::Hook { event, .. }) = hook_message(input, |_| None) else { panic!("no hook") };
+        assert_eq!(event.prompt.as_deref(), Some(""));
     }
 
     #[test]
