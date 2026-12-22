@@ -11,9 +11,7 @@
 //!
 //! rAgents, rDictate, rTasks, rServers, rProjects, rKeys and rWalls share this
 //! (`grep -l resident apps/*/Cargo.toml` lists them), so a change here needs all
-//! their tests. It is Unix only: on other systems the crate is empty, so the
-//! workspace still builds for Windows.
-#![cfg(unix)]
+//! their tests.
 
 #[cfg(feature = "popup")]
 pub mod popup;

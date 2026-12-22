@@ -8,8 +8,7 @@
 //!
 //! rAgents, rDictate, rKeys, rProjects, rServers, rShelf, rTasks and rWalls
 //! share this (`grep -l settings apps/*/Cargo.toml` lists them), so a change
-//! here needs all their tests. rTasks builds for Windows too, so nothing here
-//! may be Unix only.
+//! here needs all their tests.
 
 mod config;
 mod home;

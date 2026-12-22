@@ -249,7 +249,6 @@ impl Bitwarden {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        hide_console(&mut command);
         let mut serve = command.spawn().map_err(|_| Problem::NotInstalled)?;
         // Waited for on a thread, so one that ends while this program runs
         // (one that found the port taken) is not left behind as a zombie.
@@ -285,7 +284,6 @@ fn envelope_data<T: Default>(envelope: Envelope<T>) -> Result<T, Problem> {
 fn why_not_running() -> Problem {
     let mut command = Command::new("bw");
     command.arg("status").stdin(Stdio::null());
-    hide_console(&mut command);
     match command.output() {
         Err(_) => Problem::NotInstalled,
         Ok(output) => {
@@ -380,17 +378,6 @@ impl Token {
         Ok(self.0.as_deref().unwrap_or_default())
     }
 }
-
-/// A program started from a window would otherwise flash a console on Windows.
-#[cfg(windows)]
-fn hide_console(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-fn hide_console(_command: &mut Command) {}
 
 #[cfg(test)]
 mod tests {

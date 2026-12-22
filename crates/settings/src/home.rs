@@ -80,45 +80,20 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// Roaming settings, which Windows keeps apart from bulky local data.
-#[cfg(windows)]
-pub fn config_root() -> PathBuf {
-    known_folder("APPDATA")
-}
-
-#[cfg(windows)]
-pub fn cache_root() -> PathBuf {
-    known_folder("LOCALAPPDATA")
-}
-
-#[cfg(windows)]
-pub fn state_root() -> PathBuf {
-    known_folder("LOCALAPPDATA")
-}
-
-#[cfg(windows)]
-fn known_folder(variable: &str) -> PathBuf {
-    env::var_os(variable).map(PathBuf::from).unwrap_or_else(env::temp_dir)
-}
-
 /// The XDG base directories, with the defaults the specification gives.
-#[cfg(not(windows))]
 pub fn config_root() -> PathBuf {
     xdg_folder("XDG_CONFIG_HOME", ".config")
 }
 
-#[cfg(not(windows))]
 pub fn cache_root() -> PathBuf {
     xdg_folder("XDG_CACHE_HOME", ".cache")
 }
 
-#[cfg(not(windows))]
 pub fn state_root() -> PathBuf {
     xdg_folder("XDG_STATE_HOME", ".local/state")
 }
 
 /// An XDG variable holds an absolute path or is ignored.
-#[cfg(not(windows))]
 fn xdg_folder(variable: &str, below_home: &str) -> PathBuf {
     match env::var_os(variable).map(PathBuf::from) {
         Some(folder) if folder.is_absolute() => folder,
@@ -164,7 +139,6 @@ mod tests {
     // The tests below change the process's environment, which every test in
     // this crate shares, so they run as one.
     #[test]
-    #[cfg(not(windows))]
     fn files_follow_the_override_then_xdg_then_the_home_folder() {
         let folder = tempfile::tempdir().unwrap();
         let home = Home::new("rTest", "SETTINGS_TEST_HOME");

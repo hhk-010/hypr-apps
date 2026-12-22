@@ -5,8 +5,7 @@
 //!
 //! rLauncher was first; rTasks, rServers, rProjects, rKeys, rWalls, rAgents
 //! and rDictate use it too (`grep -l hyprland apps/*/Cargo.toml` lists them), so a change here needs
-//! all their tests. Unix only: on other systems the crate is empty.
-#![cfg(unix)]
+//! all their tests.
 
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};

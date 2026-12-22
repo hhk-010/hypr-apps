@@ -6640,7 +6640,6 @@ dependencies = [
  "eframe",
  "gpui",
  "rfd",
- "windows",
  "winit",
 ]
 

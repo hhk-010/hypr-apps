@@ -26,7 +26,7 @@ and clippy passing after each.
       against `install.ps1`, and its `LINUX_ONLY` list, go; have it check all of `install.sh`'s MIME types instead.
 - [x] rTasks: `install.ps1`, `gpui_platform_windows` and the manifest feature, and the `cfg`s in `instance.rs`,
       `main.rs`, `app.rs` and `paths.rs`.
-- [ ] The shared crates, once no app needs their Windows half: `dialog/win32.rs` and the `windows` crate in `viewer`,
+- [x] The shared crates, once no app needs their Windows half: `dialog/win32.rs` and the `windows` crate in `viewer`,
       `%APPDATA%` in `settings`, and the `cfg`s in `bitwarden`, `hyprland` and `resident`.
 - [ ] The stubs and `cfg`s in rAgents, rDictate, rServers, rProjects, rKeys and rWalls, and every
       `[target.'cfg(...)'.dependencies]` table still left, which become plain `[dependencies]`.

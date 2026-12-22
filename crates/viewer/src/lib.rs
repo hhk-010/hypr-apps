@@ -48,14 +48,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(windows)]
-    fn file_names_are_shown_without_their_folder() {
-        assert_eq!(file_name(Path::new(r"D:\Books\Rust.pdf")), "Rust.pdf");
-        assert_eq!(file_name(Path::new(r"C:\")), r"C:\");
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
     fn file_names_are_shown_without_their_folder() {
         assert_eq!(file_name(Path::new("/home/me/Books/Rust.pdf")), "Rust.pdf");
         assert_eq!(file_name(Path::new("/")), "/");

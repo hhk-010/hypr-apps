@@ -147,7 +147,7 @@ The parts that span several files:
   Typed characters arrive as `Event::Text`; only named keys and Ctrl+letters come from `Event::Key`.
 - **Search areas** are fractions of the upright page from its top-left; `Rotation::turn_area` and
   `layout::area_on` place them on a turned, zoomed page.
-- **Dialogs** live in `crates/viewer`: `dialog/linux.rs` asks the desktop portal through `rfd` and notifies through
+- **Dialogs** live in `crates/viewer`: `dialog.rs` asks the desktop portal through `rfd` and notifies through
   `notify-send`. rPDF is built for Wayland only, for Hyprland with the Noctalia shell.
 - **Testing the real window** has no script; do it as rView's is done, below.
 
@@ -315,7 +315,7 @@ What rPDF, rView and the GPUI apps share, so they look and answer keys alike: `k
 a waiting prefix such as `g`, the key; Escape after a count or prefix only drops it) and holds the typed line, but each
 app's own `keys.rs` decides what a press does, the list moves aside: `Press::list_motion` (j k, Ctrl+d/u, `gg`, `G`,
 `12G` to row 12) is shared by rServers, rProjects, rKeys and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
-palette; `dialog/` is the file dialog and crash message per system; `run` opens the window. The palette is in
+palette; `dialog.rs` is the file dialog and crash message; `run` opens the window. The palette is in
 `palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. The `egui` feature (the window, the painting, the
 egui key events) and `file-dialog` (rfd) are on by default; the GPUI apps turn both off and keep the key reader, the
 typed line, `bars::fitting`, the palette and the crash message, and turn on `gpui`, which gives them
@@ -327,9 +327,8 @@ run their tests, and `cargo clippy -p viewer --all-targets --no-default-features
 ## crates/settings
 
 What every app but rLauncher, rPDF and rView shares about its own files. `settings::Home` (the app's folder name and
-its `*_HOME` variable) says where they are: the XDG folders, or `%APPDATA%` and `%LOCALAPPDATA%` for rTasks on
-Windows, or all in the one folder the variable names, made absolute because `resident` starts a copy in `/`. Its
-`socket()` is in `$XDG_RUNTIME_DIR` (the state folder without one), or in the overridden home unless that path is
+its `*_HOME` variable) says where they are: the XDG folders, or all in the one folder the
+variable names, made absolute because `resident` starts a copy in `/`. Its `socket()` is in `$XDG_RUNTIME_DIR` (the state folder without one), or in the overridden home unless that path is
 longer than a socket's may be, when it goes to the runtime folder under a hash of the home. Each app's `paths.rs`
 only names its files through it, so never build an XDG path in an app. `settings::expand` is the one `~`.
 `settings::load` reads `config.toml` the

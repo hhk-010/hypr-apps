@@ -11,29 +11,17 @@ description = "What the viewers and the GPUI apps share: Vim keys, the status li
 default = ["egui", "file-dialog"]
 # The window, and the status line and hints painted with egui.
 egui = ["dep:eframe", "dep:winit"]
-# The file dialog, which on Linux is rfd asking the desktop portal.
+# The file dialog, which is rfd asking the desktop portal.
 file-dialog = ["dep:rfd"]
 # The status line, key hints and key reader drawn and read with GPUI.
 gpui = ["dep:gpui"]
 
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"], optional = true }
+# Wayland only: the viewers are used under Hyprland, which runs no X server of
+# its own.
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland"], optional = true }
 gpui = { version = "0.3.0", default-features = false, optional = true }
-
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.62.2"
-features = [
-    "Win32_Foundation",
-    "Win32_System_Com",
-    "Win32_UI_Controls_Dialogs",
-    "Win32_UI_WindowsAndMessaging",
-]
-
-# On Linux the viewers are Wayland programs: they are used under Hyprland,
-# which runs no X server of its own.
-[target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["wayland"], optional = true }
-# The file dialog, through the desktop portal; see src/dialog/linux.rs.
+# The file dialog, through the desktop portal; see src/dialog.rs.
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"], optional = true }
 # Never used directly; it only switches on `wayland-dlopen`, which loads the
 # Wayland library at run time, so building needs no Wayland headers.

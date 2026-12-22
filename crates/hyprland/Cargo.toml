@@ -8,8 +8,7 @@ description = "Hyprland's request and event sockets, for rLauncher, rTasks, rSer
 # FakeHyprland, a stand-in for the request socket, for the apps' tests.
 fake = ["dep:tempfile"]
 
-# Only on Unix, where Hyprland runs; elsewhere the crate is empty.
-[target.'cfg(unix)'.dependencies]
+[dependencies]
 anyhow = "1.0.105"
 serde_json = "1.0.154"
 tempfile = { version = "3.27.0", optional = true }
