@@ -235,6 +235,11 @@ pub struct Queued {
     pub trouble: Option<String>,
 }
 
+/// What a thread's panic leaves for the one joining it. Only the tests and
+/// debug builds ever see it: the release profile aborts on a panic, so a
+/// thread that panics ends rServers there, with the panic hook's message.
+const PANICKED: &str = "a server's thread panicked";
+
 /// Asks every server, each on a thread of its own so one slow server costs
 /// one timeout, not four.
 pub fn ask(places: &Places, detail: Detail) -> Servers {
@@ -243,7 +248,7 @@ pub fn ask(places: &Places, detail: Detail) -> Servers {
         let system =
             scope.spawn(|| units(&places.tools.systemctl, &[&places.tailscale_unit, &places.jellyfin_unit], false));
         let user = units(&places.tools.systemctl, &[&places.sunshine_unit, &places.stack_unit], true);
-        (system.join().unwrap_or_default(), user)
+        (system.join().expect(PANICKED), user)
     });
     let unit = |units: &[Unit], at: usize| units.get(at).copied().unwrap_or_default();
     thread::scope(|scope| {
@@ -252,17 +257,9 @@ pub fn ask(places: &Places, detail: Detail) -> Servers {
         let sunshine = scope.spawn(|| sunshine(places, &http, unit(&user, 0)));
         let qbittorrent = downloads(places, &http, unit(&user, 1), detail);
         Servers {
-            tailscale: tailscale.join().unwrap_or(Tailscale { unit: Unit::default(), answer: None }),
-            jellyfin: jellyfin.join().unwrap_or(Jellyfin {
-                unit: Unit::default(),
-                port: places.jellyfin_port,
-                answer: None,
-            }),
-            sunshine: sunshine.join().unwrap_or(Sunshine {
-                unit: Unit::default(),
-                web_port: u32::from(places.sunshine_port) + 1,
-                answer: None,
-            }),
+            tailscale: tailscale.join().expect(PANICKED),
+            jellyfin: jellyfin.join().expect(PANICKED),
+            sunshine: sunshine.join().expect(PANICKED),
             qbittorrent,
         }
     })

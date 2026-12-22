@@ -176,8 +176,9 @@ pub fn within(mut command: Command, timeout: Duration) -> Result<Option<Finished
         thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(20));
     }
-    let printed = printed.join().unwrap_or_default();
-    let said = said.join().unwrap_or_default();
+    // The release profile aborts on a panic, so the readers cannot have left one.
+    let printed = printed.join().expect("git's stdout reader panicked");
+    let said = said.join().expect("git's stderr reader panicked");
     Ok(Some(Finished { status, printed, said }))
 }
 

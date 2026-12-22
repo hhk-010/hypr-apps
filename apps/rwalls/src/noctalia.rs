@@ -55,7 +55,9 @@ impl Noctalia {
                 }
             }
         };
-        let (stdout, stderr) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
+        // The release profile aborts on a panic, so the readers cannot have left one.
+        let (stdout, stderr) =
+            (stdout.join().expect("stdout's reader panicked"), stderr.join().expect("stderr's reader panicked"));
         // Noctalia says "error: …" when it refuses, whatever its exit code.
         let refusal = [&stdout, &stderr].into_iter().find(|text| text.starts_with("error"));
         match refusal {

@@ -38,7 +38,8 @@ pub fn output(program: &Path, arguments: &[&str], timeout: Duration) -> String {
             }
         }
     }
-    reader.join().unwrap_or_default()
+    // The release profile aborts on a panic, so the reader cannot have left one.
+    reader.join().expect("the output reader panicked")
 }
 
 /// Starts `command`, trying again for a moment while its file is busy: a
