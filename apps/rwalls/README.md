@@ -34,9 +34,9 @@ draws through Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
 The script builds the optimised program, copies it to `~/.local/lib/rWalls`,
 links it into `~/.local/bin`, and writes a desktop entry, so rWalls is in the
 app menu and the launcher. Run it again after a change to update the installed
-copy; an open rWalls keeps running the old one. `./install.sh --uninstall`
-removes the program, the link and the entry, and leaves the config and the
-thumbnails.
+copy; the running copy is stopped, so the popup key starts the new one.
+`./install.sh --uninstall` stops it too and removes the program, the link and
+the entry, and leaves the config and the thumbnails.
 
 rWalls is a Wayland program. Its window class is `rWalls`, so the dotfiles'
 `popup()` can float it over the current workspace and show and hide it, as it

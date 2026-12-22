@@ -93,8 +93,9 @@ Wayland program made for Hyprland; elsewhere it builds as a stub that says so.
 
 The script builds the optimised program, copies it to `~/.local/lib/rKeys`,
 links it into `~/.local/bin` and writes a desktop entry. Run it again after a
-change; an open rKeys keeps running the old one. `./install.sh --uninstall`
-removes the program, the link and the entry.
+change; the running copy is stopped, so the popup key starts the new one.
+`./install.sh --uninstall` stops it too and removes the program, the link and
+the entry.
 
 The window's class is `rKeys`, so the dotfiles' `popup()` can show and hide it
 on a special workspace as it does rTasks. One copy runs per home: starting

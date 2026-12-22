@@ -64,15 +64,20 @@ cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 stop_installed
 
-# StartupWMClass matches the window's app id, so the dock groups an open
-# window under its entry.
+# Quoted only when the path needs it: outside a desktop environment xdg-open
+# takes Exec's first word as it stands. StartupWMClass matches the window's app
+# id, so the dock groups an open window under its entry.
+case "$program" in
+    *[!A-Za-z0-9/._+-]*) exec_program="\"$program\"" ;;
+    *) exec_program="$program" ;;
+esac
 cat >"$entry" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=$name
 GenericName=Servers
 Comment=Tailscale, Jellyfin, Sunshine and the download stack, with their state
-Exec="$program"
+Exec=$exec_program
 Terminal=false
 Categories=Network;System;Monitor;
 StartupWMClass=$name
