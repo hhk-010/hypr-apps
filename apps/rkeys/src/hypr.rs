@@ -67,22 +67,17 @@ impl Categories {
     }
 
     /// The heading a description is written under: its exact text first,
-    /// then the longest literal it starts with, then the heading an extra bind names.
-    fn of(&self, desc: &str, extra: Option<&str>) -> (u32, String) {
-        let found = self
-            .literals
-            .iter()
-            .find(|literal| !literal.prefix && literal.text == desc)
-            .or_else(|| {
-                // The longest prefix, so `"Move window to workspace " .. i`
-                // wins over an earlier `"Move " .. dir`; an empty one says
-                // nothing.
-                self.literals
-                    .iter()
-                    .filter(|literal| literal.prefix && !literal.text.is_empty() && desc.starts_with(&literal.text))
-                    .max_by_key(|literal| literal.text.len())
-            })
-            .or_else(|| extra.and_then(|extra| self.literals.iter().find(|literal| literal.heading == extra)));
+    /// then the longest literal it starts with.
+    fn of(&self, desc: &str) -> (u32, String) {
+        let found = self.literals.iter().find(|literal| !literal.prefix && literal.text == desc).or_else(|| {
+            // The longest prefix, so `"Move window to workspace " .. i`
+            // wins over an earlier `"Move " .. dir`; an empty one says
+            // nothing.
+            self.literals
+                .iter()
+                .filter(|literal| literal.prefix && !literal.text.is_empty() && desc.starts_with(&literal.text))
+                .max_by_key(|literal| literal.text.len())
+        });
         match found {
             Some(literal) => (literal.number, literal.heading.clone()),
             None => (OTHER.0, OTHER.1.to_owned()),
@@ -132,13 +127,6 @@ fn heading_of(line: &str) -> Option<(u32, String)> {
     };
     Some((number.parse().ok()?, name.trim_end().to_owned()))
 }
-
-/// Globals that other code binds without a description (HyprVim), by
-/// modmask and key, with the heading they belong under.
-const EXTRAS: [(u32, &str, &str, &str); 2] = [
-    (64, "semicolon", "Vim mode in any app (HyprVim: gh or :help lists its keys)", "Clipboard and tools"),
-    (65, "SLASH", "Which-key for Vim mode (HyprVim): the keys of the mode you are in", "Clipboard and tools"),
-];
 
 /// Hyprland's modifiers in the order a key cap row shows them. Every bit of
 /// the modmask has a name, so a bind on AltGr never reads as a different
@@ -244,14 +232,11 @@ fn tidy(desc: &str) -> String {
 /// runs merged.
 pub fn hyprland_part(binds: &[HyprBind], categories: &Categories) -> Part {
     let mut headed: Vec<(u32, String, Bind)> = Vec::new();
-    for bind in binds.iter().filter(|bind| bind.submap.is_empty()) {
-        let extra = EXTRAS.iter().find(|(modmask, key, ..)| *modmask == bind.modmask && *key == bind.key);
-        let raw = match (bind.has_description && !bind.description.is_empty(), extra) {
-            (true, _) => bind.description.as_str(),
-            (false, Some((_, _, desc, _))) => desc,
-            (false, None) => continue,
-        };
-        let (number, heading) = categories.of(raw, extra.map(|(.., heading)| *heading));
+    for bind in
+        binds.iter().filter(|bind| bind.submap.is_empty() && bind.has_description && !bind.description.is_empty())
+    {
+        let raw = bind.description.as_str();
+        let (number, heading) = categories.of(raw);
         let special = bind.key == "Super_L" || (bind.key.is_empty() && bind.keycode >= 192);
         let desc = if special { tidy(raw) } else { raw.to_owned() };
         let mods = if bind.key == "Super_L" { Vec::new() } else { mods_of(bind.modmask) };
@@ -500,11 +485,9 @@ mod tests {
     }
 
     #[test]
-    fn hyprvims_undescribed_globals_are_listed_and_other_undescribed_ones_are_not() {
+    fn undescribed_globals_are_not_listed() {
         let (binds, categories) = fixtures();
         let part = hyprland_part(&binds, &categories);
-        let (section, bind) = find(&part, "Vim mode in any app (HyprVim: gh or :help lists its keys)");
-        assert_eq!((section, caps(bind)), ("Clipboard and tools", vec!["Super ;".to_owned()]));
         let descriptions: Vec<&str> =
             part.sections.iter().flat_map(|section| &section.binds).map(|bind| bind.desc.as_str()).collect();
         assert!(!descriptions.contains(&""));
@@ -591,9 +574,9 @@ mod tests {
         categories.read(
             "-- 1. Everything\nx(description = \"\" .. name)\n-- 2. Windows\nx(description = \"Move \" .. dir)\n-- 3. Workspaces\nx(description = \"Move window to workspace \" .. i)\n",
         );
-        assert_eq!(categories.of("Move window to workspace 3", None), (3, "Workspaces".into()));
-        assert_eq!(categories.of("Move left", None), (2, "Windows".into()));
-        assert_eq!(categories.of("Lock", None), (OTHER.0, OTHER.1.into()));
+        assert_eq!(categories.of("Move window to workspace 3"), (3, "Workspaces".into()));
+        assert_eq!(categories.of("Move left"), (2, "Windows".into()));
+        assert_eq!(categories.of("Lock"), (OTHER.0, OTHER.1.into()));
     }
 
     #[test]
