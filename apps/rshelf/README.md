@@ -55,7 +55,7 @@ public.
 | `Home` `End`              | First card, last card                                   |
 | `Ctrl + d` `Ctrl + u`     | Half a screen down or up                                |
 | `Ctrl + f` `Ctrl + b`     | A screen down or up                                     |
-| `/`                       | Search titles and aliases, as you type                  |
+| `/`                       | Search titles and aliases, as you type; `Ctrl + w` deletes the last word, `Ctrl + u` clears the line |
 | `ta` `tb` `tg` `tm` `tt`  | Show anime, books, games, movies, or everything         |
 | `fc` `fp` `fd` `fh` `fx` `fr` `ff` | Show current, planning, done, on hold, dropped, repeating, or every status |
 | `od` `os` `ot` `oy`       | Sort by date, score, title or year; again turns it round |

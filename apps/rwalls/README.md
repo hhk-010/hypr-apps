@@ -104,7 +104,7 @@ In the preview:
 
 A key held down repeats, so the crop glides. Crop keys and `Enter` pressed
 while the picture is still coming are kept and done once it is there. In the search and page lines,
-`Ctrl + u` clears it and `Backspace` on an empty line closes it. A click picks a tile.
+`Ctrl + w` deletes the last word, `Ctrl + u` clears it and `Backspace` on an empty line closes it. A click picks a tile.
 
 ## What the tiles show
 

@@ -65,7 +65,7 @@ to the real running copy.
 | `a` | Goes to the project's Claude Code session, the waiting one first, then the one heard from last: its tmux window and pane are chosen, then that pane's session is opened as Enter opens one. |
 | `w` | The next session waiting for an answer, going round. |
 | `x` | On a session: has rAgents forget it (`rAgents --forget`), for one that is gone without saying so. |
-| `/` | Searches: every word typed must be in a project's name, branch or folder, which keeps all its sessions, or in those and a session's name and prompt, which keeps that session. Enter keeps the results, Ctrl+j / Ctrl+k move under the line, Ctrl+u clears it, Esc drops it. |
+| `/` | Searches: every word typed must be in a project's name, branch or folder, which keeps all its sessions, or in those and a session's name and prompt, which keeps that session. Enter keeps the results, Ctrl+j / Ctrl+k move under the line, Ctrl+w deletes the last word, Ctrl+u clears it, Esc drops it. |
 | `f` | Fetches the selected project's remotes (`git fetch --all --prune`), then reads it again. |
 | `F` | Fetches every project's. |
 | `r` | Looks for the projects again and reads them all. |

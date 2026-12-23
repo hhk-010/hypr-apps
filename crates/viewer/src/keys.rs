@@ -240,6 +240,12 @@ impl<K> TypedLine<K> {
                 self.text.clear();
                 LineOutcome::Typing
             }
+            Key::Ctrl('w') => {
+                // The spaces after the word go with it, the one before it stays, as in a shell.
+                let word = self.text.trim_end().trim_end_matches(|character: char| !character.is_whitespace());
+                self.text.truncate(word.len());
+                LineOutcome::Typing
+            }
             _ => LineOutcome::Typing,
         }
     }
@@ -389,5 +395,15 @@ mod tests {
         assert_eq!(line.press(Key::Ctrl('u')), LineOutcome::Typing);
         assert_eq!(line.text, "");
         assert_eq!(line.press(Key::Backspace), LineOutcome::Cancelled);
+    }
+
+    #[test]
+    fn ctrl_w_deletes_the_last_word_and_leaves_an_empty_line_open() {
+        let mut line = TypedLine::new('/');
+        line.type_text("one two-three żółć  ");
+        for left in ["one two-three ", "one ", "", ""] {
+            assert_eq!(line.press(Key::Ctrl('w')), LineOutcome::Typing);
+            assert_eq!(line.text, left);
+        }
     }
 }

@@ -108,7 +108,7 @@ A hidden window asks nothing on the schedule: nobody sees it, and the bar runs
 | `c` | `media-stack check`: the stack goes out through the VPN, and nowhere while the tunnel is down |
 | Ctrl+`c` | Stop the command running, with what it started |
 | `r` | Ask every server now |
-| `/` | Search the rows by name and state; Enter keeps the results, Escape drops them, Ctrl+`j` / `k` and Down / Up move meanwhile |
+| `/` | Search the rows by name and state; Enter keeps the results, Escape drops them, Ctrl+`j` / `k` and Down / Up move meanwhile, Ctrl+`w` deletes the last word and Ctrl+`u` clears the line |
 | Escape | Drop a count or `g` being typed; else clear the search or the message; with none of them, close |
 | `q` | Close |
 

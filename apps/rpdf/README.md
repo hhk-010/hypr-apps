@@ -106,8 +106,8 @@ A number typed first repeats a key or names a page: `5j` scrolls five steps,
 
 Search ignores case unless the text has a capital, like Vim's `smartcase`, and
 an empty search repeats the last one. While typing after `/`, `?` or `:`,
-`Backspace` deletes, `Ctrl + u` clears the line, and `Esc` or `Backspace` on an
-empty line closes it.
+`Backspace` deletes, `Ctrl + w` deletes the last word, `Ctrl + u` clears the
+line, and `Esc` or `Backspace` on an empty line closes it.
 
 ### The table of contents
 
