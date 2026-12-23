@@ -126,7 +126,7 @@ a process group of its own: Ctrl+`c` stops it, and so do fifteen minutes, which
 only a stuck one (a wedged Docker daemon) takes. Tailscale and Jellyfin are system services, which
 need root, so their rows leave starting and stopping to a terminal.
 
-Enter opens what the bar's icons and leader keys open: Jellyfin's, Sunshine's
+Enter opens Jellyfin's, Sunshine's
 and the stack's pages as Chrome app windows on the Media workspace, the window
 if it is open (the one used last), else started there; Tailscale's admin
 console in the browser. The popup hides first, so the page is not opened behind
@@ -181,7 +181,7 @@ why on stderr.
 | `src/footer.rs` | Pure: the key hints for the selected row |
 | `src/jobs.rs` | Pure: which command a key means on a row, and its lines made plain |
 | `src/worker.rs` | The asking thread on its schedule, and the thread that runs commands under the job lock |
-| `src/open.rs` | Opening a page through Hyprland, as `open-server` does |
+| `src/open.rs` | Opening a page through Hyprland |
 | `src/app.rs` | The window, drawn with GPUI |
 | `src/config.rs`, `src/paths.rs` | The config, and where it lives, both through `crates/settings` |
 

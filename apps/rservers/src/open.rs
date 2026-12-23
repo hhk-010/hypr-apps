@@ -1,4 +1,4 @@
-//! Opening a server's page, as the dotfiles' `open-server` and leader keys do:
+//! Opening a server's page:
 //! Jellyfin's, Sunshine's and the download stack's pages are Chrome app
 //! windows on the Media workspace, each with a window class of its own (Chrome
 //! names it after the address's host and path, never its port, so the stack's
