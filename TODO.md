@@ -6,6 +6,19 @@ the history.
 
 The apps are for Linux only, under Hyprland with Noctalia.
 
+## rDictate on the desktop's GPU
+
+- [ ] Let rDictate use the desktop's RTX 4080, so it can run a large model and still type quickly. whisper-rs has
+  `vulkan` and `cuda` features, both off now, so whisper.cpp runs on the CPU everywhere.
+  - A Cargo feature of rDictate's turns on whisper-rs's `vulkan`, and `install.sh` builds with it on the desktop only.
+    The laptop stays on the CPU with `base.en`. Vulkan first, since CUDA's package takes about 6 GB; CUDA only if
+    Vulkan feels slow.
+  - `get-model.sh` can also fetch `ggml-large-v3-turbo.bin` and check its hash, and the desktop's
+    `~/.config/rDictate/config.toml` names it in `model.file`. Full `large-v3` if turbo still gets medical words wrong.
+  - Add the build packages Vulkan needs to `packages/` in linux-dotfiles, and say all this in rDictate's README.
+  - On the desktop: check that the GPU is used, time a short dictation, and see how much video memory the running copy
+    holds.
+
 ## Later: system updates in a window
 
 `system-update` runs yay, then lists the `.pacnew` files and says whether to reboot. A window could show what will
