@@ -50,7 +50,7 @@ words, or the first open one in that app's section. For each item:
      one `wtype` per batch of keys. Clicks can't be tested there: they go to hhk.
    - A try on the PC: run your half, then give hhk the steps and wait for what they saw. Each problem found is
      either fixed in this item (if small, after asking) or becomes a new `- [ ]` item under the app; tell hhk.
-   - A hotkey, popup size or window rule lives in the dotfiles (`~/linux-dotfiles`), not here. That half is
+   - A hotkey, popup size or window rule lives in the dotfiles (`~/projects/linux-dotfiles`), not here. That half is
      committed there, by its own `CLAUDE.md` and commit rules, and the plan says so.
 
    If the work turns out bigger than the plan, or different, stop and ask before going on.

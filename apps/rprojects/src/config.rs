@@ -50,7 +50,7 @@ pub struct Agents {
 
 impl Default for Projects {
     fn default() -> Self {
-        Self { roots: vec!["~/projects".to_owned(), "~/linux-dotfiles".to_owned()], depth: 2 }
+        Self { roots: vec!["~/projects".to_owned()], depth: 2 }
     }
 }
 

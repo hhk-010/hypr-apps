@@ -13,7 +13,7 @@ workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `READ
 The four older apps (rLauncher, rPDF, rView, rTasks) also ran on Windows until December 2026. Their Windows code
 was taken out then; the tag `last-windows` is on the last commit that has it. No new Windows code is written.
 
-Configs and the hotkeys that open the apps belong to the dotfiles repo (`~/linux-dotfiles`), not here.
+Configs and the hotkeys that open the apps belong to the dotfiles repo (`~/projects/linux-dotfiles`), not here.
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces

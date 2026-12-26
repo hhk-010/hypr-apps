@@ -7,7 +7,7 @@
 # looks in them: a folder that is a repository itself counts, and so does every
 # repository below it down to `depth` levels (1 is the folders right inside).
 # Hidden folders and links are left out, as `fd` leaves them out.
-roots = ["~/projects", "~/linux-dotfiles"]
+roots = ["~/projects"]
 depth = 2
 
 [git]

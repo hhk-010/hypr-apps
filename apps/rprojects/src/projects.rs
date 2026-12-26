@@ -1,8 +1,8 @@
 //! Which folders are projects: the git repositories tmux-sessionizer offers,
-//! found the way its `fd -t d -d 2 . ~/projects ~/linux-dotfiles` finds
-//! folders. A root that is a repository itself counts too, as repos.py has
-//! always counted `~/linux-dotfiles`. Hidden folders and links are left out,
-//! as `fd` leaves them out unless asked.
+//! found the way its `fd -t d -d 2 . ~/projects` finds folders. A root that is
+//! a repository itself counts too, so one kept outside `~/projects` can be
+//! named on its own. Hidden folders and links are left out, as `fd` leaves them
+//! out unless asked.
 
 use std::fs;
 use std::path::{Path, PathBuf};

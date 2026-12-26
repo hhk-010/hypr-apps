@@ -108,7 +108,7 @@ the line it is on.
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `projects.roots` | `["~/projects", "~/linux-dotfiles"]` | The folders whose repositories are the projects, as `tmux-sessionizer` looks in them. A root that is a repository itself counts too. |
+| `projects.roots` | `["~/projects"]` | The folders whose repositories are the projects, as `tmux-sessionizer` looks in them. A root that is a repository itself counts too. |
 | `projects.depth` | `2` | How far below a root to look, as `fd -d 2` does; hidden folders and links are left out, as `fd` leaves them out. |
 | `git.threads` | `6` | How many repositories are read, or fetched, at once. At least two: a fetch never takes the last thread, so the counts keep coming. |
 | `git.read_timeout_seconds` | `10` | A git command reading a repository is stopped after this, and the row says so. |
