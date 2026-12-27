@@ -50,6 +50,8 @@ RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, st
 ./apps/rdictate/install.sh                      # install to ~/.local, fetch the model, stop the running copy
 RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle   # a copy with its own config and running copy
 ./apps/rservers/install.sh                      # install to ~/.local, a desktop entry (same for rprojects, rkeys, rwalls)
+./apps/rtasks/install.sh --download             # any app: install GitHub's build instead of building here
+./update.sh                                     # the same for every installed app that differs from the release
 RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config and running copy; --status for the bar
 RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
@@ -69,6 +71,15 @@ The installed rLauncher is normally running (`~/.local/lib/rLauncher/rLauncher`)
 development build beside it, set `RLAUNCHER_HOME` to a scratch folder: that moves config, data and log there
 and gives the copy its own identity, so it neither reads the real files nor hands over to the real instance.
 The ignored tests replace the clipboard contents, and the clipboard one adds entries to the real copy's history.
+
+## The release
+
+`.github/workflows/release.yml` tests and builds every app in an Arch container after a push to `main` that changes more
+than Markdown, and replaces the files of the one release named `latest`: the programs, `COMMIT` and `SHA256SUMS`, which goes
+up last. Each app is built on a machine of its own, all at once. It finds the apps by `apps/*/install.sh` and its `name=` line, as `update.sh` does. A package an app newly needs to
+build or test goes into the workflow's `pacman` lines. `get-release.sh` is the one download, used by every `install.sh
+--download`; it refuses a program whose hash or libraries do not fit. `HYPR_APPS_RELEASE` points both scripts at another
+place, a `file://` folder in a test. `GGML_NATIVE=OFF` keeps rDictate from being built for the runner's own processor.
 
 ## rLauncher architecture
 

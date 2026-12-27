@@ -9,6 +9,8 @@
 # focused monitor through Hyprland; the install says so when noctalia is
 # missing, and installs rWalls all the same.
 #
+# --download installs the newest build from GitHub instead of building here.
+#
 # --uninstall stops the installed copy and removes the program, the link and
 # the desktop entry, and leaves the config and the cached thumbnails.
 set -eu
@@ -44,15 +46,23 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-# A terminal opened before Rust was installed does not have cargo on its PATH.
-cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
-if [ ! -x "$cargo" ]; then
-    echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
-    exit 1
-fi
-if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
-    echo "The build failed, so the installed copy was left as it was." >&2
-    exit 1
+if [ "${1:-}" = "--download" ]; then
+    built="$here/../../target/download/$name"
+    if ! "$here/../../get-release.sh" "$name"; then
+        echo "The download failed, so the installed copy was left as it was." >&2
+        exit 1
+    fi
+else
+    # A terminal opened before Rust was installed does not have cargo on its PATH.
+    cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
+    if [ ! -x "$cargo" ]; then
+        echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
+        exit 1
+    fi
+    if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
+        echo "The build failed, so the installed copy was left as it was." >&2
+        exit 1
+    fi
 fi
 
 # Written beside its place and renamed onto it, so a running rWalls keeps its file.

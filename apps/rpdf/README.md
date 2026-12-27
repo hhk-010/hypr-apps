@@ -11,7 +11,8 @@ engine in Chrome.
 rPDF is a Rust program, so it needs [Rust](https://rustup.rs). From this folder:
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 The script builds the optimised program, downloads PDFium (see below), and

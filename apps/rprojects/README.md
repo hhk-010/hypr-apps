@@ -21,7 +21,8 @@ It is made for Hyprland with the Noctalia shell.
 ## Install
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 The script builds the optimised program, copies it to `~/.local/lib/rProjects`,

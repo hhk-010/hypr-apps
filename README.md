@@ -66,8 +66,27 @@ All the apps are built for Wayland and the Hyprland compositor. rLauncher needs
 Hyprland 0.57 or later, whose config and IPC are Lua; its README explains the
 hotkeys and window rules it sets up.
 
-To install or update an app, run its `install.sh`, for example
-`./apps/rlauncher/install.sh`.
+## Install and update
+
+GitHub tests and builds every app after each push to `main` and keeps the
+newest programs in the [latest release](https://github.com/hhk-010/hypr-apps/releases/tag/latest),
+so nothing has to be built on your PC:
+
+```sh
+./apps/rlauncher/install.sh --download   # install one app from the release
+./update.sh                              # update every installed app that has a newer build
+./apps/rlauncher/install.sh              # build it here instead, to try a change
+```
+
+The programs are for x86_64 and an up-to-date Arch (or CachyOS); on another
+system, build them there. Each download is checked against the release's hashes,
+and one that does not match, or needs libraries this system lacks, is never
+installed. The desktop entries and
+libraries come from this checkout, so `git pull` first; the download says when
+the two differ. `update.sh` also replaces a copy you built yourself.
+
+A build takes a while after a push. When it fails, the release stays as it was,
+and the repo's Actions page says why (`.github/workflows/release.yml`).
 
 ## Configs and keys
 

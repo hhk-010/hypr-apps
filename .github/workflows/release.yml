@@ -1,0 +1,124 @@
+# Tests and builds every app after a push to main, and puts the programs in the
+# one release named "latest", where install.sh --download and update.sh get
+# them. A push that fails a test or does not build leaves the release as it was.
+#
+# Everything is built in Arch's container because the apps are for Arch: a
+# program needs a glibc at least as new as the one it was built with, and rView
+# the same libdav1d.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Nothing here goes into a program.
+    paths-ignore: ["**.md", ".claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # whisper.cpp otherwise builds for the very processor it is built on, and
+  # rDictate would crash on one without the same instructions. Off, it uses
+  # AVX2, which every PC since about 2015 has.
+  GGML_NATIVE: "OFF"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    # A newer push makes this one's answer useless.
+    concurrency:
+      group: release-test
+      cancel-in-progress: true
+    steps:
+      - name: Install what the build and the tests need
+        run: pacman -Syu --noconfirm --needed git rust cmake clang curl tmux mpv dav1d alsa-lib wayland libxkbcommon ttf-dejavu
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: ./apps/rpdf/get-pdfium.sh
+      - run: cargo test --locked
+
+  # A new app is found by its install.sh.
+  apps:
+    runs-on: ubuntu-latest
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: echo "names=$(printf '%s\n' apps/*/install.sh | cut -d/ -f2 | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  # Each app on a machine of its own, all at once: one after another they take
+  # far longer. Each is built as its install.sh builds it, so it has the same
+  # features here as there.
+  build:
+    needs: apps
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    strategy:
+      matrix:
+        app: ${{ fromJSON(needs.apps.outputs.names) }}
+    concurrency:
+      group: release-build-${{ matrix.app }}
+      cancel-in-progress: true
+    steps:
+      - name: Install what the build needs
+        run: pacman -Syu --noconfirm --needed git rust cmake clang mpv dav1d alsa-lib wayland libxkbcommon
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.app }}
+      - name: Build ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          cargo build --release --locked --manifest-path "apps/$APP/Cargo.toml"
+          mkdir programs
+          cp "target/release/$(sed -n 's/^name=//p' "apps/$APP/install.sh")" programs/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ matrix.app }}
+          path: programs
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    # The only job that may write to the repo; it runs none of the code.
+    permissions:
+      contents: write
+    # Never stopped half way, which would leave the release with mixed files.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: program-*
+          path: programs
+          merge-multiple: true
+      # The hashes go up last: until then a download of a replaced program does
+      # not match the old ones, and is refused rather than installed.
+      - name: Replace the programs in the release
+        run: |
+          notes="Every app, built from $GITHUB_SHA. Install one with its \`install.sh --download\`, or update all with \`./update.sh\`."
+          if gh release view latest >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true --silent
+            gh release edit latest --notes "$notes"
+          else
+            gh release create latest --target "$GITHUB_SHA" --title "Latest build" --notes "$notes"
+          fi
+          cd programs
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          echo "$GITHUB_SHA" > COMMIT
+          for file in *; do
+            [ "$file" = SHA256SUMS ] || gh release upload latest "$file" --clobber
+          done
+          gh release upload latest SHA256SUMS --clobber

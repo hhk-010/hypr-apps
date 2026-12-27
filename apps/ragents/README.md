@@ -23,7 +23,8 @@ their projects, with the limits in its header, and goes to a session's pane.
 From this folder:
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 It builds the release, copies `rAgents` to `~/.local/lib/rAgents` and links it as

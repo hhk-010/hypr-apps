@@ -15,7 +15,8 @@ Nothing is sent anywhere.
 From this folder:
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 It builds the release (whisper.cpp is built from source, so it needs `cmake`

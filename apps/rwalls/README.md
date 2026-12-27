@@ -28,7 +28,8 @@ newer: its window is drawn with GPUI, Zed's UI framework, as rTasks' is, which
 draws through Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 The script builds the optimised program, copies it to `~/.local/lib/rWalls`,

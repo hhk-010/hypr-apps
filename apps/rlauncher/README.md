@@ -13,7 +13,8 @@ rLauncher is a Rust program, so it needs [Rust](https://rustup.rs). From this
 folder:
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 It builds the optimised program, copies it to `~/.local/lib/rLauncher`, links it

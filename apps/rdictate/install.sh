@@ -5,6 +5,8 @@
 # missing. Run it again after a change: the running copy is stopped, and the
 # next press starts the new build.
 #
+# --download installs the newest build from GitHub instead of building here.
+#
 # --uninstall stops the running copy and removes the program and the link,
 # and leaves the config and the model.
 set -eu
@@ -26,22 +28,30 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-# A terminal opened before Rust was installed does not have cargo on its PATH.
-cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
-if [ ! -x "$cargo" ]; then
-    echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
-    exit 1
-fi
-# whisper.cpp is built from source with the program.
-for tool in cmake clang; do
-    if ! command -v "$tool" >/dev/null; then
-        echo "$tool was not found; building whisper.cpp needs it (pacman -S cmake clang)." >&2
+if [ "${1:-}" = "--download" ]; then
+    built="$here/../../target/download/$name"
+    if ! "$here/../../get-release.sh" "$name"; then
+        echo "The download failed, so the installed copy was left as it was." >&2
         exit 1
     fi
-done
-if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
-    echo "The build failed, so the installed copy was left as it was." >&2
-    exit 1
+else
+    # A terminal opened before Rust was installed does not have cargo on its PATH.
+    cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
+    if [ ! -x "$cargo" ]; then
+        echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
+        exit 1
+    fi
+    # whisper.cpp is built from source with the program.
+    for tool in cmake clang; do
+        if ! command -v "$tool" >/dev/null; then
+            echo "$tool was not found; building whisper.cpp needs it (pacman -S cmake clang)." >&2
+            exit 1
+        fi
+    done
+    if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
+        echo "The build failed, so the installed copy was left as it was." >&2
+        exit 1
+    fi
 fi
 
 # Written beside its place and renamed onto it, so a running copy keeps its file.

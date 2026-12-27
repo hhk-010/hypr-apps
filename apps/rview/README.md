@@ -13,7 +13,8 @@ played by [libmpv](https://mpv.io), the library inside mpv.
 rView is a Rust program, so it needs [Rust](https://rustup.rs). From this folder:
 
 ```sh
-./install.sh
+./install.sh              # build it here
+./install.sh --download   # or install the newest build from GitHub
 ```
 
 The script builds the optimised program and copies it to `~/.local/lib/rView`.

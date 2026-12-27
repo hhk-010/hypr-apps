@@ -7,6 +7,8 @@
 # runs. Starting it at sign-in is up to the config's start_at_login (see the
 # README).
 #
+# --download installs the newest build from GitHub instead of building here.
+#
 # --uninstall stops rLauncher and removes the program, the link, the desktop
 # entry and the autostart entry. The config and the clipboard history are kept.
 set -eu
@@ -43,15 +45,23 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-# A terminal opened before Rust was installed does not have cargo on its PATH.
-cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
-if [ ! -x "$cargo" ]; then
-    echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
-    exit 1
-fi
-if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
-    echo "The build failed, so the installed copy was left as it was." >&2
-    exit 1
+if [ "${1:-}" = "--download" ]; then
+    built="$here/../../target/download/$name"
+    if ! "$here/../../get-release.sh" "$name"; then
+        echo "The download failed, so the installed copy was left as it was." >&2
+        exit 1
+    fi
+else
+    # A terminal opened before Rust was installed does not have cargo on its PATH.
+    cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
+    if [ ! -x "$cargo" ]; then
+        echo "cargo was not found. Install Rust from https://rustup.rs and run this again." >&2
+        exit 1
+    fi
+    if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
+        echo "The build failed, so the installed copy was left as it was." >&2
+        exit 1
+    fi
 fi
 
 # The program is written beside its place and then renamed onto it, so a copy
