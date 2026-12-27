@@ -33,7 +33,8 @@ pub enum Action {
     Page(i32),
     /// `:`: a line to type the page to go to.
     JumpToPage,
-    /// `c` and `C`: the next set of categories, or the one before.
+    /// `c` and `C`: Wallhaven's next set of categories or the one before, or
+    /// the next folder of the wallpaper folder's.
     Categories(i32),
     /// `s` and `S`: the next sorting, or the one before.
     Sorting(i32),

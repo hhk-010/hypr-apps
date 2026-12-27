@@ -53,10 +53,12 @@ fn main() -> ExitCode {
 }
 
 fn setup(config: &config::Config) -> worker::Setup {
+    let folder = paths::expand(&config.folders.wallpapers);
     worker::Setup {
         address: config.wallhaven.address.clone(),
         api_key: config.wallhaven.api_key.trim().to_owned(),
-        folder: paths::expand(&config.folders.wallpapers),
+        wallhaven: folder.join(config.folders.wallhaven.trim()),
+        folder,
         full: paths::full_pictures(&paths::cache_folder()),
         noctalia: noctalia::Noctalia::default(),
         monitors: Box::new(monitor::read),

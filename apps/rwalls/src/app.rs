@@ -27,7 +27,7 @@ use crate::crop::{self, Area, Crop};
 use crate::footer::{self, Context as Hints};
 use crate::grid;
 use crate::keys::{Action, Input, Keys, PreviewAction, input_of, preview_press};
-use crate::local::Picture;
+use crate::local::{self, Picture};
 use crate::monitor::Monitor;
 use crate::thumbs::{self, Thumbnail, Thumbnails, Wanted};
 use crate::wallhaven::{self, Order, Page, Search, Sorting, Wallpaper};
@@ -157,7 +157,11 @@ pub struct WallWindow {
     thumbnails: Thumbnails,
     thumbnail_replies: Receiver<thumbs::Reply>,
     tab: Tab,
-    /// `None` while the folder is being listed.
+    /// Every picture last listed, whichever folder it is in.
+    listed: Vec<Picture>,
+    /// The folder in the wallpaper folder that Local shows, or all of them.
+    shown_folder: Option<String>,
+    /// The pictures of `listed` that Local shows; `None` while they are being listed.
     local: Option<Result<Vec<Picture>, String>>,
     search: Search,
     /// `None` before the first search.
@@ -256,6 +260,8 @@ impl WallWindow {
             thumbnails: threads.thumbnails,
             thumbnail_replies: threads.thumbnail_replies,
             tab,
+            listed: Vec::new(),
+            shown_folder: None,
             local: None,
             search,
             page: None,
@@ -348,21 +354,23 @@ impl WallWindow {
             Reply::Local(pictures) => {
                 let keys: HashSet<String> = pictures.iter().flatten().map(|picture| picture.version()).collect();
                 self.forget_thumbs(|key, _| !key.starts_with("wh:") && !keys.contains(key), window, cx);
-                // The cursor stays on its picture, which a new one at the top moves down.
-                let selected = self.tile_at(Tab::Local, self.cursors[0]).map(|tile| tile.picked);
-                self.local = Some(pictures);
-                let at =
-                    |path: &PathBuf| self.local.iter().flatten().flatten().position(|picture| picture.path == *path);
-                if let Some(Picked::File(path)) = selected
-                    && let Some(at) = at(&path)
-                {
-                    self.cursors[0] = at;
-                    self.scroll_to_cursor |= self.tab == Tab::Local;
+                match pictures {
+                    Ok(pictures) => {
+                        self.listed = pictures;
+                        // Its last picture may have gone, and the folder with it.
+                        let folders = local::folders(&self.listed);
+                        self.shown_folder = self.shown_folder.take().filter(|shown| folders.contains(&shown.as_str()));
+                        self.show_folder();
+                    }
+                    Err(problem) => {
+                        self.listed = Vec::new();
+                        self.local = Some(Err(problem));
+                    }
                 }
-                // So does an open preview's place, which n and N step from.
+                // An open preview keeps its place too, which n and N step from.
                 if let Some(open) = &self.preview
                     && let (Tab::Local, Picked::File(path)) = (open.tab, &open.picked)
-                    && let Some(index) = at(path)
+                    && let Some(index) = self.local_at(path)
                 {
                     self.preview.as_mut().expect("a preview is open").index = index;
                 }
@@ -449,6 +457,27 @@ impl WallWindow {
                 }
             }
         }
+    }
+
+    fn local_at(&self, path: &std::path::Path) -> Option<usize> {
+        self.local.iter().flatten().flatten().position(|picture| picture.path == path)
+    }
+
+    /// Fills Local with the pictures of the folder shown. The cursor stays on
+    /// its picture, which a new one at the top moves down, if that one is
+    /// still among them; whether it was is the answer.
+    fn show_folder(&mut self) -> bool {
+        let selected = self.tile_at(Tab::Local, self.cursors[0]).map(|tile| tile.picked);
+        let shown = self.shown_folder.as_deref();
+        let pictures = self.listed.iter().filter(|picture| shown.is_none_or(|shown| picture.folder == shown));
+        self.local = Some(Ok(pictures.cloned().collect()));
+        self.asked.clear();
+        self.kept = 0..0;
+        let Some(Picked::File(path)) = selected else { return false };
+        let Some(at) = self.local_at(&path) else { return false };
+        self.cursors[0] = at;
+        self.scroll_to_cursor |= self.tab == Tab::Local;
+        true
     }
 
     /// Lets go of the thumbnails `gone` says are no longer wanted.
@@ -646,7 +675,19 @@ impl WallWindow {
                     self.line = Some(viewer::keys::TypedLine::new(LineKind::Page));
                 }
             }
-            Action::Categories(step) => self.change_search(|search| search.cycle_categories(step)),
+            Action::Categories(step) => match self.tab {
+                Tab::Local => {
+                    let folders = local::folders(&self.listed);
+                    let next = local::next_folder(&folders, self.shown_folder.as_deref(), step);
+                    if next != self.shown_folder {
+                        self.shown_folder = next;
+                        if !self.show_folder() {
+                            self.set_cursor(0);
+                        }
+                    }
+                }
+                Tab::Wallhaven => self.change_search(|search| search.cycle_categories(step)),
+            },
             Action::Sorting(step) => self.change_search(|search| search.cycle_sorting(step)),
             Action::Order => self.change_search(Search::flip_order),
             Action::Reload => match self.tab {
@@ -835,6 +876,10 @@ impl WallWindow {
             chips = chips.child(
                 div().min_w_0().truncate().text_size(px(12.5)).text_color(rgb(MUTED)).child(shown_path(&self.folder)),
             );
+            if !local::folders(&self.listed).is_empty() {
+                let shown = self.shown_folder.clone().unwrap_or_else(|| "All folders".to_owned());
+                chips = chips.child(chip(shown, ACCENT));
+            }
         }
         if let Some(monitor) = self.monitors.first() {
             chips = chips.child(chip(format!("{} {}×{}", monitor.name, monitor.width, monitor.height), MUTED));
@@ -1110,7 +1155,11 @@ impl WallWindow {
         }
         let left = match self.tab {
             Tab::Local => match &self.local {
-                Some(Ok(pictures)) => format!("{} pictures in {}", pictures.len(), shown_path(&self.folder)),
+                Some(Ok(pictures)) => {
+                    let folder =
+                        self.shown_folder.as_ref().map_or(self.folder.clone(), |shown| self.folder.join(shown));
+                    format!("{} pictures in {}", pictures.len(), shown_path(&folder))
+                }
                 Some(Err(problem)) => problem.clone(),
                 None => "Reading the folder…".to_owned(),
             },

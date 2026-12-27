@@ -3,9 +3,12 @@
 # until it is fixed, and the status line says what was wrong.
 
 [folders]
-# The wallpapers shown under Local, and where a picked one is saved: the
-# folder of Noctalia's [wallpaper] directory, so its own picker shows them too.
+# The wallpapers shown under Local, those in the folders in it too: the folder
+# of Noctalia's [wallpaper] directory, so its own picker shows them too.
 wallpapers = "~/Pictures/Wallpapers"
+# The folder in it where those picked from Wallhaven are saved; "" for the
+# wallpaper folder itself.
+wallhaven = "wallhaven"
 
 [wallhaven]
 # Wallhaven's API. Only a test or a mirror needs another address.

@@ -321,7 +321,7 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   (`list-keys -F`, else `-N` table by table) or the config (`tmux.rs`); `merge.rs` folds runs (Super 1–9) into one
   row. `sheet.rs`'s search ranks a description's first word above the rest, so `/sc` finds "Screenshot region". The
   tests read `fixtures/`, copies of parts of the dotfiles' files.
-- **rWalls** (`apps/rwalls`): the wallpaper folder and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
+- **rWalls** (`apps/rwalls`): the wallpaper folder with the folders in it (`local.rs`) and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rShelf's covers, cached by FNV-1a
   hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.

@@ -38,8 +38,10 @@ pub type ReadMonitors = Box<dyn Fn() -> Result<Vec<Monitor>, String> + Send>;
 pub struct Setup {
     pub address: String,
     pub api_key: String,
-    /// The wallpaper folder: listed under Local, and where picked ones are saved.
+    /// The wallpaper folder, listed under Local.
     pub folder: PathBuf,
+    /// Where those picked from Wallhaven are saved, a folder in it.
+    pub wallhaven: PathBuf,
     /// Where full pictures wait while previewed.
     pub full: PathBuf,
     pub noctalia: Noctalia,
@@ -128,9 +130,14 @@ pub fn spawn(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> Worker {
     let (jobs, job_inbox) = channel();
     let (outbox, replies) = channel();
     let wake = Arc::new(wake);
-    let Setup { address, api_key, folder, full, noctalia, monitors } = setup;
-    let pictures =
-        Pictures { agent: wallhaven::picture_agent(), folder: folder.clone(), full, noctalia: noctalia.clone() };
+    let Setup { address, api_key, folder, wallhaven, full, noctalia, monitors } = setup;
+    let pictures = Pictures {
+        agent: wallhaven::picture_agent(),
+        folder: folder.clone(),
+        wallhaven,
+        full,
+        noctalia: noctalia.clone(),
+    };
     let first = Asker { agent: wallhaven::agent(), address, api_key, folder, noctalia, monitors, known: None };
     let answer = {
         let (outbox, wake) = (outbox.clone(), wake.clone());
@@ -220,6 +227,7 @@ fn collapse(waiting: &mut Vec<Request>) {
 pub struct Pictures {
     agent: ureq::Agent,
     folder: PathBuf,
+    wallhaven: PathBuf,
     full: PathBuf,
     noctalia: Noctalia,
 }
@@ -358,12 +366,13 @@ impl Pictures {
                 Picked::Wallhaven(wallpaper) => (wallpaper.file_stem(), wallpaper.extension()),
             };
             let fitted = crop::fitted(&picture, rect, screen);
-            let path = self.folder.join(crop::fitted_name(&stem, rect, screen, extension));
+            let folder = self.fitted_folder(picked);
+            let path = folder.join(crop::fitted_name(&stem, rect, screen, extension));
             // Written beside the wallpaper and renamed into place, so neither a
             // failed crop nor Noctalia's picker watching the folder ever sees
             // half a file; the name is this process's, so `--set` and an open
             // window cropping the same picture never write into one file.
-            fs::create_dir_all(&self.folder).map_err(|error| format!("Could not make the folder: {error}"))?;
+            fs::create_dir_all(folder).map_err(|error| format!("Could not make the folder: {error}"))?;
             let beside = part_beside(&path);
             write_picture(&fitted, &beside, extension)?;
             fs::rename(&beside, &path).map_err(|error| {
@@ -376,17 +385,33 @@ impl Pictures {
             }
             let mut keep = vec![path.clone()];
             keep.extend(monitors.iter().filter_map(|name| self.noctalia.current(name)));
-            noctalia::sweep_fitted(&self.folder, &stem, &keep);
+            noctalia::sweep_fitted(folder, &stem, &keep);
             return Ok(Applied { path, on: Some(monitor.name) });
         };
         self.noctalia.set(Some(&monitor.name), &path)?;
         Ok(Applied { path, on: Some(monitor.name) })
     }
 
-    /// Moves a Wallhaven picture from the cache into the wallpaper folder, whole.
+    /// Where a picture's fitted copy goes: beside a picture in the wallpaper
+    /// folder or a folder in it, and into the wallpaper folder for one from
+    /// elsewhere (`--set`), whose own folder is not rWalls' to write in.
+    fn fitted_folder<'a>(&'a self, picked: &'a Picked) -> &'a Path {
+        match picked {
+            Picked::Wallhaven(_) => &self.wallhaven,
+            Picked::File(path) => {
+                // `--set` gives the real path, and the wallpaper folder may be a link.
+                let real = fs::canonicalize(&self.folder).unwrap_or_else(|_| self.folder.clone());
+                path.parent()
+                    .filter(|parent| parent.starts_with(&self.folder) || parent.starts_with(&real))
+                    .unwrap_or(&self.folder)
+            }
+        }
+    }
+
+    /// Moves a Wallhaven picture from the cache into its wallpaper folder, whole.
     fn keep(&self, file: &Path, wallpaper: &Wallpaper) -> Result<PathBuf, String> {
-        let path = self.folder.join(format!("{}.{}", wallpaper.file_stem(), wallpaper.extension()));
-        fs::create_dir_all(&self.folder).map_err(|error| format!("Could not make the folder: {error}"))?;
+        let path = self.wallhaven.join(format!("{}.{}", wallpaper.file_stem(), wallpaper.extension()));
+        fs::create_dir_all(&self.wallhaven).map_err(|error| format!("Could not make the folder: {error}"))?;
         move_file(file, &path)?;
         Ok(path)
     }
@@ -566,6 +591,7 @@ mod tests {
         let pictures = Pictures {
             agent: wallhaven::agent(),
             folder: root.join("Wallpapers"),
+            wallhaven: root.join("Wallpapers/wallhaven"),
             full: root.join("cache/full"),
             noctalia,
         };
@@ -591,9 +617,12 @@ mod tests {
             .apply(&picked, Some((Crop::default(), screen(32, 18))), &["DP-1".to_owned()], &progress)
             .unwrap();
         let name = "wallhaven-94x38z-fit-32x18-16-15-32x18.jpg";
-        assert_eq!(applied, Applied { path: place.root.join("Wallpapers").join(name), on: Some("DP-1".to_owned()) });
+        assert_eq!(
+            applied,
+            Applied { path: place.root.join("Wallpapers/wallhaven").join(name), on: Some("DP-1".to_owned()) }
+        );
         assert_eq!(image::image_dimensions(&applied.path).unwrap(), (32, 18));
-        assert_eq!(files_in(&place.root.join("Wallpapers")), [name]);
+        assert_eq!(files_in(&place.root.join("Wallpapers/wallhaven")), [name]);
         assert!(files_in(&place.root.join("cache/full")).is_empty(), "the full picture is not kept");
         let log = fs::read_to_string(&place.log).unwrap();
         assert!(log.starts_with(&format!("msg wallpaper-set DP-1 {}\n", applied.path.display())), "{log}");
@@ -612,6 +641,22 @@ mod tests {
         assert_eq!(image::image_dimensions(&applied.path).unwrap(), (64, 36));
         assert_eq!(files_in(&place.root.join("Wallpapers")), ["small-fit-16x9-0-0-64x36.png"]);
         assert!(!place.root.join("cache").exists(), "written beside the wallpaper, not in the cache");
+    }
+
+    #[test]
+    fn a_picture_in_a_folder_of_the_wallpaper_folder_is_fitted_beside_it() {
+        let place = place("");
+        let folder = place.root.join("Wallpapers/omarchy");
+        fs::create_dir_all(&folder).unwrap();
+        for name in ["a.jpg", "a-fit-1x1-0-0-1x1.jpg"] {
+            fs::write(folder.join(name), jpeg(64, 48)).unwrap();
+        }
+        let (_, progress) = recorder();
+        let picked = Picked::File(folder.join("a.jpg"));
+        let applied = place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &[], &progress).unwrap();
+        assert_eq!(applied.path, folder.join("a-fit-32x18-16-15-32x18.jpg"));
+        assert_eq!(files_in(&folder), ["a-fit-32x18-16-15-32x18.jpg", "a.jpg"], "the older copy there is gone");
+        assert_eq!(files_in(&place.root.join("Wallpapers")), ["omarchy"]);
     }
 
     #[test]
@@ -672,7 +717,7 @@ mod tests {
         wallpaper.resolution = "32x18".to_owned();
         let picked = Picked::Wallhaven(wallpaper);
         let applied = place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &[], &progress).unwrap();
-        assert_eq!(applied.path, place.root.join("Wallpapers/wallhaven-94x38z.jpg"));
+        assert_eq!(applied.path, place.root.join("Wallpapers/wallhaven/wallhaven-94x38z.jpg"));
         assert_eq!(fs::read(&applied.path).unwrap(), jpeg(32, 18), "not written again");
     }
 
@@ -683,7 +728,7 @@ mod tests {
         let (_, progress) = recorder();
         let applied =
             place.pictures.apply(&Picked::Wallhaven(wallpaper(&server.address)), None, &[], &progress).unwrap();
-        assert_eq!(applied, Applied { path: place.root.join("Wallpapers/wallhaven-94x38z.jpg"), on: None });
+        assert_eq!(applied, Applied { path: place.root.join("Wallpapers/wallhaven/wallhaven-94x38z.jpg"), on: None });
         assert_eq!(fs::read(&applied.path).unwrap(), jpeg(64, 48));
         assert_eq!(fs::read_to_string(&place.log).unwrap(), format!("msg wallpaper-set {}\n", applied.path.display()));
     }
@@ -691,8 +736,8 @@ mod tests {
     #[test]
     fn an_older_crop_goes_unless_another_monitor_shows_it() {
         let shown_elsewhere = "wallhaven-94x38z-fit-1x1-0-0-1x1.jpg";
-        let place = place(&format!("{}/Wallpapers/{shown_elsewhere}", "ROOT"));
-        let folder = place.root.join("Wallpapers");
+        let place = place(&format!("{}/Wallpapers/wallhaven/{shown_elsewhere}", "ROOT"));
+        let folder = place.root.join("Wallpapers/wallhaven");
         fs::create_dir_all(&folder).unwrap();
         let old = "wallhaven-94x38z-fit-2x2-0-0-2x2.jpg";
         for name in [shown_elsewhere, old] {
@@ -772,6 +817,7 @@ mod tests {
         let setup = Setup {
             address: server.address(),
             api_key: String::new(),
+            wallhaven: wallpapers.join("wallhaven"),
             folder: wallpapers,
             full: folder.path().join("full"),
             noctalia,

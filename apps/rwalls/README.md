@@ -13,8 +13,8 @@ first, the monitor's own size in the picture's pixels, in the middle; a picture
 smaller than the monitor gets the largest box of that shape that fits. The
 exact rectangle the outline is drawn from is the one cut, and the cut is then
 scaled to exactly the monitor's size, as `magick -crop WxH+X+Y +repage -resize
-MWxMH!` did. The fitted copy is saved beside the others in the wallpaper folder
-as `<name>-fit-<W>x<H>-<X>-<Y>-<MW>x<MH>.<ext>`, a new name for each crop, so
+MWxMH!` did. The fitted copy is saved beside the picture it was cut from (in the
+wallpaper folder for a file from elsewhere given to `--set`) as `<name>-fit-<W>x<H>-<X>-<Y>-<MW>x<MH>.<ext>`, a new name for each crop, so
 Noctalia always loads the new one; older fitted copies of the same picture go,
 unless another monitor still shows one. A picture already the monitor's size is
 set as it is.
@@ -84,7 +84,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `/`                                          | Search Wallhaven (`Enter` searches, `Esc` leaves the line) |
 | `n` `N`                                      | Wallhaven's next or previous page |
 | `:`                                          | Go to a page of Wallhaven's results: type its number, `Enter` |
-| `c` `C`                                      | Next or previous categories: Anime, General, People, all three |
+| `c` `C`                                      | Local: the next or previous folder, or all of them. Wallhaven: next or previous categories: Anime, General, People, all three |
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, or search again |
@@ -109,8 +109,10 @@ while the picture is still coming are kept and done once it is there. In the sea
 
 ## What the tiles show
 
-The folder's tab lists its JPEG, PNG and WebP pictures, the newest first, so a
-picture just brought from Wallhaven is at the top. Wallhaven's tab shows a page
+The folder's tab lists its JPEG, PNG and WebP pictures and those of the folders
+in it (one level down, hidden ones left out), the newest first, so a picture
+just brought from Wallhaven is at the top. `c` and `C` show one folder at a
+time, named at the top right; pictures in no folder show only among all. Wallhaven's tab shows a page
 of 24 with each one's size, and a red mark on any that is not SFW. The tile of
 the picture the focused monitor shows, or of a crop of it, says **on screen**.
 
@@ -136,7 +138,8 @@ shuffles again.
 
 | Option                  | Default                         | What it does |
 | ----------------------- | ------------------------------- | ------------ |
-| `folders.wallpapers`    | `"~/Pictures/Wallpapers"`       | The folder listed, and where picked wallpapers go: Noctalia's `[wallpaper] directory`, so its own picker shows them too |
+| `folders.wallpapers`    | `"~/Pictures/Wallpapers"`       | The folder listed, with the folders in it: Noctalia's `[wallpaper] directory`, so its own picker shows them too |
+| `folders.wallhaven`     | `"wallhaven"`                   | The folder in it where those picked from Wallhaven are saved; `""` for the wallpaper folder itself |
 | `wallhaven.address`     | `"https://wallhaven.cc/api/v1"` | Wallhaven's API; only a test or a mirror needs another |
 | `wallhaven.api_key`     | `""`                            | A Wallhaven API key, sent as `X-API-Key`; needed only for NSFW results |
 | `wallhaven.categories`  | `["anime"]`                     | What a search starts with: `"general"`, `"anime"`, `"people"` |
@@ -168,7 +171,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | `src/thumbs.rs` | The thumbnail threads; their cache on disk is `crates/picture-cache`, shared with rShelf's covers |
 | `src/crop.rs` | Pure: the crop box, moved and sized as the plugin's, and the cut scaled to the monitor |
 | `src/grid.rs` | Pure: tiles across, cursor moves, which thumbnails to fetch first and which to keep |
-| `src/local.rs` | The wallpaper folder's pictures, newest first |
+| `src/local.rs` | The wallpaper folder's pictures and those of the folders in it, newest first, and the round of folders |
 | `src/monitor.rs` | The monitors, from Hyprland's `j/monitors` |
 | `src/noctalia.rs` | `noctalia msg wallpaper-set` and `wallpaper-get`, with a time limit, and sweeping older fitted copies |
 | `src/keys.rs` | Pure: what each key does in the grid and in the preview |

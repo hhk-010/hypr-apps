@@ -21,11 +21,12 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Folders {
     pub wallpapers: String,
+    pub wallhaven: String,
 }
 
 impl Default for Folders {
     fn default() -> Self {
-        Self { wallpapers: "~/Pictures/Wallpapers".to_owned() }
+        Self { wallpapers: "~/Pictures/Wallpapers".to_owned(), wallhaven: "wallhaven".to_owned() }
     }
 }
 
