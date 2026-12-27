@@ -89,14 +89,17 @@ start_at_login = false
 
 [bitwarden]
 # The pw keyword searches your Bitwarden vault through `bw serve`, Bitwarden's
-# local API, on this port; rLauncher starts it there if nothing answers. The
-# todo keyword reads Todoist's API token from the item named here, as rTasks
-# does: a Login with the token as its password, or a Secure Note.
+# local API, on this port; rLauncher starts it there if nothing answers.
 port = 8087
-todoist_item = "Todoist API token"
+# An open vault can be read by any program on this machine, so it is closed
+# this long after pw was last used, and pw then asks for the master password.
+lock_after_minutes = 10
 # A copied password, username or code is left out of the clipboard history
 # and taken off the clipboard after this long, unless you copy something else.
 clear_after_seconds = 30
+# The todo keyword reads Todoist's API token from this secret in Bitwarden
+# Secrets Manager, as rTasks does; that needs no master password.
+todoist_item = "Todoist API token"
 
 # Keywords: type one and a space to search one place only, such as `gg rust`
 # for Google. Each is also listed when you type its key or its title, and

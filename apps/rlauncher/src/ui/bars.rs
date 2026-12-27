@@ -41,6 +41,7 @@ const COPY_RESULT: Hint = Hint { label: "Copy result", keys: &["Enter"] };
 const COPY_PASSWORD: Hint = Hint { label: "Copy password", keys: &["Enter"] };
 const COPY_USERNAME: Hint = Hint { label: "Username", keys: &["Ctrl", "Enter"] };
 const COPY_CODE: Hint = Hint { label: "Code", keys: &["Shift", "Enter"] };
+const TYPE_LOGIN: Hint = Hint { label: "Type it", keys: &["Alt", "Enter"] };
 const TICK_OFF: Hint = Hint { label: "Tick off", keys: &["Enter"] };
 const OPEN_IN_RTASKS: Hint = Hint { label: "Open in rTasks", keys: &["Ctrl", "Enter"] };
 const ADD_TYPED_TASK: Hint = Hint { label: "Add as a task", keys: &["Shift", "Enter"] };
@@ -66,7 +67,7 @@ pub fn item_hints(kind: ItemKind) -> &'static [Hint] {
         ItemKind::Command(_) | ItemKind::External => &[SEARCH_WEB, RUN],
         // What was typed is the command's, not a search.
         ItemKind::Hand => &[RUN],
-        ItemKind::Login => &[COPY_CODE, COPY_USERNAME, COPY_PASSWORD],
+        ItemKind::Login => &[TYPE_LOGIN, COPY_CODE, COPY_USERNAME, COPY_PASSWORD],
         ItemKind::Task => &[ADD_TYPED_TASK, OPEN_IN_RTASKS, TICK_OFF],
         ItemKind::NewTask => &[ADD_TASK],
         ItemKind::Web => &[OPEN_IN_BROWSER],

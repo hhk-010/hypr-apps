@@ -7,11 +7,13 @@
 //! thread that hears the hotkey brings the window forward itself
 //! ([`bring_forward`]); egui wakes up as soon as it is on screen.
 
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
 use super::{APP_ID, Area, Heights, Shape, placement};
@@ -288,6 +290,60 @@ fn paste(address: &str) -> Result<()> {
     hyprland.dispatch(&format!("hl.dsp.send_shortcut({{ mods = '{mods}', key = 'V', window = {window} }})"))
 }
 
+/// Whether wtype, which types a login, is installed.
+pub fn can_type() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|folder| folder.join("wtype").is_file())
+}
+
+/// Gives focus back to `previous` and types a login there: the username, Tab,
+/// then the password. Enter is left to you. Blocks until it is typed.
+pub fn type_login(previous: isize, username: &str, password: &str) -> Result<()> {
+    let window = window_selector(&format_address(previous));
+    Hyprland::connect()?.dispatch(&format!("hl.dsp.focus({{ window = {window} }})"))?;
+    thread::sleep(PASTE_DELAY);
+    for keys in login_keys(username, password) {
+        // A password must never land in a window that took the keyboard since.
+        ensure!(foreground_window() == previous, "another window took the keyboard");
+        press(keys)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Keys<'a> {
+    Text(&'a str),
+    Tab,
+}
+
+fn login_keys<'a>(username: &'a str, password: &'a str) -> Vec<Keys<'a>> {
+    match username {
+        "" => vec![Keys::Text(password)],
+        _ => vec![Keys::Text(username), Keys::Tab, Keys::Text(password)],
+    }
+}
+
+/// Types with wtype. Text goes in through its input, since a command line
+/// shows in every user's process list.
+fn press(keys: Keys) -> Result<()> {
+    let mut wtype = Command::new("wtype");
+    let text = match keys {
+        Keys::Text(text) => {
+            wtype.arg("-");
+            text
+        }
+        Keys::Tab => {
+            wtype.args(["-k", "Tab"]);
+            ""
+        }
+    };
+    let mut typing = wtype.stdin(Stdio::piped()).spawn().context("wtype would not start")?;
+    typing.stdin.take().context("wtype takes no input")?.write_all(text.as_bytes())?;
+    let status = typing.wait()?;
+    ensure!(status.success(), "wtype failed ({status})");
+    Ok(())
+}
+
 fn is_terminal(class: &str) -> bool {
     let class = class.to_lowercase();
     TERMINAL_CLASSES.contains(&class.as_str())
@@ -327,6 +383,12 @@ mod tests {
                 "reserved": [0, 0, 0, 0], "focused": true, "activeWorkspace": { "id": -1337, "name": "notes" }
             }
         ])
+    }
+
+    #[test]
+    fn a_login_is_typed_as_username_tab_password_and_never_enter() {
+        assert_eq!(login_keys("me", "hunter2"), [Keys::Text("me"), Keys::Tab, Keys::Text("hunter2")]);
+        assert_eq!(login_keys("", "hunter2"), [Keys::Text("hunter2")]);
     }
 
     #[test]

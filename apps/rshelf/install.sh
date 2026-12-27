@@ -70,7 +70,7 @@ Categories=Office;
 StartupWMClass=$name
 ENTRY
 
-if ! command -v bw >/dev/null; then
-    echo "Note: bw (Bitwarden's command line tool) is not installed; rShelf needs it to change anime on AniList."
+if ! command -v bws >/dev/null; then
+    echo "Note: bws (Bitwarden Secrets Manager's tool) is not installed; rShelf needs it to change anime on AniList."
 fi
 echo "Installed $program"

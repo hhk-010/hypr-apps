@@ -10,7 +10,7 @@ name = "rShelf"
 path = "src/main.rs"
 
 [dependencies]
-# AniList's access token, from Bitwarden through bw serve, as rTasks reads Todoist's.
+# AniList's access token, from Bitwarden Secrets Manager, as rTasks reads Todoist's.
 bitwarden = { path = "../../crates/bitwarden" }
 # Today's date in local time, for the dates a change of status sets.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }

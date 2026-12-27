@@ -32,19 +32,18 @@ links it into `~/.local/bin` and adds a desktop entry, so rShelf is in the app
 menu and the launcher. `./install.sh --uninstall` removes them. The window's
 class is `rShelf`, for a window rule or the dotfiles' `popup()`.
 
-Changing anime needs AniList's access token in Bitwarden, read through `bw
-serve` (Noctalia's Bitwarden plugin runs it; rShelf starts it if nothing
-answers). To make one, once:
+Changing anime needs AniList's access token in Bitwarden Secrets Manager, read
+with `bws`; [rTasks' README](../rtasks/README.md#the-token) says how to set
+that up. To make the token, once:
 
 1. On AniList, Settings → Developer → Create New Client, with the redirect URL
    `https://anilist.co/api/v2/oauth/pin`.
 2. Open `https://anilist.co/api/v2/oauth/authorize?client_id=<its id>&response_type=token`,
    approve, and copy the token shown.
-3. Save it in Bitwarden as an item named **AniList API token**: a Login with
-   the token as its password, or a Secure Note holding only the token.
+3. Save it in Secrets Manager as a secret named **AniList API token**.
 
 The token lasts a year. rShelf keeps it in memory only, and reads it again
-from Bitwarden once if AniList turns it down. A sync needs no token: the list is
+from Secrets Manager once if AniList turns it down. A sync needs no token: the list is
 public.
 
 ## Keys
@@ -99,8 +98,7 @@ rShelf: it uses the defaults and says what was wrong.
 | ------------------------- | ---------------------- | --------------------------------------------- |
 | `vault`                   | `~/projects/hhk-vault` | The vault whose `03 Library` is shown         |
 | `anilist.user`            | `hhk01`                | Whose AniList list a sync reads               |
-| `bitwarden.port`          | `8087`                 | `bw serve`'s port                             |
-| `bitwarden.anilist_item`  | `AniList API token`    | The Bitwarden item holding AniList's token    |
+| `bitwarden.anilist_item`  | `AniList API token`    | The secret in Secrets Manager with AniList's token |
 
 Covers are downloaded once and kept in `~/.cache/rShelf/covers`, through
 `crates/picture-cache` as rWalls keeps its thumbnails. Only an answer that is
@@ -121,7 +119,7 @@ development copy.
 | `src/keys.rs`       | What each key does (pure)                                      |
 | `src/footer.rs`     | The key hints                                                  |
 | `src/anilist.rs`    | AniList: the list, the sync, and saving one change             |
-| `src/worker.rs`     | The thread for AniList and Bitwarden                           |
+| `src/worker.rs`     | The thread for AniList                                         |
 | `src/covers.rs`     | The thread that fetches and shrinks covers, kept through `crates/picture-cache` |
 | `src/app.rs`        | The window: the grid, the status line, and the glue            |
 | `src/config.rs`, `src/paths.rs` | The config file, and where rShelf keeps its files, both through `crates/settings` |
@@ -133,6 +131,6 @@ cargo test -p rshelf
 RSHELF_VAULT=~/projects/hhk-vault cargo test -p rshelf -- --ignored
 ```
 
-AniList and `bw serve` are stood in for by `crates/fake-server`. The ignored
+AniList is stood in for by `crates/fake-server`. The ignored
 test reads every anime note in the real vault and checks that writing it back
 from its own values, as the sync does, changes not one byte.

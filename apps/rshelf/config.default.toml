@@ -9,8 +9,7 @@ vault = "~/projects/hhk-vault"
 user = "hhk01"
 
 [bitwarden]
-# Changing an anime goes to AniList, with the access token kept in this
-# Bitwarden item: a Login with the token as its password, or a Secure Note.
-# rShelf reads it through `bw serve` on this port, and keeps it in memory only.
-port = 8087
+# Changing an anime goes to AniList, with the access token kept in this secret
+# in Bitwarden Secrets Manager. rShelf reads it with bws, and keeps it in memory
+# only; the README says how to set that up.
 anilist_item = "AniList API token"

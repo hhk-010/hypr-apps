@@ -34,9 +34,8 @@ its own each time.
 
 rTasks is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or
 newer (`rustup update`): its window is drawn with GPUI, Zed's UI framework,
-which an older Rust cannot build. It reads the Todoist token from Bitwarden, so
-it also needs Bitwarden's command line tool, `bw`, logged in once with
-`bw login` (the vault may be locked; rTasks asks for the master password).
+which an older Rust cannot build. It reads the Todoist token from
+Bitwarden Secrets Manager with `bws`; see [The token](#the-token).
 
 GPUI draws on the graphics card through Vulkan, which any Mesa or NVIDIA driver
 provides.
@@ -74,23 +73,22 @@ development copy leaves the real ones alone.
 ## The token
 
 The Todoist API token (Todoist: Settings > Integrations > Developer) lives in
-Bitwarden, in an item named `Todoist API token`: a Login with the token as its
-password, or a Secure Note holding just the token. rTasks reads it through
-`bw serve`, Bitwarden's local API on `127.0.0.1:8087`:
+Bitwarden Secrets Manager, in a secret named `Todoist API token`. rTasks reads
+it with `bws` and never asks for a master password. To set that up, once:
 
-- Where something already runs `bw serve` (Noctalia's Bitwarden plugin
-  does), rTasks uses it. Where nothing does, rTasks starts it on the same
-  port, in the background, where it keeps running after rTasks closes.
-- A locked vault shows a line for the master password. It goes only to
-  `bw serve` on this machine, which then stays unlocked for everything that
-  uses it, until Bitwarden locks itself again.
-- A logged-out `bw` cannot be fixed from a window: rTasks says to run
-  `bw login` in a terminal.
-- An item added since `bw` last synced is found after one sync, which rTasks
-  asks for when the item is missing.
+1. In Bitwarden's web vault, switch to Secrets Manager (it needs an
+   organization; a free one is enough) and add the secret to a project.
+2. Make a machine account that can only read that project, and an access token
+   for it.
+3. Install `bws`, Bitwarden Secrets Manager's command line tool, and put the
+   access token in the desktop's keyring, which opens when you log in:
+
+   ```sh
+   secret-tool store --label="bws desktop" service bws account desktop
+   ```
 
 The token stays in memory only, never in a file. When Todoist turns it down
-(it was changed), rTasks reads it from Bitwarden again once.
+(it was changed), rTasks reads it from Secrets Manager again once.
 
 ## Config and cache
 
@@ -102,8 +100,7 @@ The token stays in memory only, never in a file. When Todoist turns it down
 
 | Option                     | Default               | What it does |
 | -------------------------- | --------------------- | ------------ |
-| `bitwarden.item`           | `"Todoist API token"` | The Bitwarden item that holds the token |
-| `bitwarden.port`           | `8087`                | The port `bw serve` listens on |
+| `bitwarden.item`           | `"Todoist API token"` | The secret in Secrets Manager that holds the token |
 | `lists.hidden_projects`    | `[]`                  | Projects left out of the lists, by id (the end of the project's address in Todoist); their tasks still show in labels, filters and search |
 
 A broken config never stops rTasks: the defaults stand in and the status line
@@ -202,17 +199,13 @@ not one each. If Todoist refuses one, the status line says why and the task
 goes back as it was. A due time set in a time zone of its own reads in local
 time.
 
-When Bitwarden turns out to be locked while a task or a search is being typed,
-the line is kept and the status line says so: Enter on a new task, or `r`
-afterwards, asks for the master password.
-
 ## How it is put together
 
 | File               | What it holds |
 | ------------------ | ------------- |
 | `src/main.rs`      | The flags, handing a start to the running copy, the window's options, and waiting for the worker on quit |
 | `src/app.rs`       | The window, drawn with GPUI: state, replies, keys and painting |
-| `src/worker.rs`    | The thread that does every call to Bitwarden and Todoist, and counts the changes quitting waits for |
+| `src/worker.rs`    | The thread that does every call to Todoist, and counts the changes quitting waits for |
 | `src/board.rs`     | Pure: the lists, a list's tasks in Todoist's order, search, a task's place and due date |
 | `src/changes.rs`   | Pure: ticks and changes to tasks not yet shown back by a load |
 | `src/entry.rs`     | Pure: what a new task's line says, the list open under it, and what is sent |
@@ -235,9 +228,8 @@ cargo clippy -p rtasks --all-targets -- -D warnings
 ```
 
 The tests need no Todoist account and no Bitwarden: `crates/fake-server` stands in
-for both on a local port and keeps what it was sent. They cover the API calls
-(paging, the token header, a turned-down token), reading the token from
-Bitwarden (a missing item, a locked vault, unlocking), the worker thread's
+for Todoist on a local port and keeps what it was sent. They cover the API calls
+(paging, the token header, a turned-down token, a missing secret), the worker thread's
 order of replies and its cache, and, without a window, the lists, their order,
 subtasks, search, due dates, the keys, how GPUI's key presses are read, what a
 new task's line says and lists, and every change the card makes.

@@ -23,6 +23,7 @@ use std::env;
 use std::rc::Rc;
 use std::time::Duration;
 
+use bitwarden::secrets::Secrets;
 use gpui::{AppContext, Bounds, Platform, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
 use crate::app::{Mode, TaskWindow, Worker};
@@ -32,7 +33,7 @@ use crate::worker::Setup;
 /// main window, which is `rTasks`.
 const ADD_APP_ID: &str = "rTasks-add";
 /// The longest quitting waits for changes still being sent, which may first
-/// have to read the token from Bitwarden.
+/// have to read the token from Secrets Manager.
 const FINISH_LIMIT: Duration = Duration::from_secs(10);
 
 fn main() {
@@ -68,8 +69,8 @@ fn main() {
         .unwrap_or_default();
     let setup = Setup {
         api: todoist::API.to_owned(),
-        bitwarden_port: config.bitwarden.port,
-        bitwarden_item: config.bitwarden.item.clone(),
+        secrets: Secrets::default(),
+        token_name: config.bitwarden.item.clone(),
         cache: paths::cache_file(),
     };
     // One wake-up waiting is enough: the window takes every reply when it wakes.

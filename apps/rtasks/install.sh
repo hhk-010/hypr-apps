@@ -4,8 +4,8 @@
 # --add) in the app menu and the launcher. Run it again after a change to
 # update the installed copy.
 #
-# rTasks reads the Todoist token through Bitwarden's command line tool; the
-# install says so when bw is missing, and installs rTasks all the same.
+# rTasks reads the Todoist token with bws, Bitwarden Secrets Manager's tool;
+# the install says so when bws is missing, and installs rTasks all the same.
 #
 # --download installs the newest build from GitHub instead of building here.
 #
@@ -104,6 +104,6 @@ StartupWMClass=$name-add
 ENTRY
 
 echo "Installed $program"
-if ! command -v bw >/dev/null; then
-    echo "Bitwarden's command line tool (bw) was not found: rTasks reads the Todoist token with it." >&2
+if ! command -v bws >/dev/null; then
+    echo "bws (Bitwarden Secrets Manager's tool) was not found: rTasks reads the Todoist token with it." >&2
 fi

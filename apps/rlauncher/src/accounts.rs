@@ -1,17 +1,22 @@
 //! The Bitwarden vault and Todoist, for the pw and todo keywords, reached on a
 //! thread of their own as rTasks' worker does: the window sends a `Request`
 //! and the answer comes back as `UiEvent::Accounts`. The thread holds the
-//! Todoist token in memory and nowhere else, and reads it again once when
-//! Todoist turns it down. A password, username or code goes from `bw serve`
-//! straight onto the clipboard, so it never reaches the window.
+//! Todoist token, from Bitwarden Secrets Manager, in memory and nowhere else,
+//! and reads it again once when Todoist turns it down. A password, username
+//! or code goes from `bw serve` straight onto the clipboard or into the
+//! window it is typed in, so it never reaches rLauncher's window.
+//!
+//! While the vault is open any program on this machine can read it, so the
+//! thread closes it once pw has not been used for a while.
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use bitwarden::{Bitwarden, Field, Login, Token};
+use bitwarden::secrets::{self, Secrets, Token};
+use bitwarden::{Bitwarden, Field, Login};
 use chrono::NaiveDate;
 use todoist::{Task, Todoist};
 
@@ -28,6 +33,13 @@ pub enum Request {
         id: String,
         field: Field,
     },
+    /// Reads a login's username and password, to be typed once the window
+    /// has hidden.
+    ReadToType {
+        id: String,
+    },
+    /// Types the login read last into this window; 0 only forgets it.
+    TypeInto(isize),
     Unlock(String),
     Tasks,
     /// Ticks a task off.
@@ -43,6 +55,8 @@ pub enum Reply {
     Logins(Result<Vec<Login>, Trouble>),
     /// What was copied, to say so.
     Copied(Result<Field, Trouble>),
+    /// The login is read and waits for `TypeInto`.
+    ReadyToType(Result<(), Trouble>),
     Unlocked(Result<(), Trouble>),
     Tasks(Result<TaskList, Trouble>),
     Closed {
@@ -66,6 +80,8 @@ pub struct TaskList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
     Bitwarden(bitwarden::Problem),
+    /// Todoist's token could not be read.
+    Token(secrets::Problem),
     Todoist(todoist::Problem),
     Clipboard(String),
 }
@@ -80,6 +96,7 @@ impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Trouble::Bitwarden(problem) => problem.fmt(f),
+            Trouble::Token(problem) => problem.fmt(f),
             Trouble::Todoist(problem) => problem.fmt(f),
             Trouble::Clipboard(problem) => write!(f, "Not copied: {problem}"),
         }
@@ -89,6 +106,12 @@ impl fmt::Display for Trouble {
 impl From<bitwarden::Problem> for Trouble {
     fn from(problem: bitwarden::Problem) -> Self {
         Trouble::Bitwarden(problem)
+    }
+}
+
+impl From<secrets::Problem> for Trouble {
+    fn from(problem: secrets::Problem) -> Self {
+        Trouble::Token(problem)
     }
 }
 
@@ -129,7 +152,7 @@ impl TaskList {
 fn in_turn(mut waiting: Vec<Request>) -> Vec<Request> {
     let turn = |request: &Request| match request {
         Request::Configure(_) | Request::Unlock(_) => 0,
-        Request::Copy { .. } => 1,
+        Request::Copy { .. } | Request::ReadToType { .. } | Request::TypeInto(_) => 1,
         Request::Close { .. } | Request::Add(_) => 2,
         Request::Logins | Request::Tasks => 3,
     };
@@ -164,8 +187,21 @@ fn host_of(uri: &str) -> &str {
     host.strip_prefix("www.").unwrap_or(host)
 }
 
-/// How a secret reaches the clipboard: the real one, or a test's record.
 type CopySecret = Box<dyn Fn(&str, Duration) -> anyhow::Result<()> + Send>;
+type TypeLogin = Box<dyn Fn(isize, &str, &str) -> anyhow::Result<()> + Send>;
+
+/// How a secret leaves the thread: the real ways, or a test's record.
+struct Hands {
+    copy: CopySecret,
+    /// Types a username and a password into a window.
+    type_login: TypeLogin,
+}
+
+impl Hands {
+    fn real() -> Self {
+        Self { copy: Box::new(crate::clipboard::system::write_secret), type_login: Box::new(crate::window::type_login) }
+    }
+}
 
 /// The window's end of the thread.
 pub struct Accounts {
@@ -174,9 +210,8 @@ pub struct Accounts {
 
 impl Accounts {
     pub fn spawn(config: BitwardenConfig, ui: UiSender) -> Self {
-        let copy: CopySecret = Box::new(crate::clipboard::system::write_secret);
         let (requests, waiting) = channel();
-        let worker = Worker::new(config, todoist::API, copy);
+        let worker = Worker::new(config, Secrets::default(), todoist::API, Hands::real());
         thread::spawn(move || worker.serve(waiting, |reply| ui.send(UiEvent::Accounts(reply))));
         Self { requests }
     }
@@ -190,18 +225,32 @@ impl Accounts {
 struct Worker {
     config: BitwardenConfig,
     bitwarden: Bitwarden,
+    /// When the vault is closed, while it is open.
+    lock_at: Option<Instant>,
+    secrets: Secrets,
     api: String,
     token: Token,
-    copy: CopySecret,
+    hands: Hands,
+    /// The username and password read for `TypeInto`.
+    to_type: Option<(String, String)>,
 }
 
 impl Worker {
-    fn new(config: BitwardenConfig, api: &str, copy: CopySecret) -> Self {
-        Self { bitwarden: Bitwarden::new(config.port), config, api: api.to_owned(), token: Token::default(), copy }
+    fn new(config: BitwardenConfig, secrets: Secrets, api: &str, hands: Hands) -> Self {
+        Self {
+            bitwarden: Bitwarden::new(config.port),
+            config,
+            lock_at: None,
+            secrets,
+            api: api.to_owned(),
+            token: Token::default(),
+            hands,
+            to_type: None,
+        }
     }
 
     fn serve(mut self, requests: Receiver<Request>, reply: impl Fn(Reply)) {
-        while let Ok(first) = requests.recv() {
+        while let Some(first) = self.next(&requests) {
             let waiting = std::iter::once(first).chain(requests.try_iter()).collect();
             for request in in_turn(waiting) {
                 if let Some(answer) = self.handle(request) {
@@ -209,6 +258,32 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// The next request, closing the vault if its time comes first. `None`
+    /// once the window is gone.
+    fn next(&mut self, requests: &Receiver<Request>) -> Option<Request> {
+        while let Some(at) = self.lock_at {
+            match requests.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(request) => return Some(request),
+                Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) => {
+                    self.bitwarden.lock();
+                    (self.lock_at, self.to_type) = (None, None);
+                }
+            }
+        }
+        requests.recv().ok()
+    }
+
+    /// The vault answered, so it is open: it closes this long from now.
+    fn vault_used<T>(&mut self, answer: Result<T, bitwarden::Problem>) -> Result<T, Trouble> {
+        if answer.is_ok() {
+            // At least a minute, or it would close before a login is chosen.
+            let minutes = self.config.lock_after_minutes.max(1);
+            self.lock_at = Some(Instant::now() + Duration::from_secs(minutes.saturating_mul(60)));
+        }
+        Ok(answer?)
     }
 
     fn handle(&mut self, request: Request) -> Option<Reply> {
@@ -223,9 +298,30 @@ impl Worker {
                 self.config = config;
                 return None;
             }
-            Request::Logins => Reply::Logins(self.bitwarden.logins().map_err(Trouble::from)),
+            Request::Logins => {
+                let logins = self.bitwarden.logins();
+                Reply::Logins(self.vault_used(logins))
+            }
             Request::Copy { id, field } => Reply::Copied(self.copy_field(&id, field).map(|()| field)),
-            Request::Unlock(password) => Reply::Unlocked(self.bitwarden.unlock(&password).map_err(Trouble::from)),
+            Request::ReadToType { id } => Reply::ReadyToType(self.read_to_type(&id)),
+            Request::TypeInto(window) => {
+                let (username, password) = self.to_type.take()?;
+                if window != 0
+                    && let Err(problem) = (self.hands.type_login)(window, &username, &password)
+                {
+                    crate::log::warn(format!("typing a login: {problem:#}"));
+                }
+                return None;
+            }
+            Request::Unlock(password) => {
+                let unlocked = self.bitwarden.unlock(&password);
+                if unlocked.is_ok() {
+                    // For logins saved elsewhere since; offline, the vault as
+                    // it was last is still worth having.
+                    let _ = self.bitwarden.sync();
+                }
+                Reply::Unlocked(self.vault_used(unlocked))
+            }
             Request::Tasks => Reply::Tasks(self.tasks()),
             Request::Close { id } => {
                 let outcome = self.todoist(|todoist| todoist.close(&id));
@@ -238,10 +334,23 @@ impl Worker {
         })
     }
 
-    fn copy_field(&self, id: &str, field: Field) -> Result<(), Trouble> {
-        let value = self.bitwarden.field(id, field)?;
+    fn copy_field(&mut self, id: &str, field: Field) -> Result<(), Trouble> {
+        let value = self.bitwarden.field(id, field);
+        let value = self.vault_used(value)?;
         let keep_for = Duration::from_secs(self.config.clear_after_seconds);
-        (self.copy)(&value, keep_for).map_err(|problem| Trouble::Clipboard(format!("{problem:#}")))
+        (self.hands.copy)(&value, keep_for).map_err(|problem| Trouble::Clipboard(format!("{problem:#}")))
+    }
+
+    /// A login with no username is typed as its password alone.
+    fn read_to_type(&mut self, id: &str) -> Result<(), Trouble> {
+        let password = self.bitwarden.field(id, Field::Password);
+        let password = self.vault_used(password)?;
+        let username = match self.bitwarden.field(id, Field::Username) {
+            Err(bitwarden::Problem::Said(_)) => String::new(),
+            username => username?,
+        };
+        self.to_type = Some((username, password));
+        Ok(())
     }
 
     fn tasks(&mut self) -> Result<TaskList, Trouble> {
@@ -251,12 +360,12 @@ impl Worker {
         Ok(TaskList { tasks, projects })
     }
 
-    /// Calls Todoist with the token from the vault (see [`Token::with`] for
-    /// when it is read again).
+    /// Calls Todoist with the token from Secrets Manager (see
+    /// [`Token::with`] for when it is read again).
     fn todoist<T>(&mut self, call: impl Fn(&Todoist) -> Result<T, todoist::Problem>) -> Result<T, Trouble> {
         let refused = |problem: &todoist::Problem| matches!(problem, todoist::Problem::Refused);
         let api = &self.api;
-        Ok(self.token.with(&self.bitwarden, &self.config.todoist_item, refused, |token| {
+        Ok(self.token.with(&self.secrets, &self.config.todoist_item, refused, |token| {
             call(&Todoist::at(api, token.to_owned()))
         })??)
     }
@@ -275,27 +384,44 @@ mod tests {
         BitwardenConfig { port, ..BitwardenConfig::default() }
     }
 
-    fn no_copy() -> CopySecret {
-        Box::new(|_, _| panic!("nothing should be copied"))
+    fn no_hands() -> Hands {
+        Hands {
+            copy: Box::new(|_, _| panic!("nothing should be copied")),
+            type_login: Box::new(|_, _, _| panic!("nothing should be typed")),
+        }
     }
 
-    fn token_list() -> serde_json::Value {
-        json!({ "success": true, "data": { "data": [{ "name": "Todoist API token", "notes": "t0k" }] } })
+    /// Secrets Manager with the Todoist token, and how often it was read.
+    fn secrets() -> (Secrets, Arc<Mutex<usize>>) {
+        let reads = Arc::new(Mutex::new(0));
+        let count = Arc::clone(&reads);
+        let secrets = Secrets::read_by(move |name| {
+            assert_eq!(name, "Todoist API token");
+            *count.lock().unwrap() += 1;
+            Ok("t0k".to_owned())
+        });
+        (secrets, reads)
+    }
+
+    fn no_secrets() -> Secrets {
+        Secrets::read_by(|name| panic!("{name} should not be read"))
+    }
+
+    fn field(value: &str) -> Canned {
+        Canned::json(200, json!({ "success": true, "data": { "object": "string", "data": value } }))
     }
 
     #[test]
     fn a_copied_field_goes_from_the_vault_to_the_clipboard_and_is_kept_for_a_while() {
-        let vault = FakeServer::start(vec![Canned::json(
-            200,
-            json!({ "success": true, "data": { "object": "string", "data": "hunter2" } }),
-        )]);
+        let vault = FakeServer::start(vec![field("hunter2")]);
         let copied = Arc::new(Mutex::new(Vec::new()));
         let record = Arc::clone(&copied);
-        let copy: CopySecret = Box::new(move |text, keep_for| {
+        let copy = Box::new(move |text: &str, keep_for| {
             record.lock().unwrap().push((text.to_owned(), keep_for));
             Ok(())
         });
-        let mut worker = Worker::new(config(vault.port()), "http://unused", copy);
+        let hands = Hands { copy, ..no_hands() };
+        let mut worker = Worker::new(config(vault.port()), no_secrets(), "http://unused", hands);
         let reply = worker.handle(Request::Copy { id: "a1".into(), field: Field::Password });
         assert!(matches!(reply, Some(Reply::Copied(Ok(Field::Password)))), "{reply:?}");
         assert_eq!(*copied.lock().unwrap(), [("hunter2".to_owned(), Duration::from_secs(30))]);
@@ -303,24 +429,71 @@ mod tests {
     }
 
     #[test]
+    fn a_login_is_read_first_and_typed_only_when_told_into_which_window() {
+        let nameless =
+            Canned::json(400, json!({ "success": false, "message": "No username available for this login." }));
+        let vault =
+            FakeServer::start(vec![field("hunter2"), field("me"), field("p2"), field("me2"), field("p3"), nameless]);
+        let typed = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&typed);
+        let type_login = Box::new(move |window, username: &str, password: &str| {
+            record.lock().unwrap().push((window, username.to_owned(), password.to_owned()));
+            Ok(())
+        });
+        let hands = Hands { type_login, ..no_hands() };
+        let mut worker = Worker::new(config(vault.port()), no_secrets(), "http://unused", hands);
+        // The second is for no window, so it is only forgotten.
+        for (id, window) in [("a", 7), ("b", 0), ("c", 8)] {
+            let reply = worker.handle(Request::ReadToType { id: id.into() });
+            assert!(matches!(reply, Some(Reply::ReadyToType(Ok(())))), "{reply:?}");
+            assert!(worker.handle(Request::TypeInto(window)).is_none());
+            assert_eq!(worker.to_type, None);
+        }
+        assert!(worker.handle(Request::TypeInto(9)).is_none(), "nothing is left to type");
+        let expected = [(7, "me".to_owned(), "hunter2".to_owned()), (8, String::new(), "p3".to_owned())];
+        assert_eq!(*typed.lock().unwrap(), expected);
+    }
+
+    #[test]
+    fn the_vault_is_closed_once_pw_has_not_been_used_for_a_while() {
+        let done = || Canned::json(200, json!({ "success": true, "data": {} }));
+        let vault = FakeServer::start(vec![done(), done(), done()]);
+        let mut worker = Worker::new(config(vault.port()), no_secrets(), "http://unused", no_hands());
+        assert!(matches!(worker.handle(Request::Unlock("pw".into())), Some(Reply::Unlocked(Ok(())))));
+        let left = worker.lock_at.expect("an open vault has a time to close").duration_since(Instant::now());
+        assert!(left > Duration::from_secs(9 * 60) && left <= Duration::from_secs(10 * 60), "{left:?}");
+        worker.lock_at = Some(Instant::now());
+        let (sender, requests) = channel();
+        let later = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            sender.send(Request::Tasks).unwrap();
+        });
+        assert!(matches!(worker.next(&requests), Some(Request::Tasks)));
+        later.join().unwrap();
+        assert_eq!(worker.lock_at, None);
+        let asked: Vec<_> = vault.requests().into_iter().map(|request| request.target).collect();
+        assert_eq!(asked, ["/unlock", "/sync", "/lock"]);
+    }
+
+    #[test]
     fn a_locked_vault_is_said_to_be_locked() {
         let vault =
             FakeServer::start(vec![Canned::json(400, json!({ "success": false, "message": "Vault is locked." }))]);
-        let mut worker = Worker::new(config(vault.port()), "http://unused", no_copy());
+        let mut worker = Worker::new(config(vault.port()), no_secrets(), "http://unused", no_hands());
         let Some(Reply::Logins(Err(trouble))) = worker.handle(Request::Logins) else { panic!("no logins reply") };
         assert!(trouble.is_locked());
     }
 
     #[test]
     fn tasks_come_with_their_projects_names_and_the_token_is_read_once() {
-        let vault = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let (secrets, reads) = secrets();
         let todoist = FakeServer::start(vec![
             Canned::json(200, json!({ "projects": [{ "id": "p1", "name": "Home" }] })),
             Canned::json(200, json!({ "results": [{ "id": "1", "content": "Pay rent", "project_id": "p1" }] })),
             Canned::json(200, json!({})),
         ]);
         let api = format!("http://127.0.0.1:{}", todoist.port());
-        let mut worker = Worker::new(config(vault.port()), &api, no_copy());
+        let mut worker = Worker::new(config(0), secrets, &api, no_hands());
         let Some(Reply::Tasks(Ok(list))) = worker.handle(Request::Tasks) else { panic!("no tasks") };
         assert_eq!(list.tasks[0].content, "Pay rent");
         assert_eq!(list.projects["p1"], "Home");
@@ -328,7 +501,7 @@ mod tests {
             panic!("no closed reply")
         };
         assert_eq!((id.as_str(), outcome), ("1", Ok(())));
-        assert_eq!(vault.requests().len(), 1);
+        assert_eq!(*reads.lock().unwrap(), 1);
         let calls: Vec<_> = todoist.requests().into_iter().map(|request| (request.method, request.target)).collect();
         assert_eq!(calls[2], ("POST".to_owned(), "/tasks/1/close".to_owned()));
         assert!(todoist.requests().iter().all(|request| request.header("authorization") == Some("Bearer t0k")));
@@ -336,21 +509,21 @@ mod tests {
 
     #[test]
     fn a_turned_down_token_is_read_again_once() {
-        let vault = FakeServer::start(vec![Canned::json(200, token_list()), Canned::json(200, token_list())]);
+        let (secrets, reads) = secrets();
         let todoist = FakeServer::start(vec![
             Canned::json(200, json!({ "id": "9", "content": "first" })),
             Canned::json(401, json!({})),
             Canned::json(200, json!({ "id": "10", "content": "second" })),
         ]);
         let api = format!("http://127.0.0.1:{}", todoist.port());
-        let mut worker = Worker::new(config(vault.port()), &api, no_copy());
+        let mut worker = Worker::new(config(0), secrets, &api, no_hands());
         assert!(matches!(worker.handle(Request::Add("first".into())), Some(Reply::Added { outcome: Ok(_), .. })));
         let Some(Reply::Added { text, outcome: Ok(task) }) = worker.handle(Request::Add("second tomorrow".into()))
         else {
             panic!("not added after the token was read again")
         };
         assert_eq!((text.as_str(), task.content.as_str()), ("second tomorrow", "second"));
-        assert_eq!(vault.requests().len(), 2);
+        assert_eq!(*reads.lock().unwrap(), 2);
         let sent: serde_json::Value = serde_json::from_str(&todoist.requests()[2].body).unwrap();
         assert_eq!(sent, json!({ "text": "second tomorrow" }));
     }
@@ -420,11 +593,11 @@ mod tests {
 
     #[test]
     fn a_new_config_needs_no_reply() {
-        let vault = FakeServer::start(vec![Canned::json(200, token_list())]);
-        let mut worker = Worker::new(config(vault.port()), "http://unused", no_copy());
+        let (secrets, _) = secrets();
+        let mut worker = Worker::new(config(0), secrets, "http://unused", no_hands());
         assert_eq!(worker.todoist(|_| Ok(())), Ok(()));
         assert!(worker.token.is_known());
-        let changed = BitwardenConfig { todoist_item: "Other".into(), ..config(vault.port()) };
+        let changed = BitwardenConfig { todoist_item: "Other".into(), ..config(0) };
         assert!(worker.handle(Request::Configure(changed)).is_none());
         assert!(!worker.token.is_known());
     }

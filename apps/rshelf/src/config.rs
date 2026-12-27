@@ -25,8 +25,10 @@ pub struct AniList {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bitwarden {
-    pub port: u16,
     pub anilist_item: String,
+    /// `bw serve`'s port, from before the token was in Secrets Manager. Not
+    /// used, but a file that still has it must not be turned down.
+    port: Option<u16>,
 }
 
 impl Default for Config {
@@ -43,7 +45,7 @@ impl Default for AniList {
 
 impl Default for Bitwarden {
     fn default() -> Self {
-        Self { port: 8087, anilist_item: "AniList API token".to_owned() }
+        Self { anilist_item: "AniList API token".to_owned(), port: None }
     }
 }
 
@@ -87,13 +89,16 @@ mod tests {
     fn a_partial_file_keeps_the_defaults_for_the_rest() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.toml");
-        fs::write(&path, "[bitwarden]\nport = 9000\n").unwrap();
+        fs::write(&path, "[anilist]\nuser = \"me\"\n").unwrap();
         let (config, problem) = load(&path);
-        assert_eq!(
-            (config.bitwarden.port, config.bitwarden.anilist_item.as_str(), problem),
-            (9000, "AniList API token", None)
-        );
-        assert_eq!((config.vault, config.anilist), (Config::default().vault, AniList::default()));
+        assert_eq!((config.anilist.user.as_str(), problem), ("me", None));
+        assert_eq!((config.vault, config.bitwarden), (Config::default().vault, Bitwarden::default()));
+    }
+
+    #[test]
+    fn a_file_from_before_secrets_manager_is_still_read() {
+        let old = "[bitwarden]\nport = 8087\nanilist_item = \"Mine\"\n";
+        assert_eq!(settings::parse::<Config>(old).unwrap().bitwarden.anilist_item, "Mine");
     }
 
     #[test]

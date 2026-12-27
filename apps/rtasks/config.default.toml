@@ -3,13 +3,10 @@
 # says so in the status line.
 
 [bitwarden]
-# The Bitwarden item that holds the Todoist API token (Todoist: Settings >
-# Integrations > Developer): a Login with the token as its password, or a
-# Secure Note holding just the token.
+# The secret in Bitwarden Secrets Manager that holds the Todoist API token
+# (Todoist: Settings > Integrations > Developer). rTasks reads it with bws; the
+# README says how to set that up.
 item = "Todoist API token"
-# The port `bw serve` listens on. Noctalia's Bitwarden plugin uses 8087; where
-# nothing runs `bw serve`, rTasks starts it on this port.
-port = 8087
 
 [lists]
 # Projects left out of the lists down the side, by id: the end of the

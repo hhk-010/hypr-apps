@@ -290,34 +290,44 @@ run = "python3 ~/projects/hhk-vault/.claude/scripts/expenses.py add \"$(date +%F
 ## Passwords and tasks
 
 `pw` searches your Bitwarden vault and `todo` your Todoist tasks.
-Both go through `bw serve`, the Bitwarden CLI's local API, on the port set
-under `[bitwarden]`; rLauncher starts it there if nothing answers, though
-Noctalia's Bitwarden plugin normally runs it already. A locked vault turns the
-search bar into a masked line for the master password, and `Enter` sends it
-to `bw serve` and nowhere else.
+The vault is reached through `bw serve`, the Bitwarden CLI's local API, on the
+port set under `[bitwarden]`; rLauncher starts it if nothing answers (log in
+once with `bw login`). A locked vault turns the search bar into a masked line
+for the master password, and `Enter` sends it to `bw serve` and nowhere else.
+While the vault is open any program on this machine can read it, so rLauncher
+closes it `lock_after_minutes` after `pw` was last used, and when it quits.
 
 | Keys            | In `pw`                 | In `todo`                                  |
 | --------------- | ----------------------- | ------------------------------------------ |
 | `Enter`         | Copy the password       | Tick the task off                          |
 | `Ctrl + Enter`  | Copy the username       | Open the task in rTasks                    |
 | `Shift + Enter` | Copy the one-time code  | Add what you typed as a new task           |
+| `Alt + Enter`   | Type the login          |                                            |
 
 A login is found by its name, username or web address. A copy closes the
 window; it is marked private, so rLauncher's own history and other clipboard
 managers that respect the mark leave it out, and it is taken off the clipboard
 after `clear_after_seconds` unless something else was copied since.
 
+`Alt + Enter` hides rLauncher and types the username, `Tab` and the password
+into the window it was opened from, with `wtype`, so click the username box
+first. It does not press `Enter`, and types nothing if another window takes the
+keyboard.
+
 `todo` lists every open task, and with nothing typed the ones due today or
 overdue. Ticking one off or adding one keeps the window open for the next. A
 new task is read the way Todoist's quick add reads it, so `call mum tomorrow
-#Home` lands in Home with a date. The Todoist token is read from the vault
-item named by `todoist_item`, as rTasks does, and is kept in memory only.
+#Home` lands in Home with a date. The Todoist token is read from the
+secret `todoist_item` in Bitwarden Secrets Manager, as rTasks does (its README
+says how to set that up), and is kept in memory only. It needs no master
+password.
 
 ```toml
 [bitwarden]
 port = 8087
-todoist_item = "Todoist API token"
+lock_after_minutes = 10
 clear_after_seconds = 30
+todoist_item = "Todoist API token"
 ```
 
 ## Clipboard history

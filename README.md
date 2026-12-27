@@ -35,10 +35,11 @@ needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
 status line, dialogs and window that rPDF and rView share, whose egui half
 rShelf draws with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
 GPUI (rTasks, rServers, rProjects, rKeys, rWalls).
-[crates/bitwarden](crates/bitwarden/) and [crates/todoist](crates/todoist/) are
-rTasks' clients for `bw serve` and Todoist, which rLauncher's `pw` and `todo`
-keywords use too, and rShelf reads its AniList token through the first; [crates/fake-server](crates/fake-server/) stands in for both
-in their tests. [crates/resident](crates/resident/) is the socket to the one
+[crates/bitwarden](crates/bitwarden/) reads the apps' API tokens from Bitwarden
+Secrets Manager (rTasks, rShelf, rLauncher) and the vault through `bw serve`
+(rLauncher's `pw`); [crates/todoist](crates/todoist/) is Todoist's client, for rTasks and
+rLauncher's `todo`; [crates/fake-server](crates/fake-server/) stands in for `bw serve`, Todoist and
+AniList in their tests. [crates/resident](crates/resident/) is the socket to the one
 running copy that rAgents, rDictate, rTasks, rServers, rProjects, rKeys and
 rWalls each keep, [crates/hyprland](crates/hyprland/) is Hyprland's sockets, for
 rLauncher, rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate,

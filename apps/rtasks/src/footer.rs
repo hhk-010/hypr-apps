@@ -25,8 +25,6 @@ pub enum Context {
     ChoosingInCard,
     /// Choosing its labels, of which it can have many.
     Labelling,
-    /// Typing Bitwarden's master password.
-    Unlocking,
 }
 
 pub fn hints(context: Context) -> Vec<Hint> {
@@ -72,7 +70,6 @@ pub fn hints(context: Context) -> Vec<Hint> {
         Context::Describing => vec![("Enter", "save"), ("Shift+Enter", "new line"), ("Esc", "cancel")],
         Context::ChoosingInCard => vec![("Enter", "save"), ("Ctrl+j k", "move"), ("Esc", "cancel")],
         Context::Labelling => vec![("Enter", "add or remove"), ("Ctrl+j k", "move"), ("Esc", "done")],
-        Context::Unlocking => vec![("Enter", "unlock Bitwarden"), ("Esc", "cancel")],
     }
 }
 
@@ -105,7 +102,6 @@ mod tests {
             Context::Describing,
             Context::ChoosingInCard,
             Context::Labelling,
-            Context::Unlocking,
         ] {
             let keys = keys(context);
             assert_eq!(keys.first(), Some(&"Enter"), "{context:?}");

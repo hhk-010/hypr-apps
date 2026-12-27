@@ -92,7 +92,7 @@ pub enum Problem {
 impl std::fmt::Display for Problem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Problem::Refused => write!(f, "AniList turned the token down; put a new one in Bitwarden"),
+            Problem::Refused => write!(f, "AniList turned the token down; put a new one in Bitwarden Secrets Manager"),
             Problem::Said(message) => write!(f, "{message}"),
         }
     }

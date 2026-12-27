@@ -56,23 +56,12 @@ pub enum Mode {
     AddOnly,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LineKind {
-    Search,
-    Password,
-}
-
-type TypedLine = viewer::keys::TypedLine<LineKind>;
+/// The search being typed, the only line at the bottom that takes words.
+type TypedLine = viewer::keys::TypedLine<()>;
 
 enum Message {
     Note(String),
     Problem(String),
-}
-
-/// What to try again once Bitwarden is unlocked.
-enum AfterUnlock {
-    Load,
-    Add(Entry),
 }
 
 /// A task as one row shows it.
@@ -123,7 +112,8 @@ pub struct TaskWindow {
     /// A change Todoist accepted is still to be shown back by a load, which
     /// waits for the last answer of the run.
     load_owed: bool,
-    after_unlock: Option<AfterUnlock>,
+    /// The task sent and not yet answered, to type on if it is refused.
+    adding: Option<Entry>,
     /// `--task`: the task to show selected once it is among the tasks.
     wanted_task: Option<String>,
     rows_on_screen: usize,
@@ -190,7 +180,7 @@ impl TaskWindow {
             message: config_problem.map(Message::Problem),
             changes: Changes::default(),
             load_owed: false,
-            after_unlock: None,
+            adding: None,
             wanted_task,
             rows_on_screen: 10,
             focus,
@@ -261,7 +251,6 @@ impl TaskWindow {
             Reply::LoadFailed(_) if self.mode == Mode::AddOnly => {}
             Reply::LoadFailed(trouble) => {
                 self.loading = false;
-                self.unlock_if_locked(&trouble, AfterUnlock::Load);
                 self.trouble = Some(trouble);
             }
             Reply::Closed { id, result } => {
@@ -269,7 +258,7 @@ impl TaskWindow {
                 match result {
                     Ok(()) => self.load_after_changes(true),
                     Err(trouble) => {
-                        self.problem(format!("Couldn't tick the task off: {trouble}"), &trouble);
+                        self.message = Some(Message::Problem(format!("Couldn't tick the task off: {trouble}")));
                         // An earlier change may have left its load to this answer.
                         self.load_after_changes(false);
                     }
@@ -286,13 +275,13 @@ impl TaskWindow {
                         }
                         _ => format!("Couldn't change the {}: {trouble}", what_changed(&change)),
                     };
-                    self.problem(why, trouble);
+                    self.message = Some(Message::Problem(why));
                 }
                 // Todoist's own answer, also to undo a change it refused.
                 self.load_after_changes(true);
             }
             Reply::Added(Ok(task)) => {
-                self.after_unlock = None;
+                self.adding = None;
                 self.message = Some(Message::Note(self.added_text(&task)));
                 match self.mode {
                     Mode::AddOnly => window.remove_window(),
@@ -300,31 +289,13 @@ impl TaskWindow {
                 }
             }
             Reply::Added(Err(trouble)) => {
-                let entry = match self.after_unlock.take() {
-                    Some(AfterUnlock::Add(entry)) => entry,
-                    _ => Entry::default(),
+                let entry = self.adding.take().unwrap_or_default();
+                let why = match entry.reading(&self.board.names).date {
+                    Some(date) if is_unreadable(&trouble) => format!("Todoist can't read “{date}” as a date"),
+                    _ => format!("Couldn't add the task: {trouble}"),
                 };
-                if trouble.is_locked() {
-                    self.unlock_if_locked(&trouble, AfterUnlock::Add(entry));
-                } else {
-                    let why = match entry.reading(&self.board.names).date {
-                        Some(date) if is_unreadable(&trouble) => format!("Todoist can't read “{date}” as a date"),
-                        _ => format!("Couldn't add the task: {trouble}"),
-                    };
-                    self.message = Some(Message::Problem(why));
-                    self.entry = Some(entry);
-                }
-            }
-            Reply::Unlocked(Ok(())) => {
-                self.message = None;
-                match self.after_unlock.take() {
-                    Some(AfterUnlock::Add(entry)) => self.add(entry),
-                    Some(AfterUnlock::Load) | None => self.load(),
-                }
-            }
-            Reply::Unlocked(Err(trouble)) => {
-                self.message = Some(Message::Problem(trouble.to_string()));
-                self.line = Some(TypedLine::new(LineKind::Password));
+                self.message = Some(Message::Problem(why));
+                self.entry = Some(entry);
             }
         }
     }
@@ -337,31 +308,6 @@ impl TaskWindow {
         self.load_owed |= wanted;
         if self.load_owed && !self.changes.waiting() {
             self.load();
-        }
-    }
-
-    fn problem(&mut self, text: String, trouble: &Trouble) {
-        self.message = Some(Message::Problem(text));
-        self.unlock_if_locked(trouble, AfterUnlock::Load);
-    }
-
-    /// A locked vault asks for the master password, unless a line is being
-    /// typed: replacing it would lose a task half typed. That line's own
-    /// Enter, or `r` after it, comes back here.
-    fn unlock_if_locked(&mut self, trouble: &Trouble, then: AfterUnlock) {
-        if !trouble.is_locked() {
-            return;
-        }
-        match self.line.as_ref().map(|line| line.kind) {
-            Some(LineKind::Password) => {}
-            None if !self.typing() => {
-                self.after_unlock = Some(then);
-                self.line = Some(TypedLine::new(LineKind::Password));
-            }
-            _ => {
-                self.message =
-                    Some(Message::Problem("Bitwarden is locked: press r after this line to unlock it.".to_owned()))
-            }
         }
     }
 
@@ -378,7 +324,7 @@ impl TaskWindow {
             return;
         };
         self.message = Some(Message::Note("Adding…".to_owned()));
-        self.after_unlock = Some(AfterUnlock::Add(entry));
+        self.adding = Some(entry);
         self.send(Request::Add(Box::new(sending)));
     }
 
@@ -423,7 +369,7 @@ impl TaskWindow {
 
     fn searching(&self) -> Option<&str> {
         match &self.line {
-            Some(line) if line.kind == LineKind::Search => Some(&line.text),
+            Some(line) => Some(&line.text),
             _ => Some(self.query.as_str()).filter(|query| !query.is_empty()),
         }
     }
@@ -485,15 +431,12 @@ impl TaskWindow {
         cx.notify();
     }
 
-    /// An edited config applies at once: Bitwarden's item is read where it now
-    /// says, the lists are loaded again to hide the projects it now names,
+    /// An edited config applies at once: the token is read from the secret it now
+    /// names, the lists are loaded again to hide the projects it now names,
     /// and the status line says it was read.
     fn read_config_again(&mut self) {
         let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
-        self.send(Request::Configure {
-            bitwarden_port: config.bitwarden.port,
-            bitwarden_item: config.bitwarden.item.clone(),
-        });
+        self.send(Request::Configure { token_name: config.bitwarden.item.clone() });
         self.config = config;
         self.loaded_at = None;
         self.message = Some(match problem {
@@ -574,7 +517,7 @@ impl TaskWindow {
 
     fn type_into_line(&mut self, input: Input, shown: &[Shown], window: &mut Window, cx: &mut Context<Self>) {
         // While searching, the list still moves under the line.
-        let searching = self.line.as_ref().is_some_and(|line| line.kind == LineKind::Search);
+        let searching = self.line.is_some();
         if searching {
             match input {
                 Input::Key(Key::Ctrl('j' | 'n') | Key::Down) => return self.act(Action::Move(1), shown, window),
@@ -586,27 +529,16 @@ impl TaskWindow {
         let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
         match outcome {
             LineOutcome::Typing => {
-                if line.kind == LineKind::Search {
-                    self.cursor = 0;
-                    self.scroll_to_cursor = true;
-                }
+                self.cursor = 0;
+                self.scroll_to_cursor = true;
             }
             LineOutcome::Cancelled => {
-                let line = self.line.take().expect("a line is open");
-                match line.kind {
-                    LineKind::Search => self.query.clear(),
-                    LineKind::Password => self.after_unlock = None,
-                }
+                self.line = None;
+                self.query.clear();
             }
             LineOutcome::Entered => {
                 let line = self.line.take().expect("a line is open");
-                match line.kind {
-                    LineKind::Search => self.query = line.text,
-                    LineKind::Password => {
-                        self.message = Some(Message::Note("Unlocking Bitwarden…".to_owned()));
-                        self.send(Request::Unlock { password: line.text });
-                    }
-                }
+                self.query = line.text;
             }
         }
     }
@@ -783,7 +715,7 @@ impl TaskWindow {
                 self.select_list((self.list_index() as isize + step as isize).rem_euclid(count) as usize);
             }
             Action::GoToList(number) => self.select_list(number - 1),
-            Action::Search => self.open_line(TypedLine { kind: LineKind::Search, text: self.query.clone() }),
+            Action::Search => self.open_line(TypedLine { kind: (), text: self.query.clone() }),
             Action::Add => {
                 self.message = None;
                 self.entry = Some(Entry::default());
@@ -1160,22 +1092,7 @@ impl TaskWindow {
         };
         let right = if self.loading { format!("{right}  syncing…") } else { right };
         if let Some(line) = &self.line {
-            // A failed add or a wrong password reopens the line; say why in front of it.
-            let problem = match &self.message {
-                Some(Message::Problem(problem)) => Some(problem),
-                _ => None,
-            };
-            let left = match line.kind {
-                LineKind::Search => format!("/{}", line.text),
-                LineKind::Password => {
-                    let again = match problem {
-                        Some(problem) => format!("{problem} Try again: "),
-                        None => "Bitwarden master password: ".to_owned(),
-                    };
-                    format!("{again}{}", "•".repeat(line.text.chars().count()))
-                }
-            };
-            return Status { left, colour: TEXT, typing: true, right };
+            return Status { left: format!("/{}", line.text), colour: TEXT, typing: true, right };
         }
         if let Some(message) = &self.message {
             let (left, colour) = match message {
@@ -1233,9 +1150,8 @@ impl TaskWindow {
                 };
             }
         }
-        match self.line.as_ref().map(|line| line.kind) {
-            Some(LineKind::Search) => Hints::Searching,
-            Some(LineKind::Password) => Hints::Unlocking,
+        match self.line {
+            Some(_) => Hints::Searching,
             None if has_rows => Hints::Tasks,
             None => Hints::Empty,
         }
@@ -1254,9 +1170,6 @@ impl TaskWindow {
         }
         if self.board.lists.is_empty() {
             let (text, colour) = match (&self.trouble, self.loading) {
-                (Some(trouble), _) if trouble.is_locked() => {
-                    ("Bitwarden is locked: type its master password below to read the Todoist token.".to_owned(), TEXT)
-                }
                 (Some(trouble), _) => (trouble.to_string(), PROBLEM),
                 (None, true) => ("Loading…".to_owned(), MUTED),
                 (None, false) => ("No projects, labels or filters".to_owned(), MUTED),

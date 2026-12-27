@@ -19,7 +19,9 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Bitwarden {
     pub item: String,
-    pub port: u16,
+    /// `bw serve`'s port, from before the token was in Secrets Manager. Not
+    /// used, but a file that still has it must not be turned down.
+    port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -30,7 +32,7 @@ pub struct Lists {
 
 impl Default for Bitwarden {
     fn default() -> Self {
-        Self { item: "Todoist API token".to_owned(), port: 8087 }
+        Self { item: "Todoist API token".to_owned(), port: None }
     }
 }
 
@@ -75,6 +77,15 @@ mod tests {
         let path = folder.path().join("config.toml");
         fs::write(&path, "[lists]\nhidden_projects = [\"abc\"]\n").unwrap();
         let (config, problem) = load(&path);
-        assert_eq!((config.lists.hidden_projects, config.bitwarden.port, problem), (vec!["abc".into()], 8087, None));
+        assert_eq!(
+            (config.lists.hidden_projects, config.bitwarden.item.as_str(), problem),
+            (vec!["abc".into()], "Todoist API token", None)
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_secrets_manager_is_still_read() {
+        let old = "[bitwarden]\nitem = \"Mine\"\nport = 8087\n";
+        assert_eq!(settings::parse::<Config>(old).unwrap().bitwarden.item, "Mine");
     }
 }

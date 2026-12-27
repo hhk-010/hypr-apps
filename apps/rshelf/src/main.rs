@@ -19,6 +19,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use bitwarden::secrets::Secrets;
+
 use crate::app::{Library, Threads};
 
 fn main() {
@@ -36,8 +38,8 @@ fn main() {
         let setup = worker::Setup {
             api: anilist::API.to_owned(),
             user: config.anilist.user.clone(),
-            bitwarden_port: config.bitwarden.port,
-            token_item: config.bitwarden.anilist_item.clone(),
+            secrets: Secrets::default(),
+            token_name: config.bitwarden.anilist_item.clone(),
             anime_folder: config.vault_folder().join("03 Library").join("Anime"),
         };
         let wake = cc.egui_ctx.clone();

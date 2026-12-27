@@ -2,7 +2,7 @@
 name = "bitwarden"
 version = "0.1.0"
 edition = "2024"
-description = "The Bitwarden vault through bw serve: the API tokens of rTasks, rLauncher and rShelf, and rLauncher's passwords."
+description = "Bitwarden: the vault through bw serve for rLauncher's passwords, and the apps' API tokens from Secrets Manager through bws."
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }

@@ -122,7 +122,7 @@ pub struct RLauncherApp {
     /// Counts the openings of the window, so a password that reaches the
     /// clipboard late closes only the opening that asked for it.
     opening: u64,
-    /// The opening that last asked the vault for something to copy.
+    /// The opening that last asked the vault for something to copy or type.
     copy_asked_in: Option<u64>,
     /// What a command said once it had worked, shown like `notice` but
     /// not as a warning.
@@ -437,7 +437,12 @@ impl RLauncherApp {
         } else if locked {
             // The query is the master password: it goes nowhere but bw serve.
         } else if self.mode == Mode::Launcher && pressed(ctx, Modifiers::ALT, Key::Enter) {
-            self.search_web(ctx);
+            // In pw what is typed is for the vault, never for a web search.
+            if self.launcher.account_scope() == Some(Scope::Passwords) {
+                self.type_login();
+            } else {
+                self.search_web(ctx);
+            }
         } else if pressed(ctx, Modifiers::CTRL, Key::Enter) {
             self.activate(ctx, Action::Secondary);
         } else if pressed(ctx, Modifiers::SHIFT, Key::Enter) {
@@ -522,6 +527,21 @@ impl RLauncherApp {
         self.services.accounts.send(AccountRequest::Copy { id: item.target.clone(), field });
     }
 
+    /// Has the selected login read, to be typed into the window rLauncher was
+    /// opened from once this one has hidden.
+    fn type_login(&mut self) {
+        let Some(item) = self.launcher.selected().filter(|item| item.kind == ItemKind::Login) else { return };
+        let id = item.target.clone();
+        self.clear_notice();
+        if !window::can_type() {
+            self.notice = Some("Typing a login needs wtype, which isn't installed".to_owned());
+            return;
+        }
+        self.told = Some("Asking the vault\u{2026}".to_owned());
+        self.copy_asked_in = Some(self.opening);
+        self.services.accounts.send(AccountRequest::ReadToType { id });
+    }
+
     fn close_task(&mut self, item: &Item) {
         if !self.sending_tasks.insert(item.target.clone()) {
             return;
@@ -592,6 +612,17 @@ impl RLauncherApp {
                 }
                 None
             }
+            // Only the opening that asked hides for it; a login read too late
+            // is forgotten.
+            AccountReply::ReadyToType(Ok(())) => {
+                let asked = self.window.shown && self.copy_asked_in == Some(self.opening);
+                if asked {
+                    self.hide(ctx);
+                }
+                let window = if asked { self.window.previous } else { 0 };
+                self.services.accounts.send(AccountRequest::TypeInto(window));
+                None
+            }
             AccountReply::Closed { id, outcome: Ok(()) } => {
                 let title = self.launcher.task_title(&id);
                 self.launcher.task_closed(&id);
@@ -609,6 +640,7 @@ impl RLauncherApp {
                 None
             }
             AccountReply::Copied(Err(trouble))
+            | AccountReply::ReadyToType(Err(trouble))
             | AccountReply::Closed { outcome: Err(trouble), .. }
             | AccountReply::Added { outcome: Err(trouble), .. } => {
                 if trouble.is_locked() {

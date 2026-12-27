@@ -1,18 +1,19 @@
-//! The Bitwarden vault through `bw serve`, the local API of Bitwarden's
-//! command line tool: rTasks' and rLauncher's Todoist token, rShelf's AniList
-//! token, and rLauncher's passwords.
-//! Nothing is written to disk: what is read lives in the caller's memory, a
-//! token in a [`Token`], which also decides when it is read again.
+//! Bitwarden, two ways: the vault with your logins, for rLauncher's `pw`, and
+//! in [`secrets`] the apps' API tokens from Secrets Manager.
 //!
-//! A token's item is a Login with the token as its password, or a Secure Note
-//! holding just the token. On Linux Noctalia's Bitwarden plugin normally runs
-//! `bw serve` already; where nothing does, the first call starts it, on the
-//! same port, so the vault stays unlocked for all of them. A locked vault is
-//! unlocked with the master password typed into the program, sent only to
-//! `bw serve` on this machine.
+//! The vault is reached through `bw serve`, the local API of Bitwarden's
+//! command line tool. While it is unlocked it answers any program on this
+//! machine, so whoever opens it here closes it again with
+//! [`Bitwarden::lock`]. It is started when nothing answers on the port, and
+//! ends with the program that started it. The master password is typed into
+//! that program and sent only to `bw serve` on this machine; what is read
+//! lives in the caller's memory.
 
+pub mod secrets;
+
+use std::cell::RefCell;
 use std::fmt;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,8 +34,6 @@ pub enum Problem {
     LoggedOut,
     NotRunning,
     NotInstalled,
-    /// No item by this name holds a token.
-    NoItem(String),
     /// What `bw serve` said, such as a wrong master password.
     Said(String),
 }
@@ -46,9 +45,6 @@ impl fmt::Display for Problem {
             Problem::LoggedOut => write!(f, "Bitwarden is logged out: run bw login in a terminal"),
             Problem::NotRunning => write!(f, "Bitwarden's bw serve isn't running and would not start"),
             Problem::NotInstalled => write!(f, "Bitwarden's command line tool (bw) isn't installed"),
-            Problem::NoItem(name) => {
-                write!(f, "No \"{name}\" item in Bitwarden: a Login with the token as its password, or a Secure Note")
-            }
             Problem::Said(message) => write!(f, "Bitwarden: {message}"),
         }
     }
@@ -134,6 +130,8 @@ struct ListedUri {
 pub struct Bitwarden {
     agent: ureq::Agent,
     port: u16,
+    /// The `bw serve` started here, if it was.
+    serve: RefCell<Option<Child>>,
 }
 
 impl Bitwarden {
@@ -147,17 +145,11 @@ impl Bitwarden {
         // plain HTTP, so a proxy in the environment must never see the calls.
         let config =
             ureq::Agent::config_builder().http_status_as_error(false).proxy(None).timeout_global(Some(timeout)).build();
-        Self { agent: config.into(), port }
+        Self { agent: config.into(), port, serve: RefCell::default() }
     }
 
     fn address(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.port)
-    }
-
-    /// The token kept in the item called `item`, starting `bw serve` first if
-    /// nothing answers.
-    pub fn token(&self, item: &str) -> Result<String, Problem> {
-        self.served(|bitwarden| bitwarden.find_token(item, false))
     }
 
     /// Every login in the vault, by name.
@@ -202,25 +194,19 @@ impl Bitwarden {
         }
     }
 
-    /// bw only sees an item added since its last sync, so a miss syncs once
-    /// and looks again.
-    fn find_token(&self, item: &str, synced: bool) -> Result<String, Problem> {
-        let request = self.agent.get(self.address("/list/object/items")).query("search", item);
-        let list: Value = self.answer(request.call())?;
-        if let Some(token) = token_in(&list, item) {
-            return Ok(token);
-        }
-        if synced {
-            return Err(Problem::NoItem(item.to_owned()));
-        }
-        let sync = self.agent.post(self.address("/sync")).config().timeout_global(Some(SYNC_TIMEOUT)).build();
-        self.answer::<IgnoredAny>(sync.send_empty())?;
-        self.find_token(item, true)
-    }
-
     pub fn unlock(&self, password: &str) -> Result<(), Problem> {
         let request = self.agent.post(self.address("/unlock"));
         self.answer::<IgnoredAny>(request.send_json(serde_json::json!({ "password": password }))).map(|_| ())
+    }
+
+    /// Closes the vault: `bw serve` forgets its key, and one started here ends.
+    pub fn lock(&self) {
+        // One that is not running has nothing open.
+        let _ = self.agent.post(self.address("/lock")).send_empty();
+        if let Some(mut serve) = self.serve.take() {
+            let _ = serve.kill();
+            let _ = serve.wait();
+        }
     }
 
     /// Reads `bw serve`'s answer, or says why there is none. A serve that is
@@ -240,27 +226,40 @@ impl Bitwarden {
         envelope_data(envelope)
     }
 
-    /// Starts `bw serve` in the background, where it outlives the program, and waits
-    /// until it answers.
+    /// Starts `bw serve` and waits until it answers. It is told to end with
+    /// the thread that starts it, so a program that quits or crashes never
+    /// leaves an open vault behind.
     fn start_serve(&self) -> Result<(), Problem> {
-        let mut command = Command::new("bw");
+        let mut command = Command::new("setpriv");
         command
-            .args(["serve", "--hostname", "127.0.0.1", "--port", &self.port.to_string()])
+            .args(["--pdeathsig", "TERM", "bw", "serve", "--hostname", "127.0.0.1", "--port", &self.port.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut serve = command.spawn().map_err(|_| Problem::NotInstalled)?;
-        // Waited for on a thread, so one that ends while this program runs
-        // (one that found the port taken) is not left behind as a zombie.
-        thread::spawn(move || serve.wait());
         let started = Instant::now();
-        while started.elapsed() < START_WAIT {
-            if self.agent.get(self.address("/status")).call().is_ok() {
-                return Ok(());
+        let mut answers = false;
+        while !answers && started.elapsed() < START_WAIT {
+            // One that ended, as when bw is missing or the port was just
+            // taken by another, gets a last look and no more waiting.
+            let ended = serve.try_wait().is_ok_and(|status| status.is_some());
+            answers = self.agent.get(self.address("/status")).call().is_ok();
+            if ended {
+                break;
             }
-            thread::sleep(Duration::from_millis(250));
+            if !answers {
+                thread::sleep(Duration::from_millis(250));
+            }
         }
-        Err(why_not_running())
+        if !answers {
+            let _ = serve.kill();
+            let _ = serve.wait();
+            return Err(why_not_running());
+        }
+        if let Some(mut earlier) = self.serve.replace(Some(serve)) {
+            let _ = earlier.wait();
+        }
+        Ok(())
     }
 }
 
@@ -293,17 +292,6 @@ fn why_not_running() -> Problem {
     }
 }
 
-/// The token in a `/list/object/items` answer: the item named exactly `item`,
-/// a Login's password or a Secure Note's text, trimmed.
-fn token_in(list: &Value, item: &str) -> Option<String> {
-    let items = list["data"].as_array()?;
-    items.iter().filter(|found| found["name"] == item).find_map(|found| {
-        let value = found["login"]["password"].as_str().or(found["notes"].as_str())?;
-        let value = value.trim();
-        (!value.is_empty()).then(|| value.to_owned())
-    })
-}
-
 /// The logins among the listed items, sorted by name; cards, notes and
 /// identities are left out.
 fn logins_in(items: Vec<ListedItem>) -> Vec<Login> {
@@ -325,60 +313,6 @@ fn logins_in(items: Vec<ListedItem>) -> Vec<Login> {
     logins
 }
 
-/// An API token read from the vault when first needed and then kept in
-/// memory only, by rLauncher, rTasks and rShelf alike.
-#[derive(Debug, Default)]
-pub struct Token(Option<String>);
-
-impl Token {
-    /// Calls `call` with the token, reading it from the item `item` first if
-    /// it is not known. A token the service turns down (`refused`) is
-    /// forgotten at once, so the next call reads the vault again rather than
-    /// sending it once more. One that was known before this call may have
-    /// been changed in the vault since, so it is read again at once and the
-    /// call tried a second time; one just read would only come back the same.
-    ///
-    /// The outer error is the vault's, the inner one the call's.
-    pub fn with<T, E>(
-        &mut self,
-        vault: &Bitwarden,
-        item: &str,
-        refused: impl Fn(&E) -> bool,
-        mut call: impl FnMut(&str) -> Result<T, E>,
-    ) -> Result<Result<T, E>, Problem> {
-        let was_known = self.0.is_some();
-        let outcome = call(self.read(vault, item)?);
-        if !outcome.as_ref().is_err_and(&refused) {
-            return Ok(outcome);
-        }
-        self.0 = None;
-        if !was_known {
-            return Ok(outcome);
-        }
-        let outcome = call(self.read(vault, item)?);
-        if outcome.as_ref().is_err_and(&refused) {
-            self.0 = None;
-        }
-        Ok(outcome)
-    }
-
-    /// Forgets the token, as when the config names another item.
-    pub fn forget(&mut self) {
-        self.0 = None;
-    }
-
-    pub fn is_known(&self) -> bool {
-        self.0.is_some()
-    }
-
-    fn read(&mut self, vault: &Bitwarden, item: &str) -> Result<&str, Problem> {
-        if self.0.is_none() {
-            self.0 = Some(vault.token(item)?);
-        }
-        Ok(self.0.as_deref().unwrap_or_default())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,69 +321,6 @@ mod tests {
 
     fn listed(items: Value) -> Value {
         serde_json::json!({ "success": true, "data": { "object": "list", "data": items } })
-    }
-
-    fn token_list(token: &str) -> Reply {
-        Reply::json(200, listed(serde_json::json!([{ "name": "Token", "notes": token }])))
-    }
-
-    #[test]
-    fn a_token_is_read_once_and_kept() {
-        let server = FakeServer::start(vec![token_list("t")]);
-        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
-        for _ in 0..2 {
-            let used = token.with(&vault, "Token", |_: &()| true, |token| Ok(token.to_owned()));
-            assert_eq!(used, Ok(Ok("t".to_owned())));
-        }
-        assert_eq!(server.requests().len(), 1);
-    }
-
-    #[test]
-    fn a_known_token_turned_down_is_read_again_once() {
-        let server = FakeServer::start(vec![token_list("old"), token_list("new")]);
-        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
-        let mut sent = Vec::new();
-        let mut call = |token: &str| {
-            sent.push(token.to_owned());
-            if sent.len() == 2 { Err("refused") } else { Ok(()) }
-        };
-        assert_eq!(token.with(&vault, "Token", |_| true, &mut call), Ok(Ok(())));
-        assert_eq!(token.with(&vault, "Token", |_| true, &mut call), Ok(Ok(())));
-        assert_eq!(sent, ["old", "old", "new"]);
-    }
-
-    #[test]
-    fn a_token_turned_down_as_soon_as_it_is_read_is_forgotten() {
-        let server = FakeServer::start(vec![token_list("bad"), token_list("good")]);
-        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
-        let refused = |problem: &&str| *problem == "refused";
-        let first = token.with(&vault, "Token", refused, |token| if token == "bad" { Err("refused") } else { Ok(()) });
-        assert_eq!(first, Ok(Err("refused")));
-        assert!(!token.is_known());
-        let second = token.with(&vault, "Token", refused, |token| if token == "bad" { Err("refused") } else { Ok(()) });
-        assert_eq!(second, Ok(Ok(())));
-        assert_eq!(server.requests().len(), 2);
-    }
-
-    #[test]
-    fn a_failure_that_is_not_a_refusal_keeps_the_token() {
-        let server = FakeServer::start(vec![token_list("t")]);
-        let (vault, mut token) = (Bitwarden::new(server.port()), Token::default());
-        assert_eq!(token.with(&vault, "Token", |_| false, |_| Err::<(), _>("offline")), Ok(Err("offline")));
-        assert!(token.is_known());
-    }
-
-    #[test]
-    fn the_token_is_a_logins_password_or_a_notes_text() {
-        let login = listed(serde_json::json!([
-            { "name": "Todoist API token (old)", "login": { "password": "wrong" } },
-            { "name": "Todoist API token", "login": { "password": " abc \n" } },
-        ]));
-        assert_eq!(token_in(&login["data"], "Todoist API token").as_deref(), Some("abc"));
-        let note = listed(serde_json::json!([{ "name": "Todoist API token", "notes": "xyz", "login": null }]));
-        assert_eq!(token_in(&note["data"], "Todoist API token").as_deref(), Some("xyz"));
-        let empty = listed(serde_json::json!([{ "name": "Todoist API token", "notes": "  " }]));
-        assert_eq!(token_in(&empty["data"], "Todoist API token"), None);
     }
 
     #[test]
@@ -464,36 +335,12 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_item_is_looked_for_again_after_one_sync() {
-        let server = FakeServer::start(vec![
-            Reply::json(200, listed(serde_json::json!([]))),
-            Reply::json(200, serde_json::json!({ "success": true, "data": {} })),
-            Reply::json(200, listed(serde_json::json!([{ "name": "Todoist API token", "notes": "t0k" }]))),
-        ]);
-        let token = Bitwarden::new(server.port()).token("Todoist API token").unwrap();
-        assert_eq!(token, "t0k");
-        let targets: Vec<_> = server.requests().into_iter().map(|request| request.target).collect();
-        let list = "/list/object/items?search=Todoist%20API%20token";
-        assert_eq!(targets, [list, "/sync", list]);
-    }
-
-    #[test]
-    fn an_item_still_missing_after_the_sync_is_reported() {
-        let server = FakeServer::start(vec![
-            Reply::json(200, listed(serde_json::json!([]))),
-            Reply::json(200, serde_json::json!({ "success": true })),
-            Reply::json(200, listed(serde_json::json!([]))),
-        ]);
-        assert_eq!(Bitwarden::new(server.port()).token("Token"), Err(Problem::NoItem("Token".into())));
-    }
-
-    #[test]
     fn a_locked_vault_answers_with_a_400_and_is_reported_as_locked() {
         let server = FakeServer::start(vec![Reply::json(
             400,
             serde_json::json!({ "success": false, "message": "Vault is locked." }),
         )]);
-        assert_eq!(Bitwarden::new(server.port()).token("Token"), Err(Problem::Locked));
+        assert_eq!(Bitwarden::new(server.port()).logins(), Err(Problem::Locked));
     }
 
     #[test]

@@ -1,7 +1,7 @@
-//! The thread that talks to Bitwarden and Todoist, so the window never waits
+//! The thread that talks to Todoist, so the window never waits
 //! on the network. The window sends `Request`s and drains `Reply`s each frame;
 //! the thread wakes it after each reply. It holds the API token in memory,
-//! reading it from Bitwarden the first time it is needed, and again once if
+//! reading it from Bitwarden Secrets Manager the first time it is needed, and again once if
 //! Todoist turns it down (it was changed).
 //!
 //! A load sends what it has as soon as it has it: the lists first, then every
@@ -19,27 +19,21 @@ use std::time::Duration;
 use crate::board::FilterTasks;
 use crate::cache::{self, Snapshot};
 use crate::entry::Sending;
-use bitwarden::{Bitwarden, Token};
+use bitwarden::secrets::{self, Secrets, Token};
 use todoist::{self, Change, Resources, Task, Todoist};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
-    Bitwarden(bitwarden::Problem),
+    Token(secrets::Problem),
     Todoist(todoist::Problem),
 }
 
 impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Trouble::Bitwarden(problem) => problem.fmt(f),
+            Trouble::Token(problem) => problem.fmt(f),
             Trouble::Todoist(problem) => problem.fmt(f),
         }
-    }
-}
-
-impl Trouble {
-    pub fn is_locked(&self) -> bool {
-        *self == Trouble::Bitwarden(bitwarden::Problem::Locked)
     }
 }
 
@@ -57,13 +51,9 @@ pub enum Request {
         change: Change,
     },
     Add(Box<Sending>),
-    Unlock {
-        password: String,
-    },
-    /// Bitwarden's port and item from a config read again.
+    /// The token's secret, from a config read again.
     Configure {
-        bitwarden_port: u16,
-        bitwarden_item: String,
+        token_name: String,
     },
 }
 
@@ -96,14 +86,14 @@ pub enum Reply {
         result: Result<(), Trouble>,
     },
     Added(Result<Task, Trouble>),
-    Unlocked(Result<(), Trouble>),
 }
 
 /// Where the thread finds things: the real services, or fakes in tests.
 pub struct Setup {
     pub api: String,
-    pub bitwarden_port: u16,
-    pub bitwarden_item: String,
+    pub secrets: Secrets,
+    /// The secret that holds the API token.
+    pub token_name: String,
     pub cache: PathBuf,
 }
 
@@ -155,7 +145,7 @@ impl Requests {
 /// Held by `main` while the window runs. The thread is not joined when the
 /// window closes, so without this a tick, a label or a task added just before
 /// `q` would die with the process, often while the token was still being
-/// read from Bitwarden.
+/// read from Secrets Manager.
 pub struct Finish(Arc<Shared>);
 
 impl Finish {
@@ -191,12 +181,7 @@ fn spawn_with_inbox(
     let worker_shared = Arc::clone(&shared);
     thread::spawn(move || {
         let shared = worker_shared;
-        let mut worker = Worker {
-            bitwarden: Bitwarden::new(setup.bitwarden_port),
-            token: Token::default(),
-            setup,
-            shared: Arc::clone(&shared),
-        };
+        let mut worker = Worker { token: Token::default(), setup, shared: Arc::clone(&shared) };
         while let Ok(request) = inbox.recv() {
             // A load already waiting makes another one pointless. The last is
             // kept, so a load asked for after a change still sees it.
@@ -233,7 +218,6 @@ fn spawn_with_inbox(
 
 struct Worker {
     setup: Setup,
-    bitwarden: Bitwarden,
     token: Token,
     shared: Arc<Shared>,
 }
@@ -261,15 +245,11 @@ impl Worker {
                 Sending::Parts(new) => todoist.create(new),
                 Sending::Words(text) => todoist.quick_add(text),
             }))),
-            Request::Unlock { password } => {
-                send(Reply::Unlocked(self.bitwarden.unlock(&password).map_err(Trouble::Bitwarden)))
-            }
-            Request::Configure { bitwarden_port, bitwarden_item } => {
-                // The token came from the old item or server, so it is read again.
-                if (bitwarden_port, &bitwarden_item) != (self.setup.bitwarden_port, &self.setup.bitwarden_item) {
-                    self.bitwarden = Bitwarden::new(bitwarden_port);
+            Request::Configure { token_name } => {
+                // The token came from the old secret, so it is read again.
+                if token_name != self.setup.token_name {
                     self.token.forget();
-                    (self.setup.bitwarden_port, self.setup.bitwarden_item) = (bitwarden_port, bitwarden_item);
+                    self.setup.token_name = token_name;
                 }
                 true
             }
@@ -319,16 +299,16 @@ impl Worker {
         send(Reply::Loaded)
     }
 
-    /// Calls Todoist with the token from Bitwarden (see [`Token::with`] for
+    /// Calls Todoist with the token from Secrets Manager (see [`Token::with`] for
     /// when it is read again).
     fn call<T>(&mut self, call: impl Fn(&Todoist) -> Result<T, todoist::Problem>) -> Result<T, Trouble> {
         let refused = |problem: &todoist::Problem| matches!(problem, todoist::Problem::Refused);
         let api = &self.setup.api;
         self.token
-            .with(&self.bitwarden, &self.setup.bitwarden_item, refused, |token| {
+            .with(&self.setup.secrets, &self.setup.token_name, refused, |token| {
                 call(&Todoist::at(api, token.to_owned()))
             })
-            .map_err(Trouble::Bitwarden)?
+            .map_err(Trouble::Token)?
             .map_err(Trouble::Todoist)
     }
 }
@@ -341,17 +321,20 @@ mod tests {
 
     use fake_server::{FakeServer, Reply as Canned};
 
-    fn token_list() -> serde_json::Value {
-        serde_json::json!({ "success": true, "data": { "data": [{ "name": "Todoist API token", "notes": "t" }] } })
+    /// Secrets Manager holding `tokens`, a secret's name and value each; one
+    /// named more than once is changed after each time it is read.
+    fn secrets(tokens: &[(&str, &str)]) -> Secrets {
+        let left: Vec<_> = tokens.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        let left = Mutex::new(left);
+        Secrets::read_by(move |name| {
+            let mut left = left.lock().unwrap();
+            let found = left.iter().position(|(key, _)| key == name);
+            found.map(|at| left.remove(at).1).ok_or_else(|| secrets::Problem::NoSecret(name.to_owned()))
+        })
     }
 
-    fn setup(api: &FakeServer, bitwarden: &FakeServer, cache: PathBuf) -> Setup {
-        Setup {
-            api: api.address(),
-            bitwarden_port: bitwarden.port(),
-            bitwarden_item: "Todoist API token".into(),
-            cache,
-        }
+    fn setup(api: &FakeServer, secrets: Secrets, cache: PathBuf) -> Setup {
+        Setup { api: api.address(), secrets, token_name: "Todoist API token".into(), cache }
     }
 
     fn next(replies: &Receiver<Reply>) -> Reply {
@@ -360,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_load_sends_the_lists_then_the_tasks_then_each_filter_and_keeps_a_copy() {
-        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let secrets = secrets(&[("Todoist API token", "t")]);
         let api = FakeServer::start(vec![
             Canned::json(
                 200,
@@ -374,7 +357,7 @@ mod tests {
         ]);
         let folder = tempfile::tempdir().unwrap();
         let cache_file = folder.path().join("cache.json");
-        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, cache_file.clone()), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, secrets, cache_file.clone()), || {});
         requests.send(Request::Load).unwrap();
         assert!(matches!(next(&replies), Reply::Resources(resources) if resources.projects.len() == 1));
         assert!(matches!(next(&replies), Reply::Tasks(tasks) if tasks[0].content == "A"));
@@ -389,11 +372,11 @@ mod tests {
 
     #[test]
     fn a_new_task_goes_as_its_parts_or_as_its_words_and_a_change_says_what_it_was() {
-        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let secrets = secrets(&[("Todoist API token", "t")]);
         let task = serde_json::json!({ "id": "1", "content": "A", "project_id": "in" });
         let api = FakeServer::start((0..3).map(|_| Canned::json(200, task.clone())).collect());
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, secrets, folder.path().join("cache.json")), || {});
         let new = todoist::NewTask { content: "A".into(), ..Default::default() };
         requests.send(Request::Add(Box::new(Sending::Parts(new)))).unwrap();
         assert!(matches!(next(&replies), Reply::Added(Ok(_))));
@@ -406,25 +389,23 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_vault_stops_the_load_and_says_so() {
-        let locked = serde_json::json!({ "success": false, "message": "Vault is locked." });
-        let bitwarden = FakeServer::start(vec![Canned::json(400, locked)]);
+    fn a_token_that_cannot_be_read_stops_the_load_and_says_why() {
         let api = FakeServer::start(vec![]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, secrets(&[]), folder.path().join("cache.json")), || {});
         requests.send(Request::Load).unwrap();
         match next(&replies) {
-            Reply::LoadFailed(trouble) => assert!(trouble.is_locked()),
+            Reply::LoadFailed(trouble) => assert!(trouble.to_string().contains("Todoist API token"), "{trouble}"),
             other => panic!("expected a failed load, got {other:?}"),
         }
     }
 
     #[test]
     fn quitting_waits_for_a_tick_still_being_sent_and_drops_later_loads() {
-        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let secrets = secrets(&[("Todoist API token", "t")]);
         let api = FakeServer::start(vec![Canned::json(200, serde_json::json!({}))]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies, finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, finish) = spawn(setup(&api, secrets, folder.path().join("cache.json")), || {});
         requests.send(Request::Close { id: "1".into() }).unwrap();
         assert!(finish.wait(Duration::from_secs(10)));
         assert_eq!(api.requests().len(), 1, "the close reached Todoist before the wait ended");
@@ -436,11 +417,11 @@ mod tests {
 
     #[test]
     fn changes_queued_when_the_window_is_removed_still_reach_todoist() {
-        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let secrets = secrets(&[("Todoist API token", "t")]);
         let api =
             FakeServer::start(vec![Canned::json(200, serde_json::json!({})), Canned::json(200, serde_json::json!({}))]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies, finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, finish) = spawn(setup(&api, secrets, folder.path().join("cache.json")), || {});
         // The window is gone before either answer can be taken.
         drop(replies);
         requests.send(Request::Close { id: "1".into() }).unwrap();
@@ -452,7 +433,7 @@ mod tests {
 
     #[test]
     fn of_several_loads_waiting_the_last_is_the_one_kept() {
-        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list())]);
+        let secrets = secrets(&[("Todoist API token", "t")]);
         let api = FakeServer::start(vec![
             Canned::json(200, serde_json::json!({})),
             Canned::json(200, serde_json::json!({})),
@@ -465,7 +446,7 @@ mod tests {
             sender.send(request).unwrap();
         }
         let (requests, replies, _finish) =
-            spawn_with_inbox(setup(&api, &bitwarden, folder.path().join("cache.json")), (sender, inbox), || {});
+            spawn_with_inbox(setup(&api, secrets, folder.path().join("cache.json")), (sender, inbox), || {});
         drop(requests);
         assert!(matches!(next(&replies), Reply::Closed { .. }));
         assert!(matches!(next(&replies), Reply::Resources(_)));
@@ -473,15 +454,14 @@ mod tests {
 
     #[test]
     fn a_turned_down_token_is_read_again_once() {
-        let other_token = serde_json::json!({ "success": true, "data": { "data": [{ "name": "Todoist API token", "notes": "new" }] } });
-        let bitwarden = FakeServer::start(vec![Canned::json(200, token_list()), Canned::json(200, other_token)]);
+        let secrets = secrets(&[("Todoist API token", "t"), ("Todoist API token", "new")]);
         let api = FakeServer::start(vec![
             Canned::json(200, serde_json::json!({})),
             Canned::json(401, serde_json::json!({})),
             Canned::json(200, serde_json::json!({})),
         ]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies, _finish) = spawn(setup(&api, &bitwarden, folder.path().join("cache.json")), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, secrets, folder.path().join("cache.json")), || {});
         requests.send(Request::Close { id: "1".into() }).unwrap();
         assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
         requests.send(Request::Close { id: "2".into() }).unwrap();
@@ -495,17 +475,15 @@ mod tests {
     }
 
     #[test]
-    fn a_config_read_again_reads_the_token_from_its_own_item() {
-        let first = FakeServer::start(vec![Canned::json(200, token_list())]);
-        let other = serde_json::json!({ "success": true, "data": { "data": [{ "name": "Other", "notes": "o" }] } });
-        let second = FakeServer::start(vec![Canned::json(200, other)]);
+    fn a_config_read_again_reads_the_token_from_its_own_secret() {
+        let secrets = secrets(&[("Todoist API token", "t"), ("Other", "o")]);
         let api =
             FakeServer::start(vec![Canned::json(200, serde_json::json!({})), Canned::json(200, serde_json::json!({}))]);
         let folder = tempfile::tempdir().unwrap();
-        let (requests, replies, _finish) = spawn(setup(&api, &first, folder.path().join("cache.json")), || {});
+        let (requests, replies, _finish) = spawn(setup(&api, secrets, folder.path().join("cache.json")), || {});
         requests.send(Request::Close { id: "1".into() }).unwrap();
         assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
-        requests.send(Request::Configure { bitwarden_port: second.port(), bitwarden_item: "Other".into() }).unwrap();
+        requests.send(Request::Configure { token_name: "Other".into() }).unwrap();
         requests.send(Request::Close { id: "2".into() }).unwrap();
         assert!(matches!(next(&replies), Reply::Closed { result: Ok(()), .. }));
         let tokens: Vec<_> = api

@@ -11,7 +11,6 @@ pub enum Context {
     Searching,
     Scoring,
     Command,
-    Password,
 }
 
 pub fn hints(context: Context) -> Vec<Hint> {
@@ -37,7 +36,6 @@ pub fn hints(context: Context) -> Vec<Hint> {
         Context::Searching => vec![("Enter", "keep the search"), ("Esc", "cancel")],
         Context::Scoring => vec![("Enter", "set the score, 0 for none"), ("Esc", "cancel")],
         Context::Command => vec![("Enter", "run"), ("sync", "AniList"), ("q", "quit"), ("Esc", "cancel")],
-        Context::Password => vec![("Enter", "unlock Bitwarden"), ("Esc", "cancel")],
     }
 }
 
@@ -55,7 +53,7 @@ mod tests {
 
     #[test]
     fn every_line_says_how_to_leave_it() {
-        for context in [Context::Searching, Context::Scoring, Context::Command, Context::Password] {
+        for context in [Context::Searching, Context::Scoring, Context::Command] {
             assert!(hints(context).iter().any(|(key, _)| *key == "Esc"), "{context:?}");
         }
     }

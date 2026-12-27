@@ -1,8 +1,8 @@
 //! Todoist's API (v1), only as far as rTasks and rLauncher use it: the
 //! projects, sections, labels, filters and people in one sync call, every
 //! active task a page at a time, a filter's tasks, adding a task (in Quick
-//! Add's words, or with each part given), ticking one off and changing one. The token comes from Bitwarden; see the bitwarden
-//! crate.
+//! Add's words, or with each part given), ticking one off and changing one.
+//! The token comes from Bitwarden Secrets Manager; see the bitwarden crate.
 //!
 //! HTTPS goes through rustls with no provider of its own: the program installs
 //! ring's as the process default before the first call.

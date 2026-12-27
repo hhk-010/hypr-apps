@@ -10,7 +10,7 @@ name = "rTasks"
 path = "src/main.rs"
 
 [dependencies]
-# The API token from Bitwarden through bw serve, and Todoist's API, shared
+# The API token from Bitwarden Secrets Manager, and Todoist's API, shared
 # with rLauncher's pw and todo keywords.
 bitwarden = { path = "../../crates/bitwarden" }
 todoist = { path = "../../crates/todoist" }

@@ -86,14 +86,15 @@ pub struct ClipboardConfig {
     pub paste_on_select: bool,
 }
 
-/// The vault behind the pw keyword, and the item in it that holds the
-/// Todoist token for the todo keyword, the same one rTasks reads.
+/// The vault behind the pw keyword, and the secret in Secrets Manager that
+/// holds the Todoist token for the todo keyword, the same one rTasks reads.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BitwardenConfig {
     pub port: u16,
     pub todoist_item: String,
     pub clear_after_seconds: u64,
+    pub lock_after_minutes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -206,7 +207,12 @@ impl Default for ClipboardConfig {
 
 impl Default for BitwardenConfig {
     fn default() -> Self {
-        Self { port: 8087, todoist_item: "Todoist API token".to_owned(), clear_after_seconds: 30 }
+        Self {
+            port: 8087,
+            todoist_item: "Todoist API token".to_owned(),
+            clear_after_seconds: 30,
+            lock_after_minutes: 10,
+        }
     }
 }
 

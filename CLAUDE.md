@@ -126,7 +126,10 @@ The parts that span several files:
   them all.
 - **`pw` and `todo`** are the scopes `passwords` and `tasks`. One thread (`accounts.rs`) does every
   call to `bw serve` and Todoist, through `crates/bitwarden` and `crates/todoist`, and answers as
-  `UiEvent::Accounts`; it holds the Todoist token in memory only and reads it again once on a 401 or 403.
+  `UiEvent::Accounts`; it holds the Todoist token (`bitwarden::secrets`, no master password) in memory only and reads
+  it again once on a 401 or 403. It starts `bw serve` under `setpriv --pdeathsig`, so an open vault ends with
+  rLauncher, and closes it `lock_after_minutes` after the last use. Alt+Enter types a login: the thread reads it, the
+  window hides, and only then `TypeInto` types it (`window::type_login`), checking the focus before every part.
   `LauncherView` keeps the rows and an `AccountState`: while the vault is locked the search bar is masked, Enter
   goes to `/unlock` and every other Enter is blocked, so the password can never reach a web search. A copied
   secret goes through `clipboard::write_secret`, which marks it private (the watcher then skips it) and takes
@@ -195,15 +198,14 @@ The parts that span several files:
   whose pinned `unicode-properties` clashes with egui's in the one lockfile. It takes only `viewer`'s egui-free
   parts (`default-features = false`).
 - **One thread does every network call** (`worker.rs`), as rPDF's document thread: the window sends `Request`s
-  (`Load`, `Lists`, `Close`, `Change`, `Add`, `Unlock`) and takes `Reply`s whenever the worker wakes it: the worker's
+  (`Load`, `Lists`, `Close`, `Change`, `Add`) and takes `Reply`s whenever the worker wakes it: the worker's
   wake sends on an `async-channel` that a task spawned on the window awaits. A load answers in steps,
   `Resources`, `Tasks`, a `Filter` per saved filter, then `Loaded`, so the lists show before the tasks. Loads
   waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
   it again once when Todoist answers 401 or 403.
-- **The token comes from Bitwarden through `bw serve`** (`crates/bitwarden`, shared with rLauncher) on `127.0.0.1:<port>`, not from a file.
-  rTasks starts `bw serve` only when nothing answers on the port (Noctalia's Bitwarden plugin runs it),
-  and a locked vault opens the master-password line, sent to `/unlock`. `bw serve` answers failures with a 400
-  and a JSON reason, so its agent has `http_status_as_error(false)`.
+- **The token comes from Bitwarden Secrets Manager** (`bitwarden::secrets`, shared with rLauncher and rShelf), not from
+  a file: `secret-tool` reads a machine account's access token from the keyring, and `bws secret list` the secret. There
+  is no master password and nothing to unlock. Tests give `Secrets::read_by` a closure instead.
 - **Todoist's API v1** (`crates/todoist`, shared with rLauncher): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
   `GET /tasks/filter` a page of 200 at a time with `next_cursor`, `POST /tasks/{id}/close`, `POST /tasks/{id}`
   and `/move` for a `Change`, a sync `item_update` to take a date away (a null date elsewhere means unchanged),
@@ -229,7 +231,7 @@ The parts that span several files:
   full load) gives a fresh start something to show.
 - **Testing:** `crates/fake-server` is a canned HTTP server standing in for Todoist and `bw serve` in unit tests. The
   real window runs under a headless sway like rView's, with Mesa's software Vulkan (`mesa-vulkan-drivers`,
-  lavapipe) where there is no GPU, since GPUI draws through Vulkan; with no `bw` it shows the cache and says `bw`
+  lavapipe) where there is no GPU, since GPUI draws through Vulkan; with no `bws` it shows the cache and says `bws`
   is missing. sway's headless seat has no pointer, so clicks cannot be tested there; GPUI's `HeadlessAppContext`
   with `gpui_renderer_wgpu`'s `WgpuHeadlessRenderer` (`test-support` features, in a scratch copy: they add dozens of
   crates) draws the window with no compositor, takes keys and clicks, and saves screenshots.
@@ -243,10 +245,10 @@ The parts that span several files:
   `the_vaults_anime_notes_are_written_back_byte_for_byte` checks this against the real vault; run it after a change
   to `frontmatter.rs`.
 - **AniList is the anime's source**, so an anime's change goes to AniList (`SaveMediaListEntry`, the token from
-  Bitwarden via `crates/bitwarden`, in memory only) on the worker thread (`worker.rs`), and the note is written from
+  Secrets Manager via `crates/bitwarden`, in memory only) on the worker thread (`worker.rs`), and the note is written from
   AniList's answer. The card shows the change at once (`saving`) and is read again from disk when AniList answers
   or refuses. `anilist::sync` is `anilist_sync.py`: matched on `anilist_id`, nothing renamed or deleted, planning
-  skipped. A locked vault opens the masked master-password line, and Escape there sends `Request::Forget`.
+  skipped.
 - **`edit.rs`, `shelf.rs`, `keys.rs` and `footer.rs` are pure**: what a change sets (dates filled, never cleared;
   a finished rewatch counts a `repeat`), filters, sorts and grid moves, the keys, the hints. `app.rs` is the glue
   and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.

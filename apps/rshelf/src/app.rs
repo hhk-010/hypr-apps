@@ -50,7 +50,6 @@ pub enum Line {
     Search,
     Score,
     Command,
-    Password,
 }
 
 enum Message {
@@ -209,18 +208,6 @@ impl Library {
                     Err(problem) => Message::Problem(problem),
                 });
             }
-            Reply::Locked => {
-                // A second change locked out keeps the password typed so far.
-                if !matches!(self.line, Some(TypedLine { kind: Line::Password, .. })) {
-                    self.line = Some(TypedLine::new(Line::Password));
-                }
-                self.message = Some(Message::Note("Bitwarden is locked: its master password saves to AniList".into()));
-            }
-            Reply::Unlocked(Ok(())) => self.message = Some(Message::Note("Saving to AniList…".into())),
-            Reply::Unlocked(Err(problem)) => {
-                self.line = Some(TypedLine::new(Line::Password));
-                self.message = Some(Message::Problem(problem));
-            }
         }
     }
 
@@ -292,9 +279,6 @@ impl Library {
         self.line = None;
         match kind {
             Line::Search => self.search(self.search_before.clone()),
-            Line::Password => {
-                let _ = self.threads.worker.0.send(Request::Forget);
-            }
             Line::Score | Line::Command => {}
         }
     }
@@ -316,11 +300,6 @@ impl Library {
                     None
                 }
             },
-            Line::Password => {
-                let _ = self.threads.worker.0.send(Request::Unlock(line.text));
-                self.message = Some(Message::Note("Unlocking Bitwarden…".into()));
-                None
-            }
         }
     }
 
@@ -614,7 +593,6 @@ impl Library {
             Some(Line::Search) => footer::Context::Searching,
             Some(Line::Score) => footer::Context::Scoring,
             Some(Line::Command) => footer::Context::Command,
-            Some(Line::Password) => footer::Context::Password,
             None if self.records.is_empty() => footer::Context::Empty,
             None => footer::Context::Grid,
         }
@@ -746,7 +724,6 @@ fn line_text(line: &TypedLine<Line>) -> String {
         Line::Search => format!("/{}", line.text),
         Line::Score => format!("Score: {}", line.text),
         Line::Command => format!(":{}", line.text),
-        Line::Password => format!("Bitwarden's master password: {}", "•".repeat(line.text.chars().count())),
     }
 }
 
@@ -871,13 +848,6 @@ mod tests {
         let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
         assert_eq!(card_line(&record), "current · 120/412");
         assert!(record_line(&record).starts_with("Dune  ·  book  ·  Frank Herbert  ·  120 of 412 pages"));
-    }
-
-    #[test]
-    fn a_password_is_never_shown_on_the_status_line() {
-        let mut line = TypedLine::new(Line::Password);
-        line.type_text("hunter2");
-        assert_eq!(line_text(&line), "Bitwarden's master password: •••••••");
     }
 
     #[test]
