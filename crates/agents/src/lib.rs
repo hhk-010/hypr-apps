@@ -5,6 +5,8 @@
 //! with rAgents' config, which has no window of its own to say so. A session
 //! belongs to the deepest project whose folder holds its folder.
 
+pub mod usage;
+
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

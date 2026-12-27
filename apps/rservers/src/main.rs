@@ -5,18 +5,12 @@
 //! window runs per home: starting it again shows the running one.
 
 mod app;
-mod ask;
-mod board;
-mod config;
 mod footer;
 mod jobs;
 mod keys;
 mod open;
 mod paths;
-mod servers;
 mod status;
-#[cfg(test)]
-mod testing;
 mod worker;
 
 use std::process::ExitCode;
@@ -35,7 +29,7 @@ fn main() -> ExitCode {
         None => popup(),
         Some("--status") => {
             // The bar reads only stdout; this says why it shows the defaults.
-            let (config, problem) = config::load(&paths::config_file());
+            let (config, problem) = servers::config::load(&paths::config_file());
             if let Some(problem) = problem {
                 eprintln!("rServers: {problem}");
             }
@@ -68,7 +62,7 @@ fn popup() {
         resident::popup::Start::Running(resident, shown) => (Some(resident), Some(shown)),
         resident::popup::Start::Alone => (None, None),
     };
-    let config = config::load(&paths::config_file());
+    let config = servers::config::load(&paths::config_file());
     let home = paths::home();
     let places = servers::Places::of(&config.0, &home);
     let every = config.0.asking.every();

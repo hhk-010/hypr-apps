@@ -6,6 +6,17 @@ the history.
 
 The apps are for Linux only, under Hyprland with Noctalia.
 
+## rRemote's next pages
+
+Now and Servers are in. Each of these is a page or a feature of its own, in this order:
+
+- [ ] Notifications: the phone buzzes when a session waits for you or a download finishes (web push).
+- [ ] Vault (`~/projects/hhk-vault`): search and read the notes with working `[[links]]`, the reading list in
+  `todo.md`, and rLibrary's records with their covers. rLibrary's `record.rs`, `frontmatter.rs` and `shelf.rs` go into a crate first.
+- [ ] Projects: every repository's branch, uncommitted and unpushed work. rProjects' `git.rs`, `projects.rs` and
+  `pool.rs` go into a crate first.
+- [ ] Actions, if wanted: tick a note off the reading list, restart a server. Read CLAUDE.md on what that needs first.
+
 ## rDictate on the desktop's GPU
 
 - [ ] Let rDictate use the desktop's RTX 4080, so it can run a large model and still type quickly. whisper-rs has

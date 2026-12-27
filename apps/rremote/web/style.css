@@ -1,0 +1,109 @@
+/* The colours are crates/viewer's palette, so the phone matches the popups. */
+:root {
+  --background: #1a1b26;
+  --bar: #16161e;
+  --text: #c0caf5;
+  --muted: #8890b5; /* the palette's MUTED, lighter: small text on a phone outdoors */
+  --edge: #292e42;
+  --accent: #7aa2f7;
+  --good: #9ece6a;
+  --warm: #e0af68;
+  --problem: #f7768e;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  min-height: 100dvh;
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  background: var(--background);
+  color: var(--text);
+  font: 1rem/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+}
+
+header, main, #trouble { max-width: 40rem; margin-inline: auto; padding-inline: 1rem; }
+
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-top: calc(1.25rem + env(safe-area-inset-top));
+  padding-bottom: .75rem;
+}
+h1 { font-size: 1.5rem; line-height: 1.2; }
+h2 { margin: 1.5rem 0 .25rem; color: var(--muted); font-size: .875rem; font-weight: 600; }
+#fresh, .muted { color: var(--muted); font-size: .875rem; }
+#trouble { margin-bottom: .75rem; color: var(--problem); }
+
+.limits { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.limit p { display: flex; justify-content: space-between; }
+.bar { height: .25rem; margin-block: .375rem; border-radius: 1rem; background: var(--edge); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.high .bar i { background: var(--warm); }
+.full .bar i, .wrong > .bar i { background: var(--problem); }
+.off > .bar i { background: var(--muted); }
+
+ul { list-style: none; padding: 0; }
+main > ul > li { padding-block: .75rem; border-bottom: 1px solid var(--edge); }
+main > ul > li:last-child { border-bottom: 0; }
+
+.line { display: grid; grid-template-columns: .625rem 1fr auto; column-gap: .75rem; align-items: baseline; }
+.line strong { font-weight: 600; }
+.line > :nth-child(n + 4) { grid-column: 2 / -1; }
+.line > span:nth-child(3) { color: var(--muted); font-size: .875rem; text-align: right; }
+.wrong > .line > span:nth-child(3) { color: var(--problem); }
+.prompt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: .125rem; }
+
+/* Filled while it serves or works, a ring while it is off. */
+.dot { width: .625rem; height: .625rem; border: 2px solid var(--muted); border-radius: 50%; }
+.on > .line > .dot, .done > .line > .dot { border-color: var(--good); background: var(--good); }
+.busy > .line > .dot, .working > .line > .dot { border-color: var(--accent); background: var(--accent); }
+.waiting > .line > .dot { border-color: var(--warm); background: var(--warm); }
+.wrong > .line > .dot { border-color: var(--problem); background: var(--problem); }
+
+.items { padding-left: 1.375rem; }
+.items li { padding-top: .75rem; }
+.items .line { grid-template-columns: 1fr auto; font-size: .9375rem; }
+.items .line > :nth-child(n) { grid-column: auto; }
+.items .line > .muted { grid-column: 1 / -1; }
+
+button {
+  min-height: 2.75rem;
+  margin-left: 1.375rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: .875rem;
+}
+
+nav {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--edge);
+  background: var(--bar);
+}
+nav a {
+  display: flex;
+  flex: 0 1 20rem;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 3.5rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+nav a[aria-current] { color: var(--text); font-weight: 600; box-shadow: inset 0 2px var(--accent); }
+nav b { min-width: 1.25rem; padding-inline: .375rem; border-radius: 1rem; color: var(--bar); font-size: .8125rem; text-align: center; }
+#waiting { background: var(--warm); }
+#wrong { background: var(--problem); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

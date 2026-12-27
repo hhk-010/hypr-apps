@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde_json::ser::{Formatter, Serializer};
 
-use crate::servers::Servers;
+use servers::Servers;
 
 /// The status line, without its newline.
 pub fn line(servers: &Servers) -> String {
@@ -65,7 +65,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::servers::*;
+    use servers::*;
 
     fn off() -> Servers {
         Servers {
@@ -177,7 +177,7 @@ mod tests {
         let script = [beside, home].into_iter().map(|repo| repo.join(script)).find(|path| path.exists());
         let script = script.expect("no linux-dotfiles repository beside this one or in the home folder");
         let folder = tempfile::tempdir().unwrap();
-        crate::testing::script(folder.path(), "systemctl", "exit 0");
+        fake_server::script(folder.path(), "systemctl", "exit 0");
         let path = format!("{}:{}", folder.path().display(), std::env::var("PATH").unwrap_or_default());
         // Nothing may answer on Gluetun's port for the stack to be off.
         if std::net::TcpStream::connect("127.0.0.1:8000").is_ok() {

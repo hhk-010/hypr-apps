@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use crate::servers::{Queue, Servers, Torrent};
+use crate::{Queue, Servers, Torrent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Server {
@@ -106,6 +106,8 @@ const ORDER: [Server; 8] = [
 
 const UNWANTED: &str = "Not run on this machine";
 const STOPPED: &str = "Service stopped";
+/// The hint is rServers' key; rRemote, which has none, leaves it out.
+pub const STACK_STOPPED: &str = "Stack stopped (s starts it)";
 
 /// Every row, in the window's order. Before the first answer each server
 /// says it is being asked.
@@ -214,7 +216,7 @@ fn stack(servers: &Servers, rows: &mut Vec<Row>) {
         return;
     }
     let Some(answer) = &stack.answer else {
-        let status = if stack.running { "Not answering" } else { "Stack stopped (s starts it)" };
+        let status = if stack.running { "Not answering" } else { STACK_STOPPED };
         rows.push(Row::server(Server::Gluetun, State::Wrong, status, Vec::new()));
         rows.extend(apps.iter().map(|app| Row::server(*app, State::Off, "Behind Gluetun", Vec::new())));
         return;
@@ -403,7 +405,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::servers::*;
+    use crate::*;
 
     fn nothing() -> Servers {
         Servers {

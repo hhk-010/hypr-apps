@@ -1,4 +1,4 @@
-//! The settings in `config.toml`. A missing file is written from
+//! rServers' settings, in its `config.toml`; rRemote reads the same file. A missing file is written from
 //! `config.default.toml`, and a broken one never stops rServers: the defaults
 //! stand in and the status line says what was wrong.
 

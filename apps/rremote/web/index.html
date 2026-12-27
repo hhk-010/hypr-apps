@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#16161e" />
+    <meta name="color-scheme" content="dark" />
+    <title>rRemote</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1 id="title">Now</h1>
+      <p id="fresh"></p>
+    </header>
+    <p id="trouble" role="status" hidden></p>
+    <main id="view"></main>
+    <nav aria-label="Pages">
+      <a href="#now"><span>Now</span><b id="waiting" hidden></b></a>
+      <a href="#servers"><span>Servers</span><b id="wrong" hidden></b></a>
+    </nav>
+    <noscript>rRemote needs JavaScript to show anything.</noscript>
+  </body>
+</html>

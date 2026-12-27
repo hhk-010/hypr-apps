@@ -8,11 +8,11 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::agents::{self, Activity, Agents, Session};
 use crate::git::GitState;
 use crate::paths;
 use crate::projects::Project;
-use crate::usage::Usage;
+use agents::usage::Usage;
+use agents::{self, Activity, Agents, Session};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {

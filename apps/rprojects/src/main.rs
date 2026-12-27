@@ -6,7 +6,6 @@
 //! session's pane. `rProjects --status` prints the JSON the bar's
 //! repos.py printed, for repos.luau.
 
-mod agents;
 mod app;
 mod board;
 mod config;
@@ -18,7 +17,6 @@ mod paths;
 mod pool;
 mod projects;
 mod status;
-mod usage;
 
 use std::process::ExitCode;
 

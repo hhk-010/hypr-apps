@@ -5,8 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::board::Server;
-use crate::config::Config;
+use servers::board::Server;
+use servers::config::Config;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {

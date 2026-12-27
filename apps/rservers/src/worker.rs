@@ -16,11 +16,11 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use crate::ask;
-use crate::config::Config;
 use crate::jobs::{Job, plain};
 use crate::open::{self, Page};
-use crate::servers::{self, Detail, Places, Servers};
+use servers::ask;
+use servers::config::Config;
+use servers::{Detail, Places, Servers};
 
 /// Between the quick rounds after a command or an opening.
 const QUICK: Duration = Duration::from_secs(4);
@@ -363,8 +363,8 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::servers::Tools;
-    use crate::testing::script;
+    use fake_server::script;
+    use servers::Tools;
 
     fn quiet_places(folder: &Path) -> Places {
         let closed = fake_server::FakeServer::closed_address();

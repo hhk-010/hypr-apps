@@ -127,8 +127,8 @@ the line it is on.
 | `projects.rs` | Which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
 | `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
 | `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's, `a`'s and `x`'s commands, one watching rAgents' state file. |
-| `agents.rs` | rAgents' state file (sessions, limits, a problem with its config), and which project each belongs to (the deepest one holding its folder). |
-| `usage.rs` | The limits as the header's meters, pure. |
+| `crates/agents` | Shared with rRemote: rAgents' state file (sessions, limits, a problem with its config), and which project each belongs to (the deepest one holding its folder). |
+| `crates/agents`' `usage.rs` | The limits as the header's meters, pure. |
 | `open.rs` | Enter, `a` and `x`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
 | `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the list's lines, the search, the counts. |
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |

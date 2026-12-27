@@ -12,8 +12,8 @@
 use hyprland::{Hyprland, lua_string, window_selector};
 use serde_json::Value;
 
-use crate::board::Server;
-use crate::config::Config;
+use servers::board::Server;
+use servers::config::Config;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {

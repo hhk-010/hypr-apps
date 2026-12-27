@@ -98,11 +98,10 @@ impl Http {
 
 #[cfg(test)]
 mod tests {
-    use fake_server::{FakeServer, Reply};
+    use fake_server::{FakeServer, Reply, script};
     use serde_json::json;
 
     use super::*;
-    use crate::testing::script;
 
     #[test]
     fn a_programs_output_is_kept_even_when_it_fails() {

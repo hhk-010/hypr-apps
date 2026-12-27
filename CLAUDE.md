@@ -20,7 +20,7 @@ Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast),
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
 usage plugin), `rDictate` (replaces the dotfiles' `dictate` script), `rServers` (replaces `media-stack status` and the bar's
 `servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rKeys` (replaces the Noctalia
-keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rMatrix` (replaces `cmatrix`). The `[[bin]]` name keeps that spelling; the folder
+keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rRemote` (this PC on the phone), `rMatrix` (replaces `cmatrix`). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -56,6 +56,8 @@ RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config
 RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
+./apps/rremote/install.sh                       # install to ~/.local, restart rremote.service if it runs
+RREMOTE_HOME=/tmp/rremote cargo run -p rremote  # a copy with its own config: give it another port there
 ./apps/rmatrix/install.sh                       # install to ~/.local
 RMATRIX_HOME=/tmp/rmatrix cargo run -p rmatrix  # in a terminal, with its own config
 ```
@@ -309,7 +311,7 @@ every network call and process on a thread. A later start of any of the four han
 through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 
-- **rServers** (`apps/rservers`): `servers.rs` asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
+- **rServers** (`apps/rservers`): `crates/servers`, shared with rRemote, asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
   CLI, Jellyfin and its clients, Sunshine's game-stream port and its user unit, Gluetun's control server,
   qBittorrent's web API, `/ping` and the queues of Sonarr and Radarr, whose API keys come from their `config.xml`).
   `rServers --status` prints `servers.py`'s line byte for byte (`status.rs` writes as Python's `json.dumps`), so the
@@ -319,7 +321,7 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
 - **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`projects.rs`), each read through the
   git CLI on a pool of threads (`pool.rs`, `git.rs`) with a time limit, `--no-optional-locks` and
   `GIT_TERMINAL_PROMPT=0`; reads carry generations and a newer one replaces an older. Enter runs `tmux-project open`;
-  `agents.rs` reads rAgents' state file, whose limits `usage.rs` turns into the header's meters. The list is
+  `crates/agents`, shared with rRemote, reads rAgents' state file and turns its limits into the header's meters. The list is
   `Board::lines`: each project, its sessions under it by name, then the sessions in no project; the selection is kept by
   its `Subject`, since sessions come and go by themselves. `rProjects --status` is `repos.py`'s JSON. One copy per home. Tests make real repositories with a bare remote.
 - **rKeys** (`apps/rkeys`): `loader.rs` reads Hyprland's `j/binds`, the bind files' `-- N. Name` headings and the leader
@@ -331,6 +333,21 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rLibrary's covers, cached by FNV-1a
   hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
+
+## rRemote architecture
+
+A web server, not a window: `server.rs` (tiny_http, a few threads) serves the page in `web/`, compiled in, and two JSON
+feeds. `feed.rs` only shapes what `crates/agents` and `crates/servers` say (`board::rows` are rServers' own rows), so
+the phone never disagrees with the popups; a rule about a server or a session belongs in those crates.
+
+- **`access.rs` is the lock, and every path goes through it.** It listens on 127.0.0.1 and Tailscale Serve sits in front.
+  A request passed on needs `Tailscale-User-Login` to be this PC's own account and the host to be its tailnet name; one
+  straight from this PC needs the host `localhost`, so DNS rebinding fails. Never listen on another address: the login
+  header is only true because Serve writes it.
+- **It is read-only.** An action would need its own check against requests other pages forge (an `Origin` check), as
+  GET-only is what makes that unneeded now.
+- **`app.js` puts everything in as text** (`make`, never `innerHTML`), and the page's policy allows no inline script or style.
+- `worker.js` keeps the page's files, never the feeds. `rremote.service` and the desktop-only rule are the dotfiles'.
 
 ## rMatrix architecture
 

@@ -1,0 +1,172 @@
+// Asks this page's own server for the sessions and the servers while the page
+// is in view, and draws what it says. Everything drawn goes in as text, never
+// as HTML: prompts and download names are other people's words.
+
+const PAGES = {
+  now: { title: "Now", address: "/api/now", every: 3000, draw: drawNow },
+  servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
+};
+const SHOWN = 4; // downloads listed before "Show all"
+const LONGEST = 15000; // the slowest honest answer: every server timing out
+
+const $ = (id) => document.getElementById(id);
+const last = {}; // page name -> { data, at }
+const opened = new Set(); // servers whose every download is listed
+let problem = null;
+let timer;
+let round = 0;
+
+const current = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "now");
+
+function make(tag, className, ...children) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  element.append(...children.filter((child) => child !== null && child !== undefined));
+  return element;
+}
+
+function bar(fraction) {
+  const fill = make("i");
+  fill.style.width = `${Math.round(fraction * 100)}%`;
+  return make("div", "bar", fill);
+}
+
+function ago(milliseconds) {
+  const minutes = Math.floor(milliseconds / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / (24 * 60))} d`;
+}
+
+// Arabic prompts run from the right.
+function prompt(text) {
+  const element = make("p", "prompt", text);
+  element.dir = "auto";
+  return element;
+}
+
+const STATES = { waiting: "Waiting for you", working: "Working", done: "Done", idle: "Idle" };
+
+function drawNow({ now, sessions, limits }) {
+  const drawn = [];
+  if (limits.length) {
+    drawn.push(make("section", "limits", ...limits.map((limit) =>
+      make("div", `limit ${limit.level}`,
+        make("p", "", make("span", "", limit.name === "5h" ? "5 hours" : limit.name), make("strong", "", `${limit.percent}%`)),
+        bar(limit.percent / 100),
+        make("p", "muted", `Resets ${limit.resets}`)))));
+  }
+  for (const [state, heading] of Object.entries(STATES)) {
+    const some = sessions.filter((session) => session.state === state);
+    if (!some.length) continue;
+    drawn.push(make("h2", "", heading), make("ul", "", ...some.map((session) =>
+      make("li", state, make("div", "line",
+        make("span", "dot"),
+        make("strong", "", session.name),
+        make("span", "", session.at ? ago(now - session.at) : ""),
+        session.name.startsWith(session.project) ? null : make("p", "muted", session.project),
+        session.prompt && prompt(session.prompt))))));
+  }
+  if (!sessions.length) drawn.push(make("h2", "", "No Claude Code session is running."));
+  return drawn;
+}
+
+function drawServers({ servers }) {
+  const here = servers.filter((server) => server.state !== "unwanted");
+  const list = make("ul", "", ...here.map((server) => {
+    const all = opened.has(server.title);
+    const items = byInterest(server.items).slice(0, all ? undefined : SHOWN);
+    const row = make("li", server.state,
+      make("div", "line",
+        make("span", "dot"),
+        make("strong", "", server.title),
+        make("span", "", server.status),
+        server.facts.length ? make("p", "muted", server.facts.join(" · ")) : null),
+      items.length ? make("ul", "items", ...items.map(drawItem)) : null);
+    if (server.items.length > SHOWN) {
+      const button = make("button", "", all ? "Show fewer" : `Show all ${server.items.length}`);
+      button.type = "button";
+      button.setAttribute("aria-expanded", all);
+      button.addEventListener("click", () => {
+        if (all) opened.delete(server.title); else opened.add(server.title);
+        draw();
+      });
+      row.append(button);
+    }
+    return row;
+  }));
+  return here.length ? [list] : [make("h2", "", "This PC runs none of the servers.")];
+}
+
+// What needs a look, then what is moving, nearest its end first: the servers
+// list them oldest first, which can leave the moving ones under a long queue.
+function byInterest(items) {
+  const rank = (item) => ["wrong", "busy"].indexOf(item.state) >>> 0; // the rest last
+  return items.toSorted((a, b) => rank(a) - rank(b) || (b.progress ?? 0) - (a.progress ?? 0));
+}
+
+function drawItem(item) {
+  return make("li", item.state,
+    make("div", "line",
+      make("span", "", item.title),
+      make("span", "", item.status),
+      item.facts.length ? make("p", "muted", item.facts.join(" · ")) : null),
+    item.progress === null ? null : bar(item.progress));
+}
+
+function badge(id, count) {
+  $(id).hidden = !count;
+  $(id).textContent = count || "";
+}
+
+function draw() {
+  const name = current();
+  const page = PAGES[name];
+  $("title").textContent = page.title;
+  for (const link of document.querySelectorAll("nav a")) {
+    if (link.hash === `#${name}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  const seen = last[name];
+  $("view").replaceChildren(...(seen ? page.draw(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
+  $("fresh").textContent = seen && problem ? `As of ${seen.at.toLocaleTimeString([], { timeStyle: "short" })}` : "";
+  const says = problem ?? seen?.data.problem;
+  $("trouble").hidden = !says;
+  $("trouble").textContent = says ?? "";
+  badge("waiting", last.now?.data.sessions.filter((session) => session.state === "waiting").length);
+  badge("wrong", last.servers?.data.servers.filter((server) => server.state === "wrong").length);
+}
+
+// One round at a time: a newer one (another tab, back in view) replaces the old.
+async function ask() {
+  clearTimeout(timer);
+  const mine = ++round;
+  const name = current();
+  let failed = null;
+  try {
+    const answer = await fetch(PAGES[name].address, { signal: AbortSignal.timeout(LONGEST) });
+    if (answer.ok) last[name] = { data: await answer.json(), at: new Date() };
+    else failed = answer.status === 403 ? await answer.text() : `rRemote answered with an error (${answer.status}).`;
+    // Tailscale answers for a PC that is on while rRemote is not running.
+    if (answer.status === 502) failed = "Your PC is on, but rRemote is not running there.";
+  } catch {
+    failed = "Your PC does not answer. Is it awake, and is Tailscale on here?";
+  }
+  if (mine !== round) return;
+  problem = failed;
+  draw();
+  if (!document.hidden) timer = setTimeout(ask, PAGES[name].every);
+}
+
+addEventListener("hashchange", () => {
+  scrollTo(0, 0);
+  draw();
+  ask();
+});
+// Nothing is asked while the page is out of view, to spare the battery.
+document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : ask()));
+
+draw();
+ask();
+navigator.serviceWorker?.register("/worker.js");

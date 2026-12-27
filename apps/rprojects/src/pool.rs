@@ -17,11 +17,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use crate::agents::{self, Agents};
 use crate::config::{Config, Open};
 use crate::git::{self, GitState};
 use crate::open::{self, Act};
 use crate::projects::{self, Project};
+use agents::{self, Agents};
 
 /// How often rAgents' state file is looked at; it is only read when it changed.
 const AGENTS_EVERY: Duration = Duration::from_millis(500);

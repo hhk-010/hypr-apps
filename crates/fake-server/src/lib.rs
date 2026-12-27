@@ -1,11 +1,23 @@
 //! A tiny HTTP server for tests, standing in for Todoist and for `bw serve`:
 //! it answers each request with the next canned reply, in order, and keeps
 //! what it was sent so a test can check the method, address, headers and body.
+//! `script` is the same for a program: a shell script in its place.
 
+use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+
+/// A shell script `name` in `folder`, a test's own, that runs `body`.
+pub fn script(folder: &Path, name: &str, body: &str) -> PathBuf {
+    let path = folder.join(name);
+    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
 
 pub struct Reply {
     status: u16,

@@ -1,0 +1,12 @@
+# rRemote's settings, read when it starts: after a change, run
+# systemctl --user restart rremote. Where each server is comes from rServers'
+# own config, so the two never disagree.
+
+[listen]
+# On 127.0.0.1 only. Tailscale Serve passes your phone's requests here
+# (tailscale serve --bg 7710), so a change here needs that run again.
+port = 7710
+
+[agents]
+# rAgents' state file. Empty: where rAgents writes it.
+state_file = ""

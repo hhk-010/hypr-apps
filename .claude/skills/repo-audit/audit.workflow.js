@@ -111,8 +111,8 @@ const UNITS = {
   },
   serversProjects: {
     key: 'servers-projects',
-    scope: `rServers (apps/rservers) and rProjects (apps/rprojects).`,
-    extra: `rServers --status must print servers.py's line byte for byte, and rProjects --status repos.py's JSON, since the bar runs them: check their edge cases (a server down, a timeout, odd characters in names). Both run many processes and requests: check time limits, processes that could hang or be left behind, and work done on the window's thread.`,
+    scope: `rServers (apps/rservers), rProjects (apps/rprojects), rRemote (apps/rremote) and the crates crates/servers and crates/agents.`,
+    extra: `rServers --status must print servers.py's line byte for byte, and rProjects --status repos.py's JSON, since the bar runs them: check their edge cases (a server down, a timeout, odd characters in names). Both run many processes and requests: check time limits, processes that could hang or be left behind, and work done on the window's thread. rRemote serves private data to a phone through Tailscale Serve: check that no request gets past access.rs, and that web/app.js never puts text in as HTML.`,
   },
   keysWalls: {
     key: 'keys-walls',

@@ -17,14 +17,14 @@ use viewer::gpui::{Status, faded, hint_row, note, ring, status_line};
 use viewer::keys::{Key, LineOutcome};
 use viewer::palette::{ACCENT, BACKGROUND, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
-use crate::board::{self, Kind, Row, Server, State};
-use crate::config::Config;
 use crate::footer::{self, Context as Hints};
 use crate::jobs;
 use crate::keys::{Action, Input, Keys, input_of};
 use crate::open::page_of;
-use crate::servers::{Places, Servers};
 use crate::worker::{Ask, Reply, Worker};
+use servers::board::{self, Kind, Row, Server, State};
+use servers::config::Config;
+use servers::{Places, Servers};
 
 /// The palette's green, for a server that is on: the viewers have no green of
 /// their own, as nothing in a PDF is "on".
@@ -150,7 +150,7 @@ impl ServerWindow {
     /// An edited config applies at once: the servers are asked again where
     /// and as often as it now says, and the status line says it was read.
     fn read_config_again(&mut self) {
-        let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
+        let Some((config, problem)) = self.config_file.read_again(servers::config::load) else { return };
         self.worker.configure(Places::of(&config, &self.home), config.asking.every());
         self.asking = true;
         self.config = config;

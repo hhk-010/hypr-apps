@@ -174,17 +174,23 @@ why on stderr.
 | File | What it holds |
 |------|---------------|
 | `src/main.rs` | The flags: the popup, or `--status`; one running copy per home, through `crates/resident`'s `popup` |
-| `src/servers.rs` | Asking every server, rule for rule as `servers.py`, and what the window asks beyond it |
-| `src/ask.rs` | A program's output with a timeout, and plain HTTP to this machine |
 | `src/status.rs` | The `--status` line, written as Python's `json.dumps` writes it |
-| `src/board.rs` | Pure: the rows, their states and words, and the search |
 | `src/keys.rs` | Pure: what each key does (GPUI's keystrokes are sorted into keys and text by `crates/viewer`) |
 | `src/footer.rs` | Pure: the key hints for the selected row |
 | `src/jobs.rs` | Pure: which command a key means on a row, and its lines made plain |
 | `src/worker.rs` | The asking thread on its schedule, and the thread that runs commands under the job lock |
 | `src/open.rs` | Opening a page through Hyprland |
 | `src/app.rs` | The window, drawn with GPUI |
-| `src/config.rs`, `src/paths.rs` | The config, and where it lives, both through `crates/settings` |
+| `src/paths.rs` | Where the config lives, through `crates/settings` |
+
+What rRemote shows too is in `crates/servers`:
+
+| File | What it holds |
+|------|---------------|
+| `src/lib.rs` | Asking every server, rule for rule as `servers.py`, and what the window asks beyond it |
+| `src/ask.rs` | A program's output with a timeout, and plain HTTP to this machine |
+| `src/board.rs` | Pure: the rows, their states and words, and the search |
+| `src/config.rs`, `config.default.toml` | The config |
 
 ## Testing
 

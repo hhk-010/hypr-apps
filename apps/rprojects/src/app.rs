@@ -19,7 +19,6 @@ use viewer::gpui::{Status, faded, hint_row, note, status_line};
 use viewer::keys::{Key, LineOutcome, TypedLine};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
-use crate::agents::{Activity, Session};
 use crate::board::{self, Board, Line, Row, Subject};
 use crate::config::Config;
 use crate::footer::{self, Context as Hints};
@@ -27,7 +26,8 @@ use crate::keys::{Action, Input, Keys, input_of};
 use crate::open::Act;
 use crate::paths;
 use crate::pool::{Pool, Reply, Request};
-use crate::usage::{self, Level, Meter};
+use agents::usage::{self, Level, Meter};
+use agents::{Activity, Session};
 
 /// A read older than this is redone when the window comes back into view.
 const STALE: Duration = Duration::from_secs(15);

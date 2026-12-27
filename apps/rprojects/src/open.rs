@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 
 use hyprland::{Hyprland, window_selector};
 
-use crate::agents::{Pane, Session};
 use crate::config::Open;
 use crate::git::within;
 use crate::paths;
+use agents::{Pane, Session};
 
 /// A Code window that tmux-project has only just started takes a moment to map.
 const TERMINAL_WAIT: Duration = Duration::from_secs(2);
@@ -173,7 +173,7 @@ mod tests {
     use hyprland::fake::FakeHyprland;
 
     use super::*;
-    use crate::agents::Activity;
+    use agents::Activity;
 
     /// A stand-in for tmux-project that writes down what it was asked.
     fn stand_in(folder: &Path) -> String {

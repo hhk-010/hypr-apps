@@ -10,6 +10,8 @@ name = "rProjects"
 path = "src/main.rs"
 
 [dependencies]
+# Reading rAgents' state file, shared with rRemote.
+agents = { path = "../../crates/agents" }
 # The pool's wake-ups, which the window awaits on its own thread.
 async-channel = "2.5.0"
 # Local times on the limits' meters ("3:40 PM").

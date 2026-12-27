@@ -19,6 +19,13 @@
 //! The window also wants what the bar never showed: each download, and the
 //! Sonarr and Radarr queues, which need their API keys. Those are asked only
 //! for the window (`Detail::Full`), and never appear in the status line.
+//!
+//! rServers and rRemote share this, `board`'s rows and rServers' own config, so
+//! the popup, the bar and the phone never disagree.
+
+pub mod ask;
+pub mod board;
+pub mod config;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +34,7 @@ use std::thread;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::ask::{self, Http, PROGRAM_TIMEOUT};
+use crate::ask::{Http, PROGRAM_TIMEOUT};
 use crate::config::Config;
 
 /// The programs asked, by name on `PATH`; tests give stand-in scripts.
@@ -542,11 +549,10 @@ fn text(value: Option<&Value>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use fake_server::{FakeServer, Reply};
+    use fake_server::{FakeServer, Reply, script};
     use serde_json::json;
 
     use super::*;
-    use crate::testing::script;
 
     #[test]
     fn units_are_wanted_when_enabled_or_running() {
