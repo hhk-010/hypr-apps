@@ -65,7 +65,7 @@ to the real running copy.
 | Enter, `o`, a double click | Opens the project in tmux: `tmux-project open <session> <folder>`, after going to the Code workspace, then focuses the Code window, which hides the popup. On a session: goes to it, as `a` does. |
 | `a` | Goes to the project's Claude Code session, the waiting one first, then the one heard from last: its tmux window and pane are chosen, then that pane's session is opened as Enter opens one. |
 | `w` | The next session waiting for an answer, going round. |
-| `x` | On a session: has rAgents forget it (`rAgents --forget`), for one that is gone without saying so. |
+| `x` | On a session: has rAgents forget it (`~/.local/bin/rAgents --forget`), for one that is gone without saying so. |
 | `/` | Searches: every word typed must be in a project's name, branch or folder, which keeps all its sessions, or in those and a session's name and prompt, which keeps that session. Enter keeps the results, Ctrl+j / Ctrl+k move under the line, Ctrl+w deletes the last word, Ctrl+u clears it, Esc drops it. |
 | `f` | Fetches the selected project's remotes (`git fetch --all --prune`), then reads it again. |
 | `F` | Fetches every project's. |
@@ -114,7 +114,7 @@ the line it is on.
 | `git.threads` | `6` | How many repositories are read, or fetched, at once. At least two: a fetch never takes the last thread, so the counts keep coming. |
 | `git.read_timeout_seconds` | `10` | A git command reading a repository is stopped after this, and the row says so. |
 | `git.fetch_timeout_seconds` | `60` | The same for a fetch. |
-| `open.command` | `tmux-project open {session} {folder}` | What Enter runs, through `sh`. `{session}` is the folder's name with `.` and `:` made `_`, as `tmux-sessionizer` names sessions; both are quoted for the shell. |
+| `open.command` | `~/.local/bin/tmux-project open {session} {folder}` | What Enter runs, through `sh`. `{session}` is the folder's name with `.` and `:` made `_`, as `tmux-sessionizer` names sessions; both are quoted for the shell. |
 | `open.workspace` | `1` | The Hyprland workspace to go to first, as the leader keys go to the Code workspace (`WS_CODE`). `0` stays. |
 | `open.terminal_class` | `tui.code` | Then the window with this class is focused, waiting up to two seconds for one `tmux-project` has just started. Empty: none. |
 | `agents.state_file` | `""` | rAgents' state file. Empty: where rAgents writes it, `~/.local/state/rAgents/state.json` or in `RAGENTS_HOME`. |

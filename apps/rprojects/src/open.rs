@@ -15,6 +15,7 @@ use hyprland::{Hyprland, window_selector};
 use crate::agents::{Pane, Session};
 use crate::config::Open;
 use crate::git::within;
+use crate::paths;
 
 /// A Code window that tmux-project has only just started takes a moment to map.
 const TERMINAL_WAIT: Duration = Duration::from_secs(2);
@@ -62,7 +63,9 @@ pub fn run(act: &Act, config: &Open, hyprland: Option<&Hyprland>) -> Result<Stri
             Ok(format!("Went to {} in tmux session {session}", agent.name))
         }
         Act::Forget(agent) => {
-            forget("rAgents", &agent.key).map_err(|problem| format!("Could not forget {}: {problem}", agent.name))?;
+            let program = paths::agents_program();
+            forget(&program.to_string_lossy(), &agent.key)
+                .map_err(|problem| format!("Could not forget {}: {problem}", agent.name))?;
             Ok(format!("Forgot {}", agent.name))
         }
     }

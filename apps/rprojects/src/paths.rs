@@ -1,4 +1,4 @@
-//! Where rProjects keeps its files, and where it finds rAgents' state file.
+//! Where rProjects keeps its files, and where it finds rAgents and its state file.
 //! rProjects keeps no cache: reading every repository again takes less than
 //! a second, and a cached count would only be a wrong one.
 //!
@@ -24,6 +24,12 @@ pub fn socket() -> PathBuf {
 /// `RAGENTS_HOME` moves it, as it moves rAgents' running copy.
 pub fn agents_state_file() -> PathBuf {
     settings::Home::new("rAgents", "RAGENTS_HOME").state("state.json")
+}
+
+/// rAgents where its install.sh links it. By its whole path, because Hyprland
+/// starts rProjects and its PATH need not have `~/.local/bin`.
+pub fn agents_program() -> PathBuf {
+    expand("~/.local/bin/rAgents")
 }
 
 /// A path under the home folder written with `~`, as tmux-sessionizer shows it.

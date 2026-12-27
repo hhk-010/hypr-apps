@@ -63,7 +63,7 @@ impl Default for Git {
 impl Default for Open {
     fn default() -> Self {
         Self {
-            command: "tmux-project open {session} {folder}".to_owned(),
+            command: "~/.local/bin/tmux-project open {session} {folder}".to_owned(),
             workspace: 1,
             terminal_class: "tui.code".to_owned(),
         }
