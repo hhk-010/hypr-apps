@@ -19,7 +19,7 @@ gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
 # GPUI's Linux platform, named directly as rTasks does, rather than through
 # gpui_platform, whose web platform clashes with egui in the one lockfile.
 gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
-# Opening a server's page: its window if open, else started on Media; and
+# Opening a server's page: its window if open, else started on Web; and
 # showing the running copy's window when rServers is started again.
 hyprland = { path = "../../crates/hyprland" }
 # One running copy per home: a later start hands over through a socket.

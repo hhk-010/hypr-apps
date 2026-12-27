@@ -1,6 +1,6 @@
 //! Opening a server's page:
 //! Jellyfin's, Sunshine's and the download stack's pages are Chrome app
-//! windows on the Media workspace, each with a window class of its own (Chrome
+//! windows on the Web workspace, each with a window class of its own (Chrome
 //! names it after the address's host and path, never its port, so the stack's
 //! pages are under names of their own in `.localhost`). The window is focused
 //! if it is open, else started there. Tailscale has no page here: its admin
@@ -133,9 +133,9 @@ mod tests {
     #[test]
     fn an_open_page_is_focused_the_one_used_last() {
         let clients = json!([
-            {"pid": 9, "class": "chrome-sonarr.localhost__-Default", "address": "0xold", "focusHistoryID": 4, "workspace": {"name": "5"}},
-            {"pid": 9, "class": "chrome-sonarr.localhost__-Default", "address": "0xnew", "focusHistoryID": 1, "workspace": {"name": "5"}},
-            {"pid": 9, "class": "chrome-radarr.localhost__-Default", "address": "0xr", "focusHistoryID": 0, "workspace": {"name": "5"}},
+            {"pid": 9, "class": "chrome-sonarr.localhost__-Default", "address": "0xold", "focusHistoryID": 4, "workspace": {"name": "2"}},
+            {"pid": 9, "class": "chrome-sonarr.localhost__-Default", "address": "0xnew", "focusHistoryID": 1, "workspace": {"name": "2"}},
+            {"pid": 9, "class": "chrome-radarr.localhost__-Default", "address": "0xr", "focusHistoryID": 0, "workspace": {"name": "2"}},
         ]);
         let fake = fake(clients, json!([]));
         let page = page_of(Server::Sonarr, &Config::default()).unwrap();
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_page_starts_on_media_after_hiding_the_popup() {
+    fn a_closed_page_starts_on_web_after_hiding_the_popup() {
         let clients =
             json!([{"pid": 42, "class": "rServers", "address": "0xme", "workspace": {"name": "special:servers"}}]);
         let monitors = json!([{"specialWorkspace": {"name": "special:servers"}}]);
@@ -155,7 +155,7 @@ mod tests {
             dispatched(&fake),
             [concat!(
                 "[[BATCH]]dispatch hl.dsp.workspace.toggle_special('servers');",
-                "dispatch hl.dsp.focus({ workspace = 5 });",
+                "dispatch hl.dsp.focus({ workspace = 2 });",
                 "dispatch hl.dsp.exec_cmd('uwsm app -- google-chrome-stable --profile-directory=Default --app=http://localhost:8096/web/')"
             )]
         );

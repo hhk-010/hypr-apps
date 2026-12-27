@@ -116,7 +116,7 @@ impl Default for Stack {
 impl Default for Pages {
     fn default() -> Self {
         Self {
-            workspace: 5,
+            workspace: 2,
             app: "uwsm app -- google-chrome-stable --profile-directory=Default --app=".to_owned(),
             browser: "xdg-open".to_owned(),
         }

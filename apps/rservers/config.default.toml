@@ -44,8 +44,8 @@ prowlarr_port = 9696
 
 [pages]
 # Enter opens a server's page as a Chrome app window, as the bar's icons do:
-# the window if it is open, else started on this workspace (Media).
-workspace = 5
+# the window if it is open, else started on this workspace (Web).
+workspace = 2
 # The command that opens a page as an app window; the address goes after it.
 app = "uwsm app -- google-chrome-stable --profile-directory=Default --app="
 # What opens a page that has no app window of its own (Tailscale's).

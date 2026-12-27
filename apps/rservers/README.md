@@ -128,7 +128,7 @@ only a stuck one (a wedged Docker daemon) takes. Tailscale and Jellyfin are syst
 need root, so their rows leave starting and stopping to a terminal.
 
 Enter opens Jellyfin's, Sunshine's
-and the stack's pages as Chrome app windows on the Media workspace, the window
+and the stack's pages as Chrome app windows on the Web workspace, the window
 if it is open (the one used last), else started there; Tailscale's admin
 console in the browser. The popup hides first, so the page is not opened behind
 it. Gluetun has no page.
@@ -165,7 +165,7 @@ why on stderr.
 | `stack.command` | `~/.local/bin/media-stack` | What `s`, `S`, `R` and `c` run on the stack's rows |
 | `stack.settings` | `~/.local/share/media-stack` | Where Sonarr's and Radarr's `config.xml`, with their API keys, are |
 | `stack.gluetun_port`, `qbittorrent_port`, `sonarr_port`, `radarr_port`, `prowlarr_port` | `8000`, `8080`, `8989`, `7878`, `9696` | The ports `compose.yaml` publishes on 127.0.0.1 |
-| `pages.workspace` | `5` | The workspace a page's app window starts on (Media) |
+| `pages.workspace` | `2` | The workspace a page's app window starts on (Web) |
 | `pages.app` | `uwsm app -- google-chrome-stable --profile-directory=Default --app=` | Opens a page as an app window; the address goes after it |
 | `pages.browser` | `xdg-open` | Opens a page with no app window of its own |
 
