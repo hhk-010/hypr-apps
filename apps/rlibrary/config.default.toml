@@ -1,0 +1,15 @@
+# rLibrary's settings. rLibrary wrote this file on its first run; a mistake in it
+# never stops rLibrary, which then uses the defaults and says what was wrong.
+
+# The Obsidian vault whose `03 Library` rLibrary shows. `~` is your home folder.
+vault = "~/projects/hhk-vault"
+
+[anilist]
+# Whose anime and manga lists a sync (S) reads. They are public, so a sync needs no token.
+user = "hhk01"
+
+[bitwarden]
+# Changing an anime or manga goes to AniList, with the access token kept in this secret
+# in Bitwarden Secrets Manager. rLibrary reads it with bws, and keeps it in memory
+# only; the README says how to set that up.
+anilist_item = "AniList API token"

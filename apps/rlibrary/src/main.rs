@@ -1,6 +1,6 @@
-//! rShelf: the vault's anime, books, games and movies as a grid of covers,
-//! changed with Vim keys. Books, games and movies are written into their
-//! notes; anime go to AniList, their source, and the note follows.
+//! rLibrary: the vault's anime, manga, books, games, movies and series as a
+//! grid of covers, changed with Vim keys. Anime and manga go to AniList, their
+//! source, and the note follows; the others are written into their notes.
 
 mod anilist;
 mod app;
@@ -13,6 +13,7 @@ mod keys;
 mod paths;
 mod record;
 mod shelf;
+mod steam;
 mod worker;
 
 use std::cell::Cell;
@@ -32,7 +33,7 @@ fn main() {
     let (config, problem) = config::load(&paths::config_file());
     let worker_thread = Rc::new(Cell::new(None));
     let started = worker_thread.clone();
-    viewer::run("rShelf", [1200.0, 820.0], move |cc| {
+    viewer::run("rLibrary", [1200.0, 820.0], move |cc| {
         let wake = cc.egui_ctx.clone();
         let covers = covers::spawn(paths::covers_folder(), move || wake.request_repaint());
         let setup = worker::Setup {
@@ -40,7 +41,8 @@ fn main() {
             user: config.anilist.user.clone(),
             secrets: Secrets::default(),
             token_name: config.bitwarden.anilist_item.clone(),
-            anime_folder: config.vault_folder().join("03 Library").join("Anime"),
+            library: config.vault_folder().join("03 Library"),
+            steam_script: config.vault_folder().join(steam::SCRIPT),
         };
         let wake = cc.egui_ctx.clone();
         let (requests, replies, thread) = worker::spawn(setup, move || wake.request_repaint());

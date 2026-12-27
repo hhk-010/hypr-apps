@@ -15,18 +15,19 @@ pub enum Context {
 
 pub fn hints(context: Context) -> Vec<Hint> {
     match context {
-        Context::Empty => vec![("R", "read again"), ("S", "sync AniList"), ("q", "quit")],
+        Context::Empty => vec![("R", "read again"), ("S", "sync AniList, Steam"), ("q", "quit")],
         Context::Grid => vec![
             ("h j k l", "move"),
             ("/", "search"),
             ("+ -", "one more, less"),
             ("8s", "score 8"),
             ("md mc", "done, current"),
-            ("ta tb tg tm", "kind"),
+            ("ta tM tb tg tm ts", "kind"),
             ("fc fd", "status"),
             ("os od ot", "sort"),
             ("Enter", "Obsidian"),
-            ("S", "sync AniList"),
+            ("p", "play"),
+            ("S", "sync"),
             ("q", "quit"),
             // The rarer keys come last, for a wide window: the bar drops what does not fit.
             ("R", "read again"),
@@ -35,7 +36,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
         ],
         Context::Searching => vec![("Enter", "keep the search"), ("Esc", "cancel")],
         Context::Scoring => vec![("Enter", "set the score, 0 for none"), ("Esc", "cancel")],
-        Context::Command => vec![("Enter", "run"), ("sync", "AniList"), ("q", "quit"), ("Esc", "cancel")],
+        Context::Command => vec![("Enter", "run"), ("sync", "AniList, Steam"), ("q", "quit"), ("Esc", "cancel")],
     }
 }
 

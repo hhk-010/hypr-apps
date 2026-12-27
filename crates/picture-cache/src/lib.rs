@@ -1,6 +1,6 @@
 //! A folder of pictures fetched or made before, each kept under the FNV-1a
 //! hash of where it came from, so any address or file makes a file name and
-//! the same one always the same name. rShelf keeps its covers here and rWalls
+//! the same one always the same name. rLibrary keeps its covers here and rWalls
 //! its thumbnails; each fetches or draws the picture itself, since one asks
 //! AniList and the others Wallhaven or a file, and hands back what it got.
 //!

@@ -1,6 +1,6 @@
-//! AniList, which is the source of the anime records. `sync` is
-//! `.claude/scripts/anilist_sync.py` in Rust: it reads hhk's public list and
-//! writes each anime's note the way that script does, field for field and
+//! AniList, which is the source of the anime and manga records. `sync` is
+//! `.claude/scripts/anilist_sync.py` in Rust: it reads hhk's public lists and
+//! writes each title's note the way that script does, field for field and
 //! byte for byte, so either can run after the other. `save` sends one change
 //! to AniList with the account's token and writes the note from AniList's
 //! answer, as the sync would have written it.
@@ -18,12 +18,17 @@ use serde_json::{Value as Json, json};
 
 use crate::edit::{Entry, score_text};
 use crate::frontmatter::{self, Field, Value};
+use crate::record::Kind;
 
 pub const API: &str = "https://graphql.anilist.co";
 
 /// The fields the sync owns and rewrites every run; every other key and the
 /// body are kept.
-pub const OWNED: [&str; 18] = [
+pub fn owned(kind: Kind) -> &'static [&'static str] {
+    if kind == Kind::Manga { &MANGA } else { &ANIME }
+}
+
+const ANIME: [&str; 18] = [
     "type",
     "title",
     "aliases",
@@ -44,40 +49,79 @@ pub const OWNED: [&str; 18] = [
     "cover",
 ];
 
+const MANGA: [&str; 18] = [
+    "type",
+    "title",
+    "aliases",
+    "status",
+    "score",
+    "progress",
+    "chapters",
+    "volumes",
+    "started",
+    "finished",
+    "repeat",
+    "format",
+    "year",
+    "genres",
+    "author",
+    "anilist_id",
+    "mal_id",
+    "cover",
+];
+
+/// The staff roles that make someone a manga's author; the rest translate,
+/// letter or assist.
+const AUTHORS: [&str; 5] = ["Story & Art", "Story", "Art", "Original Story", "Original Creator"];
+
 /// What both the list and a saved entry are asked for.
-const ENTRY: &str = "
+fn entry_fields(kind: Kind) -> String {
+    let own = match kind {
+        Kind::Manga => "chapters volumes staff(perPage: 10, sort: RELEVANCE) { edges { role node { name { full } } } }",
+        _ => "episodes season seasonYear studios { edges { isMain node { name } } }",
+    };
+    format!(
+        "
         status
         score(format: POINT_10_DECIMAL)
         progress
         repeat
-        startedAt { year month day }
-        completedAt { year month day }
-        media {
-          id idMal format episodes season seasonYear
-          title { romaji english native }
-          startDate { year }
+        startedAt {{ year month day }}
+        completedAt {{ year month day }}
+        media {{
+          id idMal type format {own}
+          title {{ romaji english native }}
+          startDate {{ year }}
           genres
-          studios { edges { isMain node { name } } }
-          coverImage { extraLarge large }
-        }";
+          coverImage {{ extraLarge large }}
+        }}"
+    )
+}
 
-fn list_query() -> String {
+/// AniList's name for a kind's list.
+fn media_type(kind: Kind) -> &'static str {
+    if kind == Kind::Manga { "MANGA" } else { "ANIME" }
+}
+
+fn list_query(kind: Kind) -> String {
+    let (list, entry) = (media_type(kind), entry_fields(kind));
     format!(
         "query ($user: String, $chunk: Int) {{
-  MediaListCollection(userName: $user, type: ANIME, chunk: $chunk, perChunk: 500) {{
+  MediaListCollection(userName: $user, type: {list}, chunk: $chunk, perChunk: 500) {{
     hasNextChunk
-    lists {{ isCustomList entries {{ {ENTRY} }} }}
+    lists {{ isCustomList entries {{ {entry} }} }}
   }}
 }}"
     )
 }
 
-fn save_query() -> String {
+fn save_query(kind: Kind) -> String {
+    let entry = entry_fields(kind);
     format!(
         "mutation ($mediaId: Int, $status: MediaListStatus, $scoreRaw: Int, $progress: Int, $repeat: Int,
           $startedAt: FuzzyDateInput, $completedAt: FuzzyDateInput) {{
   SaveMediaListEntry(mediaId: $mediaId, status: $status, scoreRaw: $scoreRaw, progress: $progress,
-                     repeat: $repeat, startedAt: $startedAt, completedAt: $completedAt) {{ {ENTRY} }}
+                     repeat: $repeat, startedAt: $startedAt, completedAt: $completedAt) {{ {entry} }}
 }}"
     )
 }
@@ -115,15 +159,22 @@ pub struct ListEntry {
 struct Media {
     id: u64,
     id_mal: Option<u64>,
+    #[serde(rename = "type")]
+    media_type: String,
     format: Option<String>,
     episodes: Option<u32>,
+    chapters: Option<u32>,
+    volumes: Option<u32>,
     season: Option<String>,
     season_year: Option<i32>,
     title: Titles,
     start_date: Option<FuzzyDate>,
     #[serde(default)]
     genres: Vec<String>,
+    #[serde(default)]
     studios: Studios,
+    #[serde(default)]
+    staff: Staff,
     cover_image: Covers,
 }
 
@@ -141,7 +192,29 @@ struct FuzzyDate {
     day: Option<u32>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+struct Staff {
+    #[serde(default)]
+    edges: Vec<StaffEdge>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
+struct StaffEdge {
+    role: Option<String>,
+    node: Person,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Person {
+    name: FullName,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct FullName {
+    full: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 struct Studios {
     #[serde(default)]
     edges: Vec<StudioEdge>,
@@ -198,6 +271,24 @@ impl ListEntry {
         self.media.start_date.and_then(|date| date.year)
     }
 
+    pub fn kind(&self) -> Kind {
+        if self.media.media_type == media_type(Kind::Manga) { Kind::Manga } else { Kind::Anime }
+    }
+
+    /// The names that wrote or drew a manga, each once, spaces tidied.
+    fn authors(&self) -> Vec<String> {
+        let mut authors: Vec<String> = Vec::new();
+        for edge in &self.media.staff.edges {
+            let name = edge.node.name.full.as_deref().unwrap_or_default();
+            let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+            let wrote = edge.role.as_deref().is_some_and(|role| AUTHORS.contains(&role));
+            if wrote && !name.is_empty() && !authors.contains(&name) {
+                authors.push(name);
+            }
+        }
+        authors
+    }
+
     /// The note's fields, in the sync's order.
     pub fn fields(&self) -> Vec<Field> {
         let media = &self.media;
@@ -218,14 +309,17 @@ impl ListEntry {
         let studios: Vec<&str> =
             media.studios.edges.iter().filter(|edge| edge.is_main).map(|edge| edge.node.name.as_str()).collect();
         let cover = media.cover_image.extra_large.clone().or_else(|| media.cover_image.large.clone());
-        let fields = [
-            ("type", Some(Value::text("anime"))),
+        // Every field of either kind; `owned` picks this one's and puts them in order.
+        let mut fields = HashMap::from([
+            ("type", Some(Value::text(self.kind().name()))),
             ("title", Some(Value::text(&title))),
             ("aliases", Some(Value::texts(&aliases))),
             ("status", Some(Value::text(status))),
             ("score", self.score.filter(|score| *score > 0.0).map(|score| Value::raw(score_text(score)))),
             ("progress", number(self.progress)),
             ("episodes", media.episodes.map(Value::raw)),
+            ("chapters", media.chapters.map(Value::raw)),
+            ("volumes", media.volumes.map(Value::raw)),
             ("started", date(self.started_at)),
             ("finished", date(self.completed_at)),
             ("repeat", number(self.repeat)),
@@ -234,11 +328,12 @@ impl ListEntry {
             ("year", self.year().map(Value::raw)),
             ("genres", Some(Value::texts(&media.genres))),
             ("studios", Some(Value::texts(&studios))),
+            ("author", Some(Value::texts(&self.authors()))),
             ("anilist_id", Some(Value::raw(media.id))),
             ("mal_id", media.id_mal.map(Value::raw)),
             ("cover", cover.map(Value::text)),
-        ];
-        fields.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
+        ]);
+        owned(self.kind()).iter().map(|&key| (key.to_owned(), fields.remove(key).flatten())).collect()
     }
 }
 
@@ -275,7 +370,7 @@ impl Client {
                 .post(&self.api)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .header("User-Agent", "rShelf");
+                .header("User-Agent", "rLibrary");
             if let Some(token) = token {
                 request = request.header("Authorization", &format!("Bearer {token}"));
             }
@@ -310,14 +405,14 @@ impl Client {
         Err(Problem::Said("AniList is asking to slow down; try again in a minute".to_owned()))
     }
 
-    /// Every entry on `user`'s anime lists, custom lists aside.
-    pub fn list(&self, user: &str) -> Result<Vec<ListEntry>, Problem> {
+    /// Every entry on `user`'s anime or manga lists, custom lists aside.
+    pub fn list(&self, kind: Kind, user: &str) -> Result<Vec<ListEntry>, Problem> {
         let mut entries = Vec::new();
         for chunk in 1.. {
-            let data = self.call(&list_query(), json!({ "user": user, "chunk": chunk }), None)?;
+            let data = self.call(&list_query(kind), json!({ "user": user, "chunk": chunk }), None)?;
             let page = &data["MediaListCollection"];
             // No list at all is AniList failing, not an empty list: a sync
-            // would otherwise say every anime had gone.
+            // would otherwise say every title had gone.
             if !page.is_object() {
                 return Err(Problem::Said("AniList sent no list; try again later".to_owned()));
             }
@@ -336,11 +431,18 @@ impl Client {
         Ok(entries)
     }
 
-    /// Sends what changed from `before` to `entry` for the anime `anilist_id`,
+    /// Sends what changed from `before` to `entry` for the title `anilist_id`,
     /// and gives back what AniList holds now. Only the changed fields go:
     /// `before` is the note as last synced, and a field sent from it would
     /// undo whatever was changed on AniList since, a score given on the phone.
-    pub fn save(&self, token: &str, anilist_id: u64, before: &Entry, entry: &Entry) -> Result<ListEntry, Problem> {
+    pub fn save(
+        &self,
+        token: &str,
+        kind: Kind,
+        anilist_id: u64,
+        before: &Entry,
+        entry: &Entry,
+    ) -> Result<ListEntry, Problem> {
         let fuzzy = |date: NaiveDate| {
             use chrono::Datelike;
             json!({ "year": date.year(), "month": date.month(), "day": date.day() })
@@ -371,7 +473,7 @@ impl Client {
         {
             variables["completedAt"] = fuzzy(finished);
         }
-        let data = self.call(&save_query(), variables, Some(token))?;
+        let data = self.call(&save_query(kind), variables, Some(token))?;
         serde_json::from_value(data["SaveMediaListEntry"].clone())
             .map_err(|error| Problem::Said(format!("AniList's answer was not as expected: {error}")))
     }
@@ -382,8 +484,9 @@ impl Client {
 pub fn write_entry(path: &Path, entry: &ListEntry) -> Result<bool, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
     let (old, body) = frontmatter::split(&text);
+    let owned = owned(entry.kind());
     let new =
-        frontmatter::note(&frontmatter::compose(&entry.fields(), old.unwrap_or(""), |key| OWNED.contains(&key)), body);
+        frontmatter::note(&frontmatter::compose(&entry.fields(), old.unwrap_or(""), |key| owned.contains(&key)), body);
     if new == text {
         return Ok(false);
     }
@@ -393,11 +496,11 @@ pub fn write_entry(path: &Path, entry: &ListEntry) -> Result<bool, String> {
 
 /// Writes beside the note and renames onto it, so a crash never leaves half a
 /// note. The file beside has a name of its own per process and write, so two
-/// copies of rShelf writing one note never write into the same file.
+/// copies of rLibrary writing one note never write into the same file.
 pub fn write(path: &Path, text: &str) -> Result<(), String> {
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let number = WRITES.fetch_add(1, Ordering::Relaxed);
-    let beside = path.with_extension(format!("md.{}.{number}.rshelf", std::process::id()));
+    let beside = path.with_extension(format!("md.{}.{number}.rlibrary", std::process::id()));
     fs::write(&beside, text).and_then(|()| fs::rename(&beside, path)).map_err(|error| {
         let _ = fs::remove_file(&beside);
         format!("Could not write {}: {error}", path.display())
@@ -410,22 +513,15 @@ pub struct Report {
     pub created: Vec<String>,
     pub updated: Vec<String>,
     pub unchanged: usize,
-    pub listed: usize,
     /// Notes whose title AniList changed; the file keeps its name.
     pub renamed: Vec<String>,
-    /// Notes of anime no longer on the list, left as they are.
+    /// Notes of titles no longer on the list, left as they are.
     pub gone: Vec<String>,
 }
 
 impl Report {
     pub fn summary(&self) -> String {
-        let mut summary = format!(
-            "AniList: {} new, {} updated, {} unchanged of {} listed",
-            self.created.len(),
-            self.updated.len(),
-            self.unchanged,
-            self.listed
-        );
+        let mut summary = counted(self.created.len(), self.updated.len(), self.unchanged);
         if !self.renamed.is_empty() {
             summary.push_str(&format!("; {} retitled, files not renamed", self.renamed.len()));
         }
@@ -433,6 +529,16 @@ impl Report {
             summary.push_str(&format!("; {} no longer listed, left as they are", self.gone.len()));
         }
         summary
+    }
+}
+
+/// What a sync changed, in few words, since three of them share the status line.
+pub fn counted(created: usize, updated: usize, unchanged: usize) -> String {
+    match (created, updated) {
+        (0, 0) => format!("{unchanged} unchanged"),
+        (created, 0) => format!("{created} new"),
+        (0, updated) => format!("{updated} updated"),
+        (created, updated) => format!("{created} new, {updated} updated"),
     }
 }
 
@@ -460,7 +566,7 @@ fn existing(folder: &Path) -> HashMap<u64, PathBuf> {
     found
 }
 
-/// Mirrors `entries` into `folder`, one note per anime, as the script does:
+/// Mirrors `entries` into `folder`, one note per title, as the script does:
 /// notes are matched on `anilist_id`, nothing is renamed or deleted, and the
 /// planning list is skipped.
 pub fn sync(folder: &Path, entries: &[ListEntry]) -> Result<Report, String> {
@@ -475,14 +581,14 @@ pub fn sync(folder: &Path, entries: &[ListEntry]) -> Result<Report, String> {
         .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
         .map(|path| stem(&path).to_lowercase())
         .collect();
-    // Names two new anime would share get their year.
+    // Names two new titles would share get their year.
     let mut counts: HashMap<String, usize> = HashMap::new();
     for item in &items {
         if !have.contains_key(&item.anilist_id()) {
             *counts.entry(frontmatter::safe_name(&item.title()).to_lowercase()).or_default() += 1;
         }
     }
-    let mut report = Report { listed: items.len(), ..Report::default() };
+    let mut report = Report::default();
     for item in &items {
         if let Some(path) = have.get(&item.anilist_id()) {
             let text =
@@ -536,7 +642,7 @@ pub mod tests {
             "startedAt": { "year": 2016, "month": 10, "day": 11 },
             "completedAt": { "year": null, "month": null, "day": null },
             "media": {
-                "id": id, "idMal": 31646, "format": "TV", "episodes": 22, "season": "FALL", "seasonYear": 2016,
+                "id": id, "idMal": 31646, "type": "ANIME", "format": "TV", "episodes": 22, "season": "FALL", "seasonYear": 2016,
                 "title": { "romaji": romaji, "english": "March comes in like a lion", "native": "３月のライオン" },
                 "startDate": { "year": 2016 },
                 "genres": ["Drama", "Slice of Life"],
@@ -561,6 +667,42 @@ pub mod tests {
         assert_eq!(note, WRITTEN);
     }
 
+    /// AniList's answer for a manga, its staff in full.
+    fn manga() -> ListEntry {
+        serde_json::from_value(json!({
+            "status": "PAUSED", "score": 10, "progress": 205, "repeat": 0, "startedAt": null, "completedAt": null,
+            "media": {
+                "id": 125828, "idMal": 131334, "type": "MANGA", "format": "MANGA", "chapters": 284, "volumes": 31,
+                "title": { "romaji": "SAKAMOTO DAYS", "english": "Sakamoto Days", "native": "SAKAMOTO DAYS" },
+                "startDate": { "year": 2020 }, "genres": ["Action"],
+                "staff": { "edges": [
+                    { "role": "Story & Art", "node": { "name": { "full": "Yuuto  Suzuki" } } },
+                    { "role": "Art", "node": { "name": { "full": "Yuuto Suzuki" } } },
+                    { "role": "Translator (English)", "node": { "name": { "full": "Camellia Nieh" } } }
+                ] },
+                "coverImage": { "extraLarge": "https://example.com/s.jpg", "large": null }
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_manga_has_chapters_volumes_and_its_authors_without_the_translators() {
+        let note = frontmatter::note(&frontmatter::render(&manga().fields()), "");
+        assert_eq!(
+            note,
+            "---\ntype: manga\ntitle: SAKAMOTO DAYS\naliases:\n  - Sakamoto Days\nstatus: paused\nscore: 10\nprogress: 205\nchapters: 284\nvolumes: 31\nformat: MANGA\nyear: 2020\ngenres:\n  - Action\nauthor:\n  - Yuuto Suzuki\nanilist_id: 125828\nmal_id: 131334\ncover: \"https://example.com/s.jpg\"\n---\n"
+        );
+    }
+
+    #[test]
+    fn each_kind_asks_for_its_own_list_and_fields() {
+        let (anime, manga) = (list_query(Kind::Anime), list_query(Kind::Manga));
+        assert!(anime.contains("type: ANIME") && anime.contains("episodes") && !anime.contains("chapters"));
+        assert!(manga.contains("type: MANGA") && manga.contains("chapters") && !manga.contains("studios"));
+        assert!(save_query(Kind::Manga).contains("chapters"));
+    }
+
     #[test]
     fn a_sync_creates_new_notes_and_rewrites_only_the_owned_fields_of_old_ones() {
         let folder = tempfile::tempdir().unwrap();
@@ -574,14 +716,15 @@ pub mod tests {
         ];
         let report = sync(folder.path(), &entries).unwrap();
         assert_eq!(
-            (report.created.clone(), report.updated.clone(), report.listed),
-            (vec!["Mushishi".to_owned()], vec!["3 gatsu no Lion".to_owned()], 2)
+            (report.created.clone(), report.updated.clone(), report.unchanged),
+            (vec!["Mushishi".to_owned()], vec!["3 gatsu no Lion".to_owned()], 0)
         );
+        assert_eq!(report.summary(), "1 new, 1 updated");
         let lion = fs::read_to_string(folder.path().join("3 gatsu no Lion.md")).unwrap();
         assert_eq!(lion, WRITTEN.strip_suffix("---\n").unwrap().to_owned() + "mine: kept\n---\nMy words.\n");
         assert!(!folder.path().join("Kino no Tabi.md").exists(), "the planning list is not imported");
         let again = sync(folder.path(), &entries).unwrap();
-        assert_eq!((again.updated.len(), again.unchanged), (0, 2));
+        assert_eq!((again.updated.len(), again.unchanged, again.summary().as_str()), (0, 2, "2 unchanged"));
     }
 
     #[test]
@@ -614,7 +757,7 @@ pub mod tests {
             { "isCustomList": false, "entries": [entry_json(2, "B", "COMPLETED", 22)] }
         ] } } });
         let server = FakeServer::start(vec![Reply::json(200, first), Reply::json(200, second)]);
-        let entries = Client::new(&server.address()).list("hhk01").unwrap();
+        let entries = Client::new(&server.address()).list(Kind::Anime, "hhk01").unwrap();
         assert_eq!(entries.iter().map(ListEntry::anilist_id).collect::<Vec<_>>(), [1, 2]);
         let asked: Json = serde_json::from_str(&server.requests()[1].body).unwrap();
         assert_eq!(
@@ -641,7 +784,7 @@ pub mod tests {
             finished: NaiveDate::from_ymd_opt(2026, 12, 22),
             ..before.clone()
         };
-        let back = Client::new(&server.address()).save("secret", 21366, &before, &entry).unwrap();
+        let back = Client::new(&server.address()).save("secret", Kind::Anime, 21366, &before, &entry).unwrap();
         assert_eq!(back.anilist_id(), 21366);
         let request = &server.requests()[0];
         assert_eq!(request.header("Authorization"), Some("Bearer secret"));
@@ -661,7 +804,7 @@ pub mod tests {
         let before =
             Entry { status: None, score: Some(8.0), progress: None, started: None, finished: None, repeat: None };
         let entry = Entry { score: None, ..before.clone() };
-        Client::new(&server.address()).save("secret", 21366, &before, &entry).unwrap();
+        Client::new(&server.address()).save("secret", Kind::Anime, 21366, &before, &entry).unwrap();
         let sent: Json = serde_json::from_str(&server.requests()[0].body).unwrap();
         assert_eq!(sent["variables"]["scoreRaw"].as_i64(), Some(0));
         assert!(sent["variables"].get("progress").is_none());
@@ -673,8 +816,8 @@ pub mod tests {
         let outage = json!({ "data": null });
         let server = FakeServer::start(vec![Reply::json(200, none), Reply::json(500, outage)]);
         let client = Client::new(&server.address());
-        assert!(matches!(client.list("hhk01"), Err(Problem::Said(_))));
-        assert_eq!(client.list("hhk01").unwrap_err(), Problem::Said("AniList answered 500".to_owned()));
+        assert!(matches!(client.list(Kind::Anime, "hhk01"), Err(Problem::Said(_))));
+        assert_eq!(client.list(Kind::Anime, "hhk01").unwrap_err(), Problem::Said("AniList answered 500".to_owned()));
     }
 
     #[test]
@@ -684,8 +827,11 @@ pub mod tests {
         let server = FakeServer::start(vec![Reply::json(400, invalid), Reply::json(400, other)]);
         let client = Client::new(&server.address());
         let entry = Entry { status: None, score: None, progress: None, started: None, finished: None, repeat: None };
-        assert_eq!(client.save("old", 1, &entry, &entry).unwrap_err(), Problem::Refused);
-        assert_eq!(client.save("old", 1, &entry, &entry).unwrap_err(), Problem::Said("AniList: validation".to_owned()));
+        assert_eq!(client.save("old", Kind::Anime, 1, &entry, &entry).unwrap_err(), Problem::Refused);
+        assert_eq!(
+            client.save("old", Kind::Anime, 1, &entry, &entry).unwrap_err(),
+            Problem::Said("AniList: validation".to_owned())
+        );
     }
 
     #[test]
@@ -699,20 +845,36 @@ pub mod tests {
         assert!(!write_entry(&path, &entry(21366, "3-gatsu no Lion", "CURRENT", 6)).unwrap());
     }
 
-    /// Every anime note in a real vault, written back from its own values as
+    /// Every anime and manga note in a real vault, written back from its own values as
     /// the sync writes them, comes out byte for byte as the Python sync left it.
     #[test]
-    #[ignore = "needs the vault: RSHELF_VAULT=~/projects/hhk-vault"]
-    fn the_vaults_anime_notes_are_written_back_byte_for_byte() {
-        let vault = PathBuf::from(std::env::var_os("RSHELF_VAULT").expect("RSHELF_VAULT"));
-        let raw = ["score", "progress", "episodes", "started", "finished", "repeat", "year", "anilist_id", "mal_id"];
+    #[ignore = "needs the vault: RLIBRARY_VAULT=~/projects/hhk-vault"]
+    fn the_vaults_anilist_notes_are_written_back_byte_for_byte() {
+        let vault = PathBuf::from(std::env::var_os("RLIBRARY_VAULT").expect("RLIBRARY_VAULT"));
+        let raw = [
+            "score",
+            "progress",
+            "episodes",
+            "chapters",
+            "volumes",
+            "started",
+            "finished",
+            "repeat",
+            "year",
+            "anilist_id",
+            "mal_id",
+        ];
         let mut checked = 0;
-        for entry in fs::read_dir(vault.join("03 Library/Anime")).unwrap() {
-            let path = entry.unwrap().path();
+        let notes = |kind: Kind| {
+            let folder = fs::read_dir(vault.join("03 Library").join(kind.folder()));
+            folder.into_iter().flatten().map(move |entry| (kind, entry.unwrap().path()))
+        };
+        for (kind, path) in notes(Kind::Anime).chain(notes(Kind::Manga)) {
+            let owned = owned(kind);
             let text = fs::read_to_string(&path).unwrap();
             let (Some(old), body) = frontmatter::split(&text) else { continue };
             let read = frontmatter::read(old);
-            let fields: Vec<Field> = OWNED
+            let fields: Vec<Field> = owned
                 .iter()
                 .map(|key| {
                     let value = read.iter().find(|(name, _)| name == key).map(|(_, value)| match value {
@@ -723,7 +885,7 @@ pub mod tests {
                     (key.to_string(), value)
                 })
                 .collect();
-            let again = frontmatter::note(&frontmatter::compose(&fields, old, |key| OWNED.contains(&key)), body);
+            let again = frontmatter::note(&frontmatter::compose(&fields, old, |key| owned.contains(&key)), body);
             assert_eq!(again, text, "{}", path.display());
             assert_eq!(frontmatter::note(&frontmatter::merge(old, &[]), body), text, "{}", path.display());
             checked += 1;

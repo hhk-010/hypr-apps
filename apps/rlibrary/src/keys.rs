@@ -1,4 +1,4 @@
-//! What each Vim key does in rShelf. A count repeats a move or gives the
+//! What each Vim key does in rLibrary. A count repeats a move or gives the
 //! number of episodes for `+` and the score for `s`; `t`, `f`, `o` and `m`
 //! wait for a letter that names a kind, a status or a sort; `/` and `:` open
 //! a line at the bottom of the window.
@@ -23,7 +23,7 @@ pub enum Action {
     Sort(Sort),
     /// Give the selected record this status.
     Mark(Status),
-    /// Episodes or pages on, or back.
+    /// Episodes, chapters or pages on, or back.
     Progress(i64),
     /// A score typed as a count before `s`; without one, `s` opens the score line.
     Score(Option<usize>),
@@ -31,6 +31,8 @@ pub enum Action {
     CommandLine,
     /// Opens the note in Obsidian.
     Open,
+    /// Starts the game in Steam.
+    Play,
     Sync,
     Reload,
     Quit,
@@ -70,9 +72,12 @@ impl Keys {
             return match (prefix, letter) {
                 ('g', 'g') => Some(count.map_or(Action::Move(Step::First), Action::GoTo)),
                 ('t', 'a') => Some(Action::Kind(Some(Kind::Anime))),
+                // `m` is movies, so manga has the capital.
+                ('t', 'M') => Some(Action::Kind(Some(Kind::Manga))),
                 ('t', 'b') => Some(Action::Kind(Some(Kind::Book))),
                 ('t', 'g') => Some(Action::Kind(Some(Kind::Game))),
                 ('t', 'm') => Some(Action::Kind(Some(Kind::Movie))),
+                ('t', 's') => Some(Action::Kind(Some(Kind::Series))),
                 ('t', 't') => Some(Action::Kind(None)),
                 ('f', 'f') => Some(Action::Filter(None)),
                 ('f', letter) => status_letter(letter).map(|status| Action::Filter(Some(status))),
@@ -102,6 +107,7 @@ impl Keys {
             Key::Char('/') => Action::Search,
             Key::Char(':') => Action::CommandLine,
             Key::Enter => Action::Open,
+            Key::Char('p') => Action::Play,
             Key::Char('S') => Action::Sync,
             Key::Char('R') => Action::Reload,
             Key::Char('q') => Action::Quit,
@@ -157,6 +163,11 @@ mod tests {
     fn t_f_and_o_choose_what_is_shown_and_how() {
         assert_eq!(chars("tatt"), [Action::Kind(Some(Kind::Anime)), Action::Kind(None)]);
         assert_eq!(
+            chars("tMtmts"),
+            [Kind::Manga, Kind::Movie, Kind::Series].map(|kind| Action::Kind(Some(kind))),
+            "manga has the capital, since m is movies"
+        );
+        assert_eq!(
             chars("fcfdff"),
             [Action::Filter(Some(Status::Current)), Action::Filter(Some(Status::Completed)), Action::Filter(None)]
         );
@@ -176,7 +187,10 @@ mod tests {
 
     #[test]
     fn the_other_keys() {
-        assert_eq!(chars("/:SRq"), [Action::Search, Action::CommandLine, Action::Sync, Action::Reload, Action::Quit]);
+        assert_eq!(
+            chars("/:pSRq"),
+            [Action::Search, Action::CommandLine, Action::Play, Action::Sync, Action::Reload, Action::Quit]
+        );
         let mut keys = Keys::default();
         let named: Vec<Action> = [Key::Enter, Key::Escape, Key::Ctrl('d'), Key::PageUp]
             .into_iter()

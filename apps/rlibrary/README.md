@@ -1,22 +1,23 @@
-# rShelf
+# rLibrary
 
-The vault's anime, books, games and movies as a grid of covers, for Linux under
-Hyprland. It reads the records in `03 Library/` of the Obsidian vault and
+The vault's anime, manga, books, games, movies and series as a grid of covers,
+for Linux under Hyprland. It was called rShelf until December 2026; its
+`install.sh` takes the old config and covers over. It reads the records in `03 Library/` of the Obsidian vault and
 changes them with Vim keys: a status, a score, one more episode. It replaces
 browsing them through Obsidian Bases in the Obsidian popup, which is slow for
 the everyday changes.
 
-rShelf follows the vault's `.claude/schema.md` and writes notes exactly as the
+rLibrary follows the vault's `.claude/schema.md` and writes notes exactly as the
 vault's scripts do (`records.py`), so a note it changes and one a sync writes
 come out the same, byte for byte. Only the frontmatter fields that change are
 rewritten; every other key keeps its bytes, and the note's body is never read
 or written.
 
-Anime are different, because AniList is their source: a change to an anime goes
+Anime and manga are different, because AniList is their source: a change to one goes
 to AniList first, and the note is then written from AniList's answer, as
 `anilist_sync.py` would write it. The card shows the change at once, and goes
-back if AniList turns it down. Books, games and movies are written into their
-notes straight away.
+back if AniList turns it down. Books, games, movies and series are written into
+their notes straight away.
 
 ## Install
 
@@ -27,12 +28,12 @@ From this folder:
 ./install.sh --download   # or install the newest build from GitHub
 ```
 
-The script builds the optimised program, copies it to `~/.local/lib/rShelf`,
-links it into `~/.local/bin` and adds a desktop entry, so rShelf is in the app
+The script builds the optimised program, copies it to `~/.local/lib/rLibrary`,
+links it into `~/.local/bin` and adds a desktop entry, so rLibrary is in the app
 menu and the launcher. `./install.sh --uninstall` removes them. The window's
-class is `rShelf`, for a window rule or the dotfiles' `popup()`.
+class is `rLibrary`, for a window rule or the dotfiles' `popup()`.
 
-Changing anime needs AniList's access token in Bitwarden Secrets Manager, read
+Changing anime and manga needs AniList's access token in Bitwarden Secrets Manager, read
 with `bws`; [rTasks' README](../rtasks/README.md#the-token) says how to set
 that up. To make the token, once:
 
@@ -42,9 +43,10 @@ that up. To make the token, once:
    approve, and copy the token shown.
 3. Save it in Secrets Manager as a secret named **AniList API token**.
 
-The token lasts a year. rShelf keeps it in memory only, and reads it again
-from Secrets Manager once if AniList turns it down. A sync needs no token: the list is
-public.
+The token lasts a year. rLibrary keeps it in memory only, and reads it again
+from Secrets Manager once if AniList turns it down. An AniList sync needs no token: the lists
+are public. The Steam sync runs the vault's `steam_sync.py`, which reads the Steam
+key itself with the dotfiles' `desktop-secret`.
 
 ## Keys
 
@@ -56,14 +58,15 @@ public.
 | `Ctrl + d` `Ctrl + u`     | Half a screen down or up                                |
 | `Ctrl + f` `Ctrl + b`     | A screen down or up                                     |
 | `/`                       | Search titles and aliases, as you type; `Ctrl + w` deletes the last word, `Ctrl + u` clears the line |
-| `ta` `tb` `tg` `tm` `tt`  | Show anime, books, games, movies, or everything         |
+| `ta` `tM` `tb` `tg` `tm` `ts` `tt` | Show anime, manga, books, games, movies, series, or everything |
 | `fc` `fp` `fd` `fh` `fx` `fr` `ff` | Show current, planning, done, on hold, dropped, repeating, or every status |
 | `od` `os` `ot` `oy`       | Sort by date, score, title or year; again turns it round |
 | `mc` `mp` `md` `mh` `mx` `mr` | Mark the record current, planning, done, on hold, dropped or repeating |
-| `+` `-`, `3+`             | One more episode or page, one less, three more          |
+| `+` `-`, `3+`             | One more episode, chapter or page, one less, three more          |
 | `8s`, `s`                 | Score 8; or type a score such as 8.5 (0 takes it away)  |
 | `Enter`, double click     | Open the note in Obsidian                               |
-| `S`, `:sync`              | Sync the anime with AniList, as `anilist_sync.py` does  |
+| `p`                       | Play the game in Steam                                  |
+| `S`, `:sync`              | Sync anime and manga with AniList, as `anilist_sync.py` does, and games with Steam |
 | `R`                       | Read the notes again                                    |
 | `Esc`                     | Clear the search and any message; after a count or a waiting letter, only drop it |
 | `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
@@ -72,7 +75,7 @@ public.
 The notes are also read again whenever the window comes back into focus, so a
 change made in Obsidian shows up; only the notes whose time changed are read.
 
-Quitting just after changing an anime waits, up to ten seconds, for the change
+Quitting just after changing an anime or manga waits, up to ten seconds, for the change
 to reach AniList and its note.
 
 ## What a change writes
@@ -80,31 +83,31 @@ to reach AniList and its note.
 As the schema asks, a change fills in dates and never clears one:
 
 - **Current** sets `started` to today if there is none.
-- **Done** sets `finished` to today if there is none. An anime's `progress` becomes
-  its `episodes`; a book's `progress` (the page reached, kept only while reading)
+- **Done** sets `finished` to today if there is none. The `progress` of an anime, manga or series
+  becomes its `episodes` or `chapters`; a book's `progress` (the page reached, kept only while reading)
   is taken out. Finishing a rewatch (`repeating`) counts one more `repeat` and
   keeps the first dates.
-- **One more episode or page** on a planned, paused or dropped record makes it
-  current, and the last episode or page makes it done.
+- **One more episode, chapter or page** on a planned, paused or dropped record makes it
+  current, and the last one makes it done.
 - **A score** is 0 to 10 with one decimal; 0 means unscored and is left out.
 
 ## Config
 
-`~/.config/rShelf/config.toml`, written on the first run with every option
+`~/.config/rLibrary/config.toml`, written on the first run with every option
 explained ([config.default.toml](config.default.toml)). A mistake never stops
-rShelf: it uses the defaults and says what was wrong.
+rLibrary: it uses the defaults and says what was wrong.
 
 | Option                    | Default                | What it is                                    |
 | ------------------------- | ---------------------- | --------------------------------------------- |
 | `vault`                   | `~/projects/hhk-vault` | The vault whose `03 Library` is shown         |
-| `anilist.user`            | `hhk01`                | Whose AniList list a sync reads               |
+| `anilist.user`            | `hhk01`                | Whose AniList lists a sync reads              |
 | `bitwarden.anilist_item`  | `AniList API token`    | The secret in Secrets Manager with AniList's token |
 
-Covers are downloaded once and kept in `~/.cache/rShelf/covers`, through
+Covers are downloaded once and kept in `~/.cache/rLibrary/covers`, through
 `crates/picture-cache` as rWalls keeps its thumbnails. Only an answer that is
 a picture is kept, so a page of HTML in a cover's place is asked for again on
 the next start, and a cover not shown for 60 days goes from the folder. Setting
-`RSHELF_HOME` moves the config and the covers into that one folder, for a
+`RLIBRARY_HOME` moves the config and the covers into that one folder, for a
 development copy.
 
 ## How it is put together
@@ -118,19 +121,20 @@ development copy.
 | `src/shelf.rs`      | Filters, sorts, search and moving in the grid (pure)          |
 | `src/keys.rs`       | What each key does (pure)                                      |
 | `src/footer.rs`     | The key hints                                                  |
-| `src/anilist.rs`    | AniList: the list, the sync, and saving one change             |
-| `src/worker.rs`     | The thread for AniList                                         |
+| `src/anilist.rs`    | AniList: the lists, the sync, and saving one change            |
+| `src/steam.rs`      | Runs the vault's `steam_sync.py` and reads its report          |
+| `src/worker.rs`     | The thread for AniList, and the one a Steam sync runs on       |
 | `src/covers.rs`     | The thread that fetches and shrinks covers, kept through `crates/picture-cache` |
 | `src/app.rs`        | The window: the grid, the status line, and the glue            |
-| `src/config.rs`, `src/paths.rs` | The config file, and where rShelf keeps its files, both through `crates/settings` |
+| `src/config.rs`, `src/paths.rs` | The config file, and where rLibrary keeps its files, both through `crates/settings` |
 
 ## Tests
 
 ```sh
-cargo test -p rshelf
-RSHELF_VAULT=~/projects/hhk-vault cargo test -p rshelf -- --ignored
+cargo test -p rlibrary
+RLIBRARY_VAULT=~/projects/hhk-vault cargo test -p rlibrary -- --ignored
 ```
 
 AniList is stood in for by `crates/fake-server`. The ignored
-test reads every anime note in the real vault and checks that writing it back
+test reads every anime and manga note in the real vault and checks that writing it back
 from its own values, as the sync does, changes not one byte.

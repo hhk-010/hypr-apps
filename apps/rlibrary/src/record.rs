@@ -1,5 +1,5 @@
-//! The records rShelf shows: one note per anime, book, game or movie in the
-//! vault's `03 Library/`, read from its frontmatter as `.claude/schema.md`
+//! The records rLibrary shows: one note per anime, manga, book, game,
+//! movie or series in the vault's `03 Library/`, read from its frontmatter as `.claude/schema.md`
 //! describes it. Reading never changes a note.
 
 use std::collections::HashMap;
@@ -11,42 +11,56 @@ use chrono::NaiveDate;
 
 use crate::frontmatter::{self, Read};
 
-/// The library's folders, one per kind.
-pub const FOLDERS: [(&str, Kind); 4] =
-    [("Anime", Kind::Anime), ("Books", Kind::Book), ("Games", Kind::Game), ("Movies", Kind::Movie)];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Anime,
+    Manga,
     Book,
     Game,
     Movie,
+    Series,
 }
 
 impl Kind {
+    pub const ALL: [Kind; 6] = [Kind::Anime, Kind::Manga, Kind::Book, Kind::Game, Kind::Movie, Kind::Series];
+
     pub fn of(name: &str) -> Option<Self> {
-        Some(match name {
-            "anime" => Kind::Anime,
-            "book" => Kind::Book,
-            "game" => Kind::Game,
-            "movie" => Kind::Movie,
-            _ => return None,
-        })
+        Kind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// Its folder in the vault's `03 Library`.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Kind::Anime => "Anime",
+            Kind::Manga => "Manga",
+            Kind::Book => "Books",
+            Kind::Game => "Games",
+            Kind::Movie => "Movies",
+            Kind::Series => "Series",
+        }
+    }
+
+    /// AniList is its source, so a change goes there before the note.
+    pub fn on_anilist(self) -> bool {
+        matches!(self, Kind::Anime | Kind::Manga)
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Anime => "anime",
+            Kind::Manga => "manga",
             Kind::Book => "book",
             Kind::Game => "game",
             Kind::Movie => "movie",
+            Kind::Series => "series",
         }
     }
 
-    /// The field that holds how far there is to go: episodes or pages.
+    /// The field that holds how far there is to go: episodes, chapters or pages.
     pub fn total_field(self) -> Option<&'static str> {
         match self {
-            Kind::Anime => Some("episodes"),
+            Kind::Anime | Kind::Series => Some("episodes"),
+            Kind::Manga => Some("chapters"),
             Kind::Book => Some("pages"),
             Kind::Game | Kind::Movie => None,
         }
@@ -54,10 +68,7 @@ impl Kind {
 
     /// What one step of progress is called, for the status line.
     pub fn unit(self) -> &'static str {
-        match self {
-            Kind::Book => "pages",
-            _ => "episodes",
-        }
+        self.total_field().unwrap_or("episodes")
     }
 }
 
@@ -112,15 +123,17 @@ pub struct Record {
     pub status: Option<Status>,
     pub score: Option<f64>,
     pub progress: Option<u32>,
-    /// Episodes or pages, whichever the kind counts.
+    /// Episodes, chapters or pages, whichever the kind counts.
     pub total: Option<u32>,
     pub started: Option<NaiveDate>,
     pub finished: Option<NaiveDate>,
     pub repeat: Option<u32>,
     pub year: Option<i32>,
     pub cover: Option<String>,
-    /// AniList's id, which an anime's changes go to.
+    /// AniList's id, which an anime's or manga's changes go to.
     pub anilist_id: Option<u64>,
+    /// Steam's id, which starts the game.
+    pub steam_appid: Option<u64>,
     /// A few more words for the status line: format, author, platform, hours.
     pub details: Vec<String>,
 }
@@ -140,7 +153,7 @@ impl Record {
         let mut details = Vec::new();
         details.extend(one("format").map(str::to_owned));
         details.extend(one("season").map(str::to_owned));
-        for list in ["author", "director", "developer", "platform", "studios"] {
+        for list in ["author", "director", "creator", "developer", "platform", "studios"] {
             let names = many(list);
             if !names.is_empty() {
                 details.push(names.join(", "));
@@ -167,6 +180,7 @@ impl Record {
             year: one("year").and_then(|text| text.parse().ok()),
             cover: one("cover").map(str::to_owned),
             anilist_id: one("anilist_id").and_then(|text| text.parse().ok()),
+            steam_appid: one("steam_appid").and_then(|text| text.parse().ok()),
             details,
         })
     }
@@ -185,7 +199,7 @@ impl Record {
 
 /// The notes as last read, by path, with the time each was last changed, so
 /// reading the library again (each time the window comes back) reads only the
-/// notes that changed since: some 570 of them otherwise, on the window's thread.
+/// notes that changed since: some 660 of them otherwise, on the window's thread.
 #[derive(Default)]
 pub struct Seen(HashMap<PathBuf, (SystemTime, Option<Record>)>);
 
@@ -194,8 +208,8 @@ pub fn library(vault: &Path, seen: &mut Seen) -> (Vec<Record>, Vec<String>) {
     let mut records = Vec::new();
     let mut problems = Vec::new();
     let mut now = HashMap::new();
-    for (folder, _) in FOLDERS {
-        let folder = vault.join("03 Library").join(folder);
+    for kind in Kind::ALL {
+        let folder = vault.join("03 Library").join(kind.folder());
         let Ok(entries) = fs::read_dir(&folder) else { continue };
         let mut paths: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -273,6 +287,27 @@ pub mod tests {
         );
         let untitled = Record::parse(Path::new("/v/Celeste.md"), "---\ntype: game\nhours: 31\n---\n").unwrap();
         assert_eq!((untitled.title.as_str(), untitled.details), ("Celeste", vec!["31 h".to_owned()]));
+    }
+
+    #[test]
+    fn a_manga_counts_chapters_and_a_series_episodes() {
+        let manga =
+            "---\ntype: manga\nprogress: 205\nchapters: 284\nauthor:\n  - Yuuto Suzuki\nanilist_id: 125828\n---\n";
+        let manga = Record::parse(Path::new("/v/SAKAMOTO DAYS.md"), manga).unwrap();
+        assert_eq!((manga.kind, manga.total, manga.kind.unit()), (Kind::Manga, Some(284), "chapters"));
+        assert_eq!((manga.details, manga.anilist_id), (vec!["Yuuto Suzuki".to_owned()], Some(125828)));
+        let series = "---\ntype: series\nepisodes: 62\ncreator:\n  - Vince Gilligan\n---\n";
+        let series = Record::parse(Path::new("/v/Breaking Bad.md"), series).unwrap();
+        assert_eq!((series.kind, series.total), (Kind::Series, Some(62)));
+        assert_eq!(series.details, ["Vince Gilligan"]);
+    }
+
+    #[test]
+    fn every_kind_is_found_by_its_name() {
+        for kind in Kind::ALL {
+            assert_eq!(Kind::of(kind.name()), Some(kind));
+        }
+        assert_eq!(Kind::of("podcast"), None);
     }
 
     #[test]

@@ -32,6 +32,6 @@ yet.
   elements inside the window with a duration and an easing curve, where egui eases only single values. Hyprland's
   own animations, the slides and fades of every window, are the compositor's and come whatever the toolkit.
 - So the popups after it (rServers, rProjects, rKeys, rWalls) are written in GPUI too, perhaps with the bezier curves of
-  the Hyprland config so the two feel alike. rShelf, being small, could follow. rPDF and rView stay on
+  the Hyprland config so the two feel alike. rLibrary, being small, could follow. rPDF and rView stay on
   egui, which suits drawing pages and pictures and is lighter; rLauncher moves last if at all, since it has the
   most window workarounds.

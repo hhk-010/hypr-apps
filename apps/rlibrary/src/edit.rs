@@ -2,7 +2,7 @@
 //! back. A change fills in the dates the schema asks for and never clears
 //! one: starting sets `started` if it is missing, finishing sets `finished`,
 //! and finishing a rewatch counts one more `repeat` instead. This is pure; the
-//! window writes the result into the note, or sends an anime's to AniList.
+//! window writes the result into the note, or sends an anime's or manga's to AniList.
 
 use chrono::NaiveDate;
 
@@ -14,7 +14,7 @@ pub enum Edit {
     Status(Status),
     /// 0 to 10; `None` takes the score away.
     Score(Option<f64>),
-    /// Episodes or pages on, or back when negative.
+    /// Episodes, chapters or pages on, or back when negative.
     Progress(i64),
 }
 
@@ -97,9 +97,11 @@ pub fn apply(record: &Record, edit: Edit, today: NaiveDate) -> Result<Entry, Str
         Edit::Score(score) => entry.score = score,
         Edit::Progress(steps) => {
             if record.kind.total_field().is_none() {
-                return Err(format!("A {} has no episodes or pages to count", record.kind.name()));
+                return Err(format!("A {} has no episodes, chapters or pages to count", record.kind.name()));
             }
-            let most = record.total.map_or(i64::from(u32::MAX), i64::from);
+            // AniList's total can be behind the chapters read (360 of 358), and is never a step back.
+            let most = record.total.map_or(u32::MAX, |total| total.max(entry.progress.unwrap_or(0)));
+            let most = i64::from(most);
             let now = (i64::from(entry.progress.unwrap_or(0)) + steps).clamp(0, most) as u32;
             entry.progress = (now > 0).then_some(now);
             let waiting = matches!(entry.status, None | Some(Status::Planning | Status::Paused | Status::Dropped));
@@ -132,8 +134,8 @@ fn set_status(entry: &mut Entry, record: &Record, status: Status, today: NaiveDa
                 entry.finished.get_or_insert(today);
             }
             match record.kind {
-                // An anime is all watched; a book's page is kept only while reading.
-                Kind::Anime => entry.progress = record.total.or(entry.progress),
+                // All watched or read; a book's page is kept only while reading.
+                Kind::Anime | Kind::Manga | Kind::Series => entry.progress = record.total.max(entry.progress),
                 Kind::Book => entry.progress = None,
                 Kind::Game | Kind::Movie => {}
             }
@@ -212,6 +214,21 @@ mod tests {
         let entry = apply(&planned, Edit::Progress(1), day(TODAY)).unwrap();
         assert_eq!((entry.progress, entry.status, entry.started), (Some(1), Some(Status::Current), Some(day(TODAY))));
         assert_eq!(apply(&record(ANIME), Edit::Progress(-9), day(TODAY)).unwrap().progress, None);
+    }
+
+    #[test]
+    fn a_series_counts_its_episodes_to_the_end() {
+        let series = record("---\ntype: series\nstatus: current\nprogress: 61\nepisodes: 62\n---\n");
+        let entry = apply(&series, Edit::Progress(1), day(TODAY)).unwrap();
+        assert_eq!((entry.progress, entry.status), (Some(62), Some(Status::Completed)));
+    }
+
+    #[test]
+    fn chapters_read_past_the_total_are_never_taken_back() {
+        let ahead = record("---\ntype: manga\nstatus: paused\nprogress: 360\nchapters: 358\n---\n");
+        assert_eq!(apply(&ahead, Edit::Progress(1), day(TODAY)).unwrap().progress, Some(360));
+        assert_eq!(apply(&ahead, Edit::Progress(-1), day(TODAY)).unwrap().progress, Some(359));
+        assert_eq!(apply(&ahead, Edit::Status(Status::Completed), day(TODAY)).unwrap().progress, Some(360));
     }
 
     #[test]

@@ -1,7 +1,7 @@
-//! The threads that bring thumbnails in, as rShelf's covers come: from the
+//! The threads that bring thumbnails in, as rLibrary's covers come: from the
 //! cache folder when one was made before, else from Wallhaven or the picture
 //! itself, kept in the cache for next time under the FNV-1a hash of where it
-//! came from (`crates/picture-cache`, shared with rShelf). The window says which it wants, those on screen first, and a
+//! came from (`crates/picture-cache`, shared with rLibrary). The window says which it wants, those on screen first, and a
 //! newer list replaces what is still waiting, so paging past a hundred
 //! wallpapers fetches only where the grid stopped. A few threads share the
 //! list, since Wallhaven answers each thumbnail slowly and the plugin also

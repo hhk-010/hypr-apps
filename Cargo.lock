@@ -5254,6 +5254,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlibrary"
+version = "0.1.0"
+dependencies = [
+ "bitwarden",
+ "chrono",
+ "eframe",
+ "fake_server",
+ "image",
+ "picture_cache",
+ "rustls",
+ "serde",
+ "serde_json",
+ "settings",
+ "tempfile",
+ "ureq",
+ "viewer",
+]
+
+[[package]]
 name = "roxmltree"
 version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5302,25 +5321,6 @@ dependencies = [
  "hyprland",
  "resident",
  "roxmltree",
- "serde",
- "serde_json",
- "settings",
- "tempfile",
- "ureq",
- "viewer",
-]
-
-[[package]]
-name = "rshelf"
-version = "0.1.0"
-dependencies = [
- "bitwarden",
- "chrono",
- "eframe",
- "fake_server",
- "image",
- "picture_cache",
- "rustls",
  "serde",
  "serde_json",
  "settings",

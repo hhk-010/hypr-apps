@@ -106,8 +106,8 @@ const UNITS = {
   },
   tasksShelf: {
     key: 'tasks-shelf',
-    scope: `rTasks (apps/rtasks), rShelf (apps/rshelf) and the crates they use: crates/todoist, crates/bitwarden and crates/fake-server.`,
-    extra: `Tokens and the master password must stay in memory only: never in a file, a log, an error message or the cache. rShelf writes notes in the user's Obsidian vault: any way it could corrupt a note, change its body, lose a field or leave a half-written file is high severity. Check what happens when Todoist, AniList or bw serve are slow, down, or answer with errors or unexpected JSON.`,
+    scope: `rTasks (apps/rtasks), rLibrary (apps/rlibrary) and the crates they use: crates/todoist, crates/bitwarden and crates/fake-server.`,
+    extra: `Tokens and the master password must stay in memory only: never in a file, a log, an error message or the cache. rLibrary writes notes in the user's Obsidian vault: any way it could corrupt a note, change its body, lose a field or leave a half-written file is high severity. Check what happens when Todoist, AniList or bw serve are slow, down, or answer with errors or unexpected JSON.`,
   },
   serversProjects: {
     key: 'servers-projects',

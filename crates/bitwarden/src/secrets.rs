@@ -116,7 +116,7 @@ fn cause(stderr: &str) -> String {
 }
 
 /// An API token read from Secrets Manager when first needed and then kept in
-/// memory only, by rLauncher, rTasks and rShelf alike.
+/// memory only, by rLauncher, rTasks and rLibrary alike.
 #[derive(Debug, Default)]
 pub struct Token(Option<String>);
 

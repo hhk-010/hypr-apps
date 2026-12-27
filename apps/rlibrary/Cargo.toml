@@ -1,12 +1,12 @@
 [package]
-name = "rshelf"
+name = "rlibrary"
 version = "0.1.0"
 edition = "2024"
-description = "The vault's anime, books, games and movies as a cover grid with Vim keys, on Linux."
+description = "The vault's anime, manga, books, games, movies and series as a cover grid with Vim keys, on Linux."
 
-# The program keeps the capital S of its name; the package follows Cargo's lowercase rule.
+# The program keeps the capital L of its name; the package follows Cargo's lowercase rule.
 [[bin]]
-name = "rShelf"
+name = "rLibrary"
 path = "src/main.rs"
 
 [dependencies]

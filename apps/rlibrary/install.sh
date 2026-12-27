@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds rShelf and installs it for the current user: the program goes to
-# ~/.local/lib/rShelf, a link to it goes in ~/.local/bin, and a desktop entry
-# puts rShelf in the app menu and the launcher. Run it again after a change to
-# update the installed copy; an open rShelf keeps running the old one.
+# Builds rLibrary and installs it for the current user: the program goes to
+# ~/.local/lib/rLibrary, a link to it goes in ~/.local/bin, and a desktop entry
+# puts rLibrary in the app menu and the launcher. Run it again after a change to
+# update the installed copy; an open rLibrary keeps running the old one.
 #
 # --download installs the newest build from GitHub instead of building here.
 #
@@ -10,7 +10,7 @@
 # the config and the cached covers.
 set -eu
 
-name=rShelf
+name=rLibrary
 here="$(cd "$(dirname "$0")" && pwd)"
 # Cargo builds every app in the workspace into the target folder at its root.
 built="$here/../../target/release/$name"
@@ -47,7 +47,7 @@ else
     fi
 fi
 
-# Written beside its place and renamed onto it, so a running rShelf keeps its file.
+# Written beside its place and renamed onto it, so a running rLibrary keeps its file.
 mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
@@ -58,12 +58,29 @@ case "$program" in
     *[!A-Za-z0-9/._+-]*) exec_program="\"$program\"" ;;
     *) exec_program="$program" ;;
 esac
+# It was called rShelf until December 2026: take its config and covers over, and remove the old program.
+old=rShelf
+new_config="${XDG_CONFIG_HOME:-$HOME/.config}/$name"
+old_config="${XDG_CONFIG_HOME:-$HOME/.config}/$old"
+if [ -f "$old_config/config.toml" ] && [ ! -e "$new_config" ]; then
+    mkdir -p "$new_config"
+    sed "s/$old/$name/g" "$old_config/config.toml" >"$new_config/config.toml"
+    rm -f "$old_config/config.toml"
+    rmdir "$old_config" 2>/dev/null || true
+fi
+new_cache="${XDG_CACHE_HOME:-$HOME/.cache}/$name"
+old_cache="${XDG_CACHE_HOME:-$HOME/.cache}/$old"
+[ -d "$old_cache" ] && [ ! -e "$new_cache" ] && mv "$old_cache" "$new_cache"
+rm -f "$applications/$old.desktop" "$HOME/.local/lib/$old/$old"
+[ -L "$HOME/.local/bin/$old" ] && rm -f "$HOME/.local/bin/$old"
+rmdir "$HOME/.local/lib/$old" 2>/dev/null || true
+
 cat >"$entry" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=$name
 GenericName=Library
-Comment=The vault's anime, books, games and movies, with Vim keys
+Comment=The vault's anime, manga, books, games, movies and series, with Vim keys
 Exec=$exec_program
 Terminal=false
 Categories=Office;
@@ -71,6 +88,6 @@ StartupWMClass=$name
 ENTRY
 
 if ! command -v bws >/dev/null; then
-    echo "Note: bws (Bitwarden Secrets Manager's tool) is not installed; rShelf needs it to change anime on AniList."
+    echo "Note: bws (Bitwarden Secrets Manager's tool) is not installed; rLibrary needs it to change anime and manga on AniList."
 fi
 echo "Installed $program"

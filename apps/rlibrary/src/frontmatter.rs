@@ -1,5 +1,5 @@
 //! A record's frontmatter, read and written exactly as the vault's own
-//! `.claude/scripts/records.py` does, so a note rShelf changes and one the
+//! `.claude/scripts/records.py` does, so a note rLibrary changes and one the
 //! AniList or Steam sync writes come out byte for byte the same. Only what
 //! records use is understood: scalars, dates, and block or flow lists. A key
 //! that is not changed keeps its bytes, and the body after the frontmatter is
@@ -228,7 +228,7 @@ fn ended(raw: &str) -> String {
 }
 
 /// The old frontmatter with `fields`' keys replaced where they stand and new
-/// keys added at the end, every other key kept byte for byte: what rShelf
+/// keys added at the end, every other key kept byte for byte: what rLibrary
 /// writes into a note whose fields are hhk's.
 pub fn merge(old: &str, fields: &[Field]) -> String {
     let mut out = String::new();

@@ -16,7 +16,7 @@ was taken out then; the tag `last-windows` is on the last commit that has it. No
 Configs and the hotkeys that open the apps belong to the dotfiles repo (`~/projects/linux-dotfiles`), not here.
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
-`rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rShelf` (replaces
+`rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rLibrary` (replaces
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
 usage plugin), `rDictate` (replaces the dotfiles' `dictate` script), `rServers` (replaces `media-stack status` and the bar's
 `servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rKeys` (replaces the Noctalia
@@ -43,8 +43,8 @@ cargo run -p rpdf -- some.pdf
 ./apps/rview/install.sh                         # install to ~/.local (libmpv comes from the system's mpv)
 ./apps/rtasks/install.sh                        # install to ~/.local, desktop entries for rTasks and New task
 RTASKS_HOME=/tmp/rtasks cargo run -p rtasks     # a copy with its own config and cache; --add for the add window
-./apps/rshelf/install.sh                        # install to ~/.local, a desktop entry
-RSHELF_HOME=/tmp/rshelf cargo run -p rshelf     # a copy with its own config and covers
+./apps/rlibrary/install.sh                        # install to ~/.local, a desktop entry
+RLIBRARY_HOME=/tmp/rlibrary cargo run -p rlibrary     # a copy with its own config and covers
 ./apps/ragents/install.sh                       # install to ~/.local, stop the running copy
 RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, state file and running copy
 ./apps/rdictate/install.sh                      # install to ~/.local, fetch the model, stop the running copy
@@ -203,7 +203,7 @@ The parts that span several files:
   `Resources`, `Tasks`, a `Filter` per saved filter, then `Loaded`, so the lists show before the tasks. Loads
   waiting in the queue collapse into one. The thread holds the API token in memory and nowhere else, and reads
   it again once when Todoist answers 401 or 403.
-- **The token comes from Bitwarden Secrets Manager** (`bitwarden::secrets`, shared with rLauncher and rShelf), not from
+- **The token comes from Bitwarden Secrets Manager** (`bitwarden::secrets`, shared with rLauncher and rLibrary), not from
   a file: `secret-tool` reads a machine account's access token from the keyring, and `bws secret list` the secret. There
   is no master password and nothing to unlock. Tests give `Secrets::read_by` a closure instead.
 - **Todoist's API v1** (`crates/todoist`, shared with rLauncher): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
@@ -236,24 +236,26 @@ The parts that span several files:
   with `gpui_renderer_wgpu`'s `WgpuHeadlessRenderer` (`test-support` features, in a scratch copy: they add dozens of
   crates) draws the window with no compositor, takes keys and clicks, and saves screenshots.
 
-## rShelf architecture
+## rLibrary architecture
 
-- **The vault's records, its rules.** rShelf shows the notes in `03 Library/` of the vault and follows
+- **The vault's records, its rules.** rLibrary shows the notes in `03 Library/` of the vault and follows
   its `.claude/schema.md`. `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
-  changed keys where they stand (books, games, movies, whose fields are hhk's), `compose` writes the sync's owned
-  fields first and keeps the rest (anime). The body after the frontmatter is never touched. The ignored test
-  `the_vaults_anime_notes_are_written_back_byte_for_byte` checks this against the real vault; run it after a change
+  changed keys where they stand (books, games, movies, series, whose fields are hhk's), `compose` writes the sync's owned
+  fields first and keeps the rest (anime, manga). The body after the frontmatter is never touched. The ignored test
+  `the_vaults_anilist_notes_are_written_back_byte_for_byte` checks this against the real vault; run it after a change
   to `frontmatter.rs`.
-- **AniList is the anime's source**, so an anime's change goes to AniList (`SaveMediaListEntry`, the token from
+- **AniList is the source of anime and manga**, so a change to one goes to AniList (`SaveMediaListEntry`, the token from
   Secrets Manager via `crates/bitwarden`, in memory only) on the worker thread (`worker.rs`), and the note is written from
   AniList's answer. The card shows the change at once (`saving`) and is read again from disk when AniList answers
   or refuses. `anilist::sync` is `anilist_sync.py`: matched on `anilist_id`, nothing renamed or deleted, planning
-  skipped.
+  skipped. The two write the same bytes, so a field changed in one changes in the other.
+- **Steam's sync is the vault's script**, `steam_sync.py`, run by `steam.rs` on a thread of its own, with `~/.local/bin`
+  put on its PATH for `desktop-secret`: Hyprland's PATH has no `~/.local/bin`. `p` opens `steam://rungameid/<steam_appid>`.
 - **`edit.rs`, `shelf.rs`, `keys.rs` and `footer.rs` are pure**: what a change sets (dates filled, never cleared;
   a finished rewatch counts a `repeat`), filters, sorts and grid moves, the keys, the hints. `app.rs` is the glue
   and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.
 - **Covers** come through `covers.rs`, a thread like rView's loader: the window sends the covers on screen first, a
-  newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rShelf/covers` through `crates/picture-cache`
+  newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rLibrary/covers` through `crates/picture-cache`
   (shared with rWalls' thumbnails), which keeps only what decodes and clears out covers not shown for 60 days.
 
 ## rAgents architecture
@@ -324,7 +326,7 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   row. `sheet.rs`'s search ranks a description's first word above the rest, so `/sc` finds "Screenshot region". The
   tests read `fixtures/`, copies of parts of the dotfiles' files.
 - **rWalls** (`apps/rwalls`): the wallpaper folder with the folders in it (`local.rs`) and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
-  key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rShelf's covers, cached by FNV-1a
+  key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rLibrary's covers, cached by FNV-1a
   hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
 

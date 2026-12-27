@@ -1,7 +1,7 @@
 //! The window: a grid of covers, a status line and the key hints, and the
 //! glue between the keys, the records and the two threads, one for covers
-//! and one for AniList. A change to a book, game or movie is written into
-//! its note at once; an anime's goes to AniList first, and the card shows it
+//! and one for AniList. A change to a book, game, movie or series is
+//! written into its note at once; an anime's or manga's goes to AniList first, and the card shows it
 //! straight away while the note waits for AniList's answer.
 
 use std::collections::{HashMap, HashSet};
@@ -89,10 +89,12 @@ pub struct Library {
     covers: HashMap<String, CoverState>,
     asked: Vec<String>,
     threads: Threads,
-    /// Anime changes AniList has not answered yet, by note: how many, and
+    /// Anime and manga changes AniList has not answered yet, by note: how many, and
     /// the entry the last one leaves, which a reload must not undo.
     saving: HashMap<PathBuf, (usize, Entry)>,
-    syncing: bool,
+    /// The syncs still running, and what the finished ones said.
+    syncing: usize,
+    synced: Vec<Result<String, String>>,
     focused: bool,
     /// The wheel's movement not yet a whole row.
     wheel: f32,
@@ -119,7 +121,8 @@ impl Library {
             asked: Vec::new(),
             threads,
             saving: HashMap::new(),
-            syncing: false,
+            syncing: 0,
+            synced: Vec::new(),
             focused: true,
             wheel: 0.0,
         };
@@ -139,7 +142,7 @@ impl Library {
         pending_shown(&mut self.records, &self.saving);
         self.message = match (self.records.is_empty(), problems.len()) {
             (true, _) if !self.vault.join("03 Library").is_dir() => Some(Message::Problem(format!(
-                "No library at {}; set vault in rShelf's config.toml",
+                "No library at {}; set vault in rLibrary's config.toml",
                 self.vault.join("03 Library").display()
             ))),
             (_, 0) => None,
@@ -201,12 +204,11 @@ impl Library {
                 }
             }
             Reply::Synced(outcome) => {
-                self.syncing = false;
+                self.syncing = self.syncing.saturating_sub(1);
+                self.synced.push(outcome);
                 self.reload();
-                self.message = Some(match outcome {
-                    Ok(summary) => Message::Note(summary),
-                    Err(problem) => Message::Problem(problem),
-                });
+                let (said, failed) = said_together(&self.synced);
+                self.message = Some(if failed { Message::Problem(said) } else { Message::Note(said) });
             }
         }
     }
@@ -340,6 +342,7 @@ impl Library {
             }
             Action::CommandLine => self.line = Some(TypedLine::new(Line::Command)),
             Action::Open => self.open_in_obsidian(),
+            Action::Play => self.play(),
             Action::Sync => self.sync(),
             Action::Reload => {
                 self.reload();
@@ -361,7 +364,7 @@ impl Library {
         self.refresh(selected.as_deref());
     }
 
-    /// Changes the selected record: in its note now, or through AniList for an anime.
+    /// Changes the selected record: in its note now, or through AniList for an anime or manga.
     fn change(&mut self, edit: Edit) {
         let Some(&index) = self.shown.get(self.selected) else { return };
         let path = self.records[index].path.clone();
@@ -388,11 +391,12 @@ impl Library {
             return self.message = Some(Message::Note(format!("{} {why}", record.title)));
         }
         let told = describe(record, &before, &after);
-        if record.kind == Kind::Anime {
+        if record.kind.on_anilist() {
             let Some(anilist_id) = record.anilist_id else {
                 return self.message = Some(Message::Problem(format!("{} has no anilist_id to save to", record.title)));
             };
-            let request = Request::Save { path: path.clone(), anilist_id, before, entry: after.clone() };
+            let request =
+                Request::Save { path: path.clone(), kind: record.kind, anilist_id, before, entry: after.clone() };
             if self.threads.worker.0.send(request).is_err() {
                 return self.message = Some(Message::Problem("The AniList thread has stopped".into()));
             }
@@ -414,18 +418,34 @@ impl Library {
     }
 
     fn sync(&mut self) {
-        if self.syncing {
-            return self.message = Some(Message::Note("Already syncing with AniList…".into()));
+        if self.syncing > 0 {
+            return self.message = Some(Message::Note("Already syncing…".into()));
         }
-        if self.threads.worker.0.send(Request::Sync).is_ok() {
-            self.syncing = true;
-            self.message = Some(Message::Note("Syncing with AniList…".into()));
+        self.synced.clear();
+        for request in [Request::Sync(Kind::Anime), Request::Sync(Kind::Manga), Request::SyncSteam] {
+            if self.threads.worker.0.send(request).is_ok() {
+                self.syncing += 1;
+            }
         }
+        self.message = Some(Message::Note("Syncing with AniList and Steam…".into()));
     }
 
     fn open_in_obsidian(&mut self) {
         let Some(record) = self.selected_record() else { return };
-        let address = format!("obsidian://open?path={}", percent_encoded(&record.path.to_string_lossy()));
+        self.open_address(&format!("obsidian://open?path={}", percent_encoded(&record.path.to_string_lossy())));
+    }
+
+    /// Starts the selected game through Steam, which opens first if it must.
+    fn play(&mut self) {
+        let Some(record) = self.selected_record() else { return };
+        let Some(address) = play_address(record) else {
+            return self.message = Some(Message::Note(format!("{} is not a Steam game", record.title)));
+        };
+        self.message = Some(Message::Note(format!("Starting {} in Steam…", record.title)));
+        self.open_address(&address);
+    }
+
+    fn open_address(&mut self, address: &str) {
         let opened = Command::new("xdg-open")
             .arg(address)
             .stdin(Stdio::null())
@@ -572,7 +592,9 @@ impl Library {
             (None, None) => (self.selected_record().map(record_line).unwrap_or_default(), MUTED),
         };
         let mut right = vec![self.keys.pending()];
-        if !self.saving.is_empty() || self.syncing {
+        if self.syncing > 0 {
+            right.push("syncing…".to_owned());
+        } else if !self.saving.is_empty() {
             right.push("AniList…".to_owned());
         }
         if !self.shelf.query.is_empty() && !matches!(self.line, Some(TypedLine { kind: Line::Search, .. })) {
@@ -605,7 +627,7 @@ impl eframe::App for Library {
         self.take_replies(&ctx);
         // Back in the window after Obsidian or a sync elsewhere: the notes may have changed.
         let focused = ctx.input(|input| input.focused);
-        if focused && !self.focused && self.saving.is_empty() && !self.syncing {
+        if focused && !self.focused && self.saving.is_empty() && self.syncing == 0 {
             let message = self.message.take();
             self.reload();
             self.message = self.message.take().or(message);
@@ -684,13 +706,26 @@ fn paint_badge(painter: &egui::Painter, cover: Rect, text: &str) {
     painter.galley(badge.min + vec2(5.0, 2.0), galley, TEXT);
 }
 
+/// What the syncs that have ended said, on one line, and whether one failed.
+fn said_together(synced: &[Result<String, String>]) -> (String, bool) {
+    let said: Vec<&str> =
+        synced.iter().map(|outcome| outcome.as_ref().unwrap_or_else(|problem| problem)).map(String::as_str).collect();
+    (said.join("  ·  "), synced.iter().any(Result::is_err))
+}
+
+/// The address that starts a game in Steam; `None` for a record Steam does not have.
+fn play_address(record: &Record) -> Option<String> {
+    record.steam_appid.map(|appid| format!("steam://rungameid/{appid}"))
+}
+
 /// The line under a card's title: its status and how far along it is.
 fn card_line(record: &Record) -> String {
     let mut parts = vec![record.status.map_or("no status", |status| status.name()).to_owned()];
     match (record.progress, record.total) {
         (Some(progress), Some(total)) => parts.push(format!("{progress}/{total}")),
         (Some(progress), None) => parts.push(progress.to_string()),
-        (None, Some(total)) if record.kind == Kind::Anime => parts.push(format!("{total} eps")),
+        (None, Some(total)) if matches!(record.kind, Kind::Anime | Kind::Series) => parts.push(format!("{total} eps")),
+        (None, Some(total)) if record.kind == Kind::Manga => parts.push(format!("{total} ch")),
         _ => {}
     }
     if let Some(year) = record.year {
@@ -857,6 +892,22 @@ mod tests {
         assert_eq!(card_line(&record), "planning · 12 eps");
         record.status = None;
         assert_eq!(card_line(&record), "no status · 12 eps");
+    }
+
+    #[test]
+    fn a_steam_game_is_started_by_its_id_and_another_record_is_not() {
+        let game = Record::parse(Path::new("/v/x.md"), "---\ntype: game\nsteam_appid: 1145350\n---\n").unwrap();
+        assert_eq!(play_address(&game).as_deref(), Some("steam://rungameid/1145350"));
+        assert_eq!(play_address(&Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap()), None);
+    }
+
+    #[test]
+    fn the_syncs_share_the_status_line_and_one_failure_marks_it() {
+        let mut synced = vec![Ok("Anime: 568 unchanged".to_owned()), Ok("Manga: 92 new".to_owned())];
+        assert_eq!(said_together(&synced), ("Anime: 568 unchanged  ·  Manga: 92 new".to_owned(), false));
+        synced.push(Err("Steam: no key".to_owned()));
+        let (said, failed) = said_together(&synced);
+        assert!(said.ends_with("Steam: no key") && failed);
     }
 
     #[test]

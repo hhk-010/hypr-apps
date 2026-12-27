@@ -1,5 +1,5 @@
 //! The settings in `config.toml`. A missing file is written from
-//! `config.default.toml`, and a broken one never stops rShelf: the defaults
+//! `config.default.toml`, and a broken one never stops rLibrary: the defaults
 //! stand in and the status line says what was wrong.
 
 use std::path::{Path, PathBuf};
@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn a_missing_file_is_written_and_a_broken_one_says_why() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("rShelf").join("config.toml");
+        let path = folder.path().join("rLibrary").join("config.toml");
         assert_eq!(load(&path), (Config::default(), None));
         assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT_FILE);
         fs::write(&path, "valt = \"x\"\n").unwrap();

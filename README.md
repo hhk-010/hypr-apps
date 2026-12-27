@@ -11,7 +11,7 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rPDF](apps/rpdf/)           | MuPDF                | Read PDFs with Vim keys                             |
 | [rView](apps/rview/)         | mpv, image viewers   | Pictures and videos with the same keys              |
 | [rTasks](apps/rtasks/)       | Todoist's app        | Todoist's lists, search, quick add and editing with Vim keys |
-| [rShelf](apps/rshelf/)       | Obsidian Bases       | The vault's anime, books, games and movies          |
+| [rLibrary](apps/rlibrary/)   | Obsidian Bases       | The vault's anime, manga, books, games, movies and series |
 | [rAgents](apps/ragents/)     | Claude Code scripts  | What each Claude Code session does, and the limits  |
 | [rDictate](apps/rdictate/)   | The dictate script   | Hold a key, talk, and it is typed                   |
 | [rServers](apps/rservers/)   | media-stack's status | The servers, Sunshine and the download stack        |
@@ -19,7 +19,7 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
 
-Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rShelf`,
+Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rLibrary`,
 `rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
@@ -33,17 +33,17 @@ apply to all of them.
 Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
 status line, dialogs and window that rPDF and rView share, whose egui half
-rShelf draws with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
+rLibrary draws with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
 GPUI (rTasks, rServers, rProjects, rKeys, rWalls).
 [crates/bitwarden](crates/bitwarden/) reads the apps' API tokens from Bitwarden
-Secrets Manager (rTasks, rShelf, rLauncher) and the vault through `bw serve`
+Secrets Manager (rTasks, rLibrary, rLauncher) and the vault through `bw serve`
 (rLauncher's `pw`); [crates/todoist](crates/todoist/) is Todoist's client, for rTasks and
 rLauncher's `todo`; [crates/fake-server](crates/fake-server/) stands in for `bw serve`, Todoist and
 AniList in their tests. [crates/resident](crates/resident/) is the socket to the one
 running copy that rAgents, rDictate, rTasks, rServers, rProjects, rKeys and
 rWalls each keep, [crates/hyprland](crates/hyprland/) is Hyprland's sockets, for
 rLauncher, rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate,
-[crates/picture-cache](crates/picture-cache/) is the folder rShelf keeps its
+[crates/picture-cache](crates/picture-cache/) is the folder rLibrary keeps its
 covers in and rWalls its thumbnails, and [crates/settings](crates/settings/) is
 where every app but rLauncher, rPDF and rView finds its files and how it reads
 its `config.toml`.
