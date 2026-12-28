@@ -18,9 +18,10 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state and Claude Code sessions  |
 | [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
+| [rMatrix](apps/rmatrix/)     | cmatrix              | The Matrix's falling characters, in the terminal    |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rLibrary`,
-`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
+`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`, `rMatrix`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 ## Layout
@@ -63,7 +64,7 @@ rPDF draws pages with PDFium, and rView plays videos with libmpv, libraries
 that are not kept in git. Run `./apps/rpdf/get-pdfium.sh`
 once before the first `cargo test`; libmpv comes with the system's mpv package.
 
-All the apps are built for Wayland and the Hyprland compositor. rLauncher needs
+All the apps but rMatrix, which runs in any terminal, are built for Wayland and the Hyprland compositor. rLauncher needs
 Hyprland 0.57 or later, whose config and IPC are Lua; its README explains the
 hotkeys and window rules it sets up.
 

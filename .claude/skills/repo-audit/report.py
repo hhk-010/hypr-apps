@@ -18,7 +18,7 @@ KIND = {"bug": 0, "memory": 1, "speed": 2, "consistency": 3, "suggestion": 4}
 APPS = {
     "ragents": "rAgents", "rdictate": "rDictate", "rkeys": "rKeys", "rlauncher": "rLauncher", "rpdf": "rPDF",
     "rprojects": "rProjects", "rservers": "rServers", "rlibrary": "rLibrary", "rtasks": "rTasks", "rview": "rView",
-    "rwalls": "rWalls",
+    "rwalls": "rWalls", "rmatrix": "rMatrix",
 }
 
 

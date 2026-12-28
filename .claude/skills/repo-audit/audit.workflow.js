@@ -121,8 +121,8 @@ const UNITS = {
   },
   agentsDictate: {
     key: 'agents-dictate',
-    scope: `rAgents (apps/ragents), rDictate (apps/rdictate) and the crates crates/resident and crates/hyprland.`,
-    extra: `rAgents --hook and --status-line run on Claude Code's hot path for every hook and status refresh: they must be fast, must never block or fail Claude Code, and must cope with no running copy, a stale socket or a half-started copy. Check the state file is written so readers never see half of it. rDictate types into whatever window has focus and records the microphone: check a stuck recording, a cancelled or overlapping press, a model that fails to load, and audio buffers that could grow without limit. crates/resident and crates/hyprland are shared by several apps, so a bug there is a bug in each.`,
+    scope: `rAgents (apps/ragents), rDictate (apps/rdictate), rMatrix (apps/rmatrix) and the crates crates/resident and crates/hyprland.`,
+    extra: `rAgents --hook and --status-line run on Claude Code's hot path for every hook and status refresh: they must be fast, must never block or fail Claude Code, and must cope with no running copy, a stale socket or a half-started copy. Check the state file is written so readers never see half of it. rDictate types into whatever window has focus and records the microphone: check a stuck recording, a cancelled or overlapping press, a model that fails to load, and audio buffers that could grow without limit. crates/resident and crates/hyprland are shared by several apps, so a bug there is a bug in each. rMatrix takes over the terminal: check that every way out puts it back.`,
   },
 }
 

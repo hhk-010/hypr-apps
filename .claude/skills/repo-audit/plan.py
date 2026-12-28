@@ -16,7 +16,7 @@ import sys
 
 # Apps whose fixes one reviewer checks together, because they are alike.
 GROUPS = [["rlauncher"], ["rpdf", "rview"], ["rtasks", "rlibrary"], ["rservers", "rprojects"], ["rkeys", "rwalls"],
-          ["ragents", "rdictate"]]
+          ["ragents", "rdictate", "rmatrix"]]
 
 
 def folder(path):

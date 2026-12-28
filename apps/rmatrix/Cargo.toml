@@ -1,0 +1,27 @@
+[package]
+name = "rmatrix"
+version = "0.1.0"
+edition = "2024"
+description = "The falling characters of The Matrix in a terminal, in the terminal's own colours."
+
+# The program keeps the capital M of its name; the package follows Cargo's lowercase rule.
+[[bin]]
+name = "rMatrix"
+path = "src/main.rs"
+
+[dependencies]
+fastrand = "2.5.0"
+# Raw mode, the terminal's size and waiting for a key with a time limit. Not
+# crossterm: it reads the terminal's answers about its colours as typed keys.
+rustix = { version = "1.1.2", features = ["event", "stdio", "termios"] }
+serde = { version = "1.0.229", features = ["derive"] }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
+# So that a kill or a closed window still puts the terminal back.
+signal-hook = { version = "0.4.7", default-features = false }
+# Characters that take two cells would push a row out of line.
+unicode-width = "0.2.3"
+
+[dev-dependencies]
+rustix = { version = "1.1.2", features = ["process", "pty"] }
+tempfile = "3.27.0"

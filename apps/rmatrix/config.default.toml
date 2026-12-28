@@ -1,0 +1,21 @@
+# rMatrix's settings, read when it starts. The keys change speed, density and
+# characters while it runs, but never write them here.
+
+[rain]
+# 1 (slow) to 10 (fast). Keys: j and k.
+speed = 5
+# How full the screen is: 1 (a few drops) to 10 (nearly full). Keys: h and l.
+density = 5
+# What falls: "film" (Japanese characters and digits), "numbers", "letters",
+# "binary" or "custom". Key: c for the next one.
+characters = "film"
+# The characters of "custom", such as "RUST" or "+-*/=". One that takes two
+# cells, such as a kanji or an emoji, is left out.
+custom = ""
+
+[look]
+# The rain's colour. Empty: the terminal's own green, which follows the theme.
+# The film's green is "#00ff41".
+colour = ""
+# The first character of each drop. Empty: the terminal's own text colour.
+first = ""

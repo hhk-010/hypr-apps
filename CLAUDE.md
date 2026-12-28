@@ -20,7 +20,7 @@ Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast),
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
 usage plugin), `rDictate` (replaces the dotfiles' `dictate` script), `rServers` (replaces `media-stack status` and the bar's
 `servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rKeys` (replaces the Noctalia
-keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin). The `[[bin]]` name keeps that spelling; the folder
+keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rMatrix` (replaces `cmatrix`). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -56,6 +56,8 @@ RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config
 RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
 RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
+./apps/rmatrix/install.sh                       # install to ~/.local
+RMATRIX_HOME=/tmp/rmatrix cargo run -p rmatrix  # in a terminal, with its own config
 ```
 
 rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`; they and the ignored clipboard test
@@ -329,6 +331,19 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rLibrary's covers, cached by FNV-1a
   hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
+
+## rMatrix architecture
+
+The one app that draws in the terminal it is started from. `rain.rs` (the picture) and `screen.rs` (the bytes for what
+changed in it) are pure; `main.rs`'s `Show` is the loop between them and the keys.
+
+- **The terminal is asked for its colours** (`input::QUESTION`: OSC 4, 10 and 11, then a device attributes request, whose
+  answer says no more are coming), so it needs no Noctalia template and works in tmux, which passes them on. The answers
+  come in among the keys, which is why there is no crossterm. It asks again every 5 seconds, and waits for answers on their
+  way before it ends, or they would be typed into the shell.
+- **Never set a background colour**: the terminal's own must show through.
+- **`terminal.rs` puts the terminal back** on every way out; the release build aborts on a panic, so that is a panic hook
+  as well as a `Drop`. Every character must be one cell wide (`characters.rs`), or its row moves.
 
 ## crates/viewer
 
