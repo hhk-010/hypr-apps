@@ -245,10 +245,11 @@ impl FuzzyDate {
     }
 }
 
-/// The statuses the sync imports; the planning list is left on AniList.
+/// The vault's name for each of AniList's statuses; an entry with any other is not imported.
 fn status_name(status: &str) -> Option<&'static str> {
     Some(match status {
         "CURRENT" => "current",
+        "PLANNING" => "planning",
         "COMPLETED" => "completed",
         "PAUSED" => "paused",
         "DROPPED" => "dropped",
@@ -303,7 +304,7 @@ impl ListEntry {
             (Some(season), Some(year)) => Some(format!("{year} {}", title_case(season))),
             _ => None,
         };
-        let status = status_name(&self.status).unwrap_or(if self.status == "PLANNING" { "planning" } else { "" });
+        let status = status_name(&self.status).unwrap_or_default();
         let number = |number: Option<u32>| number.filter(|number| *number > 0).map(Value::raw);
         let date = |date: Option<FuzzyDate>| date.and_then(FuzzyDate::date).map(Value::raw);
         let studios: Vec<&str> =
@@ -567,8 +568,7 @@ fn existing(folder: &Path) -> HashMap<u64, PathBuf> {
 }
 
 /// Mirrors `entries` into `folder`, one note per title, as the script does:
-/// notes are matched on `anilist_id`, nothing is renamed or deleted, and the
-/// planning list is skipped.
+/// notes are matched on `anilist_id`, and nothing is renamed or deleted.
 pub fn sync(folder: &Path, entries: &[ListEntry]) -> Result<Report, String> {
     fs::create_dir_all(folder).map_err(|error| format!("Could not make {}: {error}", folder.display()))?;
     let items: Vec<&ListEntry> = entries.iter().filter(|entry| status_name(&entry.status).is_some()).collect();
@@ -717,14 +717,15 @@ pub mod tests {
         let report = sync(folder.path(), &entries).unwrap();
         assert_eq!(
             (report.created.clone(), report.updated.clone(), report.unchanged),
-            (vec!["Mushishi".to_owned()], vec!["3 gatsu no Lion".to_owned()], 0)
+            (vec!["Mushishi".to_owned(), "Kino no Tabi".to_owned()], vec!["3 gatsu no Lion".to_owned()], 0)
         );
-        assert_eq!(report.summary(), "1 new, 1 updated");
+        assert_eq!(report.summary(), "2 new, 1 updated");
         let lion = fs::read_to_string(folder.path().join("3 gatsu no Lion.md")).unwrap();
         assert_eq!(lion, WRITTEN.strip_suffix("---\n").unwrap().to_owned() + "mine: kept\n---\nMy words.\n");
-        assert!(!folder.path().join("Kino no Tabi.md").exists(), "the planning list is not imported");
+        let planned = fs::read_to_string(folder.path().join("Kino no Tabi.md")).unwrap();
+        assert!(planned.contains("\nstatus: planning\n"), "the planning list is imported");
         let again = sync(folder.path(), &entries).unwrap();
-        assert_eq!((again.updated.len(), again.unchanged, again.summary().as_str()), (0, 2, "2 unchanged"));
+        assert_eq!((again.updated.len(), again.unchanged, again.summary().as_str()), (0, 3, "3 unchanged"));
     }
 
     #[test]

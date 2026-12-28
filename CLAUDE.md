@@ -251,8 +251,8 @@ The parts that span several files:
 - **AniList is the source of anime and manga**, so a change to one goes to AniList (`SaveMediaListEntry`, the token from
   Secrets Manager via `crates/bitwarden`, in memory only) on the worker thread (`worker.rs`), and the note is written from
   AniList's answer. The card shows the change at once (`saving`) and is read again from disk when AniList answers
-  or refuses. `anilist::sync` is `anilist_sync.py`: matched on `anilist_id`, nothing renamed or deleted, planning
-  skipped. The two write the same bytes, so a field changed in one changes in the other.
+  or refuses. `anilist::sync` is `anilist_sync.py`: matched on `anilist_id`, nothing renamed or deleted, the
+  planning list included. The two write the same bytes, so a field changed in one changes in the other.
 - **Steam's sync is the vault's script**, `steam_sync.py`, run by `steam.rs` on a thread of its own, with `~/.local/bin`
   put on its PATH for `desktop-secret`: Hyprland's PATH has no `~/.local/bin`. `p` opens `steam://rungameid/<steam_appid>`.
 - **`edit.rs`, `shelf.rs`, `keys.rs` and `footer.rs` are pure**: what a change sets (dates filled, never cleared;
