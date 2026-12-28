@@ -15,7 +15,17 @@ Now and Servers are in. Each of these is a page or a feature of its own, in this
   `todo.md`, and rLibrary's records with their covers. rLibrary's `record.rs`, `frontmatter.rs` and `shelf.rs` go into a crate first.
 - [ ] Projects: every repository's branch, uncommitted and unpushed work. rProjects' `git.rs`, `projects.rs` and
   `pool.rs` go into a crate first.
-- [ ] Actions, if wanted: tick a note off the reading list, restart a server. Read CLAUDE.md on what that needs first.
+- [ ] PC: a page with this PC's state, and switches for some of it.
+  - Read-only: processor, memory, graphics card, disks, temperatures, network and uptime.
+  - Switches that work from the phone: caffeine, Do Not Disturb, night light, and others like them (sound mute and
+    volume, power profile). They go through `noctalia msg`; use its set, enable and disable commands where there are
+    any, not the toggles, so a second tap or an old page cannot do the opposite of what it shows.
+  - Noctalia prints Do Not Disturb's state (`notification-dnd-status`) but has no such command for caffeine or night
+    light, so first find where to read those.
+  - These are rRemote's first actions, so the check against forged requests (`Origin`, POST only) comes first; see
+    `access.rs` in CLAUDE.md. Only a fixed list of switches, never a command sent by the page. Leave out Wi-Fi, which
+    could cut the phone off. rRemote's README and CLAUDE.md say it is read-only, so change both.
+- [ ] More actions, if wanted: tick a note off the reading list, restart a server. Read CLAUDE.md on what that needs first.
 
 ## rDictate on the desktop's GPU
 
