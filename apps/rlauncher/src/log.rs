@@ -12,6 +12,11 @@ use crate::paths;
 const MAX_LOG_BYTES: u64 = 512 * 1024;
 
 pub fn warn(message: impl Display) {
+    // Unit tests cause problems on purpose, which are not the user's to read.
+    if cfg!(test) {
+        eprintln!("{message}");
+        return;
+    }
     let file = paths::log_file();
     if let Some(folder) = file.parent() {
         let _ = fs::create_dir_all(folder);
