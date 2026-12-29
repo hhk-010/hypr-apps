@@ -162,7 +162,7 @@ fn hide(hyprland: &Hyprland, state: &State) -> Result<()> {
     ))
 }
 
-/// Where the window opens: the active workspace of a monitor, all of the
+/// Where the window opens: the workspace in front on a monitor, all of the
 /// monitor, and the part of it the bars leave free, in Hyprland's layout
 /// coordinates.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,13 +215,23 @@ fn read_monitor(monitor: &Value) -> Option<Monitor> {
         bottom: (top + height - edges[3]).round() as i32,
     };
     let (bounds, area) = (inset([0.0; 4]), inset([edge(0), edge(1), edge(2), edge(3)]));
+    Some(Monitor { workspace: workspace_in_front(monitor)?, bounds, area })
+}
+
+/// The special workspace showing over a monitor's own, else its own. Opening
+/// on the one underneath would make Hyprland hide the special one, and with
+/// it the window to paste into.
+fn workspace_in_front(monitor: &Value) -> Option<String> {
+    let special = monitor["specialWorkspace"]["name"].as_str().unwrap_or("");
+    if !special.is_empty() && special != HIDING_PLACE {
+        return Some(special.to_owned());
+    }
     let workspace = &monitor["activeWorkspace"];
-    let workspace = match (workspace["id"].as_i64(), workspace["name"].as_str()) {
-        (Some(id), _) if id > 0 => id.to_string(),
-        (_, Some(name)) => format!("name:{name}"),
-        _ => return None,
-    };
-    Some(Monitor { workspace, bounds, area })
+    match (workspace["id"].as_i64(), workspace["name"].as_str()) {
+        (Some(id), _) if id > 0 => Some(id.to_string()),
+        (_, Some(name)) => Some(format!("name:{name}")),
+        _ => None,
+    }
 }
 
 /// Moves the window onto the monitor's workspace, floating, sized and placed
@@ -404,6 +414,18 @@ mod tests {
         let monitor = monitor_at(&monitors(), 2000.0, 1500.0).unwrap();
         assert_eq!(monitor.area, Area { left: 1920, top: 0, right: 3000, bottom: 1920 });
         assert_eq!(monitor.workspace, "name:notes");
+    }
+
+    #[test]
+    fn a_special_workspace_showing_is_in_front_unless_it_is_the_hiding_place() {
+        let in_front = |special: &str| {
+            let mut monitors = monitors();
+            monitors[0]["specialWorkspace"] = json!({ "id": -98, "name": special });
+            monitor_at(&monitors, 100.0, 100.0).unwrap().workspace
+        };
+        assert_eq!(in_front("special:whatsapp"), "special:whatsapp");
+        assert_eq!(in_front(""), "3");
+        assert_eq!(in_front(HIDING_PLACE), "3");
     }
 
     #[test]

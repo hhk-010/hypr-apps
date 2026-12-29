@@ -472,10 +472,11 @@ needs adding to Hyprland's config for it to work:
 - **Hiding.** Wayland has no way for a program to hide its own window, so
   rLauncher keeps it on the special workspace `special:rlauncher` while it is
   closed and moves it onto the workspace under the mouse to open it, floating,
-  where Raycast would put it. A window rule, added at start and after each
-  reload, puts it there from the moment it appears. A hidden window gets no
-  frames, so the thread that hears the hotkey moves it rather than waiting for
-  the window's own thread.
+  where Raycast would put it. When another special workspace (a scratchpad) is
+  showing there, it opens on that one, so the scratchpad stays on screen. A
+  window rule, added at start and after each reload, puts it in `special:rlauncher` from the
+  moment it appears. A hidden window gets no frames, so the thread that hears
+  the hotkey moves it rather than waiting for the window's own thread.
 - **Opening things.** Apps come from the desktop entries in the XDG data
   folders, as in any app menu, and are started by Hyprland, so they get the
   session's environment and live on when rLauncher quits. Files, folders and
