@@ -20,7 +20,7 @@ Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast),
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
 usage plugin), `rDictate` (replaces the dotfiles' `dictate` script), `rServers` (replaces `media-stack status` and the bar's
 `servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rKeys` (replaces the Noctalia
-keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rRemote` (this PC on the phone), `rMatrix` (replaces `cmatrix`). The `[[bin]]` name keeps that spelling; the folder
+keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rRemote` (this PC on the phone), `rMatrix` (replaces `cmatrix`), `rToday` (replaces opening rTasks, rProjects and rServers in turn). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -60,6 +60,8 @@ RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
 RREMOTE_HOME=/tmp/rremote cargo run -p rremote  # a copy with its own config: give it another port there
 ./apps/rmatrix/install.sh                       # install to ~/.local
 RMATRIX_HOME=/tmp/rmatrix cargo run -p rmatrix  # in a terminal, with its own config
+./apps/rtoday/install.sh                        # install to ~/.local
+RTODAY_HOME=/tmp/rtoday cargo run -p rtoday     # in a terminal, with its own config and kept tasks
 ```
 
 rLauncher's program tests skip their bodies without `WAYLAND_DISPLAY`; they and the ignored clipboard test
@@ -351,7 +353,7 @@ the phone never disagrees with the popups; a rule about a server or a session be
 
 ## rMatrix architecture
 
-The one app that draws in the terminal it is started from. `rain.rs` (the picture) and `screen.rs` (the bytes for what
+It draws in the terminal it is started from, as rToday does. `rain.rs` (the picture) and `screen.rs` (the bytes for what
 changed in it) are pure; `main.rs`'s `Show` is the loop between them and the keys.
 
 - **The terminal is asked for its colours** (`input::QUESTION`: OSC 4, 10 and 11, then a device attributes request, whose
@@ -361,6 +363,21 @@ changed in it) are pure; `main.rs`'s `Show` is the loop between them and the key
 - **Never set a background colour**: the terminal's own must show through.
 - **`terminal.rs` puts the terminal back** on every way out; the release build aborts on a panic, so that is a panic hook
   as well as a `Drop`. Every character must be one cell wide (`characters.rs`), or its row moves.
+
+## rToday architecture
+
+One screen in the terminal over what the other apps already know: `crates/agents`, `crates/projects` (rProjects' config
+too), `crates/servers` (rServers' config too) and `crates/todoist`. `sources.rs` has a thread for each and sends `News`;
+`main.rs`'s `Show` takes it in, `day.rs` makes the rows, `app.rs` turns keys into moves or a `Wish`, and `draw.rs` draws.
+The middle three are pure.
+
+- **It only reads.** `Enter` hands over to the app that owns the thing (`open.rs`), started by Hyprland, so it outlives the
+  terminal.
+- **The cursor is on an item's `key`, not a row**, as rows come and go with every answer.
+- **Text goes through `one_line`** before it is a row: a control character in a task or a prompt would move the screen.
+- `ratatui` with crossterm here, unlike rMatrix, since nothing is asked of the terminal. It sends only the cells that
+  changed, so a test on its output waits for one word, never a phrase.
+- Text and headings use the terminal's own colours, a state `viewer::palette::Fixed`: a theme's green may be orange.
 
 ## crates/viewer
 

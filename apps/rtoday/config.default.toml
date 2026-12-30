@@ -1,0 +1,23 @@
+# rToday's settings, read when it starts. Which folders are projects and how
+# one is opened is rProjects' config, and where the servers are is rServers'.
+
+[tasks]
+# Which tasks are listed, as a Todoist filter.
+query = "(overdue | today) & !assigned to: others"
+# The secret in Bitwarden Secrets Manager that holds the Todoist API token.
+token = "Todoist API token"
+
+[disks]
+# The folders whose disks are shown, such as ["/", "/srv/media"]. Empty: every
+# disk that is mounted, each once, but not the boot partition.
+paths = []
+
+[refresh]
+# How often everything is asked again while rToday has the focus; without it,
+# five times less often. It is also asked again when the focus comes back.
+seconds = 60
+
+[open]
+# What Enter runs on a task and on a server. {id} is the task's.
+task = "~/.local/bin/rTasks --task {id}"
+servers = "~/.local/bin/rServers"

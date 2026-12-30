@@ -6,7 +6,7 @@
 //! standing in and the problem named with its line. Each app keeps its own
 //! structs, its `config.default.toml` and a `paths.rs` naming its files.
 //!
-//! rAgents, rDictate, rKeys, rMatrix, rProjects, rRemote, rServers, rLibrary,
+//! rAgents, rDictate, rKeys, rMatrix, rProjects, rRemote, rServers, rToday, rLibrary,
 //! rTasks and rWalls share this (`grep -l settings apps/*/Cargo.toml` lists them), so a change
 //! here needs all their tests.
 

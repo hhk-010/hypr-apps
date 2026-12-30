@@ -1,0 +1,48 @@
+[package]
+name = "rtoday"
+version = "0.1.0"
+edition = "2024"
+description = "The day on one screen, in the terminal: due tasks, Claude Code's sessions, projects, servers and disks."
+
+# The program keeps the capital T of its name; the package follows Cargo's lowercase rule.
+[[bin]]
+name = "rToday"
+path = "src/main.rs"
+
+[dependencies]
+# The Claude Code sessions and the limits, read as rProjects reads them.
+agents = { path = "../../crates/agents" }
+# The Todoist token, from Secrets Manager.
+bitwarden = { path = "../../crates/bitwarden" }
+# Which tasks are due today, and the clock in the header.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# Going to the Code workspace and window when a project is opened.
+hyprland = { path = "../../crates/hyprland" }
+# The projects, their git state and opening one, as rProjects does it.
+projects = { path = "../../crates/projects" }
+# Drawing in the terminal.
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
+# How full the disks are.
+rustix = { version = "1.1.2", features = ["fs"] }
+# HTTPS to Todoist, whose cryptography the program chooses at its start.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# The servers, asked as rServers asks them.
+servers = { path = "../../crates/servers" }
+# Reading config.toml, shared with the other apps.
+settings = { path = "../../crates/settings" }
+# So that a kill still puts the terminal back.
+signal-hook = { version = "0.4.7", default-features = false, features = ["iterator"] }
+todoist = { path = "../../crates/todoist" }
+# How many cells a text takes, to cut it to its row.
+unicode-width = "0.2.3"
+# The fixed colours of a state, the same as in rProjects; none of its windows.
+viewer = { path = "../../crates/viewer", default-features = false }
+
+[dev-dependencies]
+fake_server = { path = "../../crates/fake-server" }
+hyprland = { path = "../../crates/hyprland", features = ["fake"] }
+projects = { path = "../../crates/projects", features = ["testing"] }
+rustix = { version = "1.1.2", features = ["process", "pty", "termios"] }
+tempfile = "3.27.0"

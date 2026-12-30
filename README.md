@@ -20,9 +20,10 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
 | [rRemote](apps/rremote/)     | Walking to the PC    | Claude Code's sessions and the servers on your phone |
 | [rMatrix](apps/rmatrix/)     | cmatrix              | The Matrix's falling characters, in the terminal    |
+| [rToday](apps/rtoday/)       | Opening them in turn | Tasks, sessions, projects, servers and disks on one screen |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rLibrary`,
-`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`, `rRemote`, `rMatrix`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
+`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`, `rRemote`, `rMatrix`, `rToday`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 Their windows take the desktop's colours when Noctalia is the shell and rLauncher is installed: they read
@@ -52,7 +53,8 @@ rLauncher, rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate,
 [crates/picture-cache](crates/picture-cache/) is the folder rLibrary keeps its
 covers in and rWalls its thumbnails, and [crates/servers](crates/servers/) asks this PC's servers and
 [crates/agents](crates/agents/) reads rAgents' state file, so rRemote says what
-rServers and rProjects say, and [crates/settings](crates/settings/) is
+rServers and rProjects say, [crates/projects](crates/projects/) finds the projects for rProjects and
+rToday, and [crates/settings](crates/settings/) is
 where every app but rLauncher, rPDF and rView finds its files and how it reads
 its `config.toml`.
 
@@ -71,7 +73,7 @@ rPDF draws pages with PDFium, and rView plays videos with libmpv, libraries
 that are not kept in git. Run `./apps/rpdf/get-pdfium.sh`
 once before the first `cargo test`; libmpv comes with the system's mpv package.
 
-All the apps but rMatrix, which runs in any terminal, are built for Wayland and the Hyprland compositor. rLauncher needs
+All the apps but rMatrix and rToday, which run in any terminal, are built for Wayland and the Hyprland compositor. rLauncher needs
 Hyprland 0.57 or later, whose config and IPC are Lua; its README explains the
 hotkeys and window rules it sets up.
 
