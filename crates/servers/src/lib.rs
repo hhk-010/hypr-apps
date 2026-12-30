@@ -230,6 +230,14 @@ pub struct Torrent {
     pub state: String,
 }
 
+/// A download that is complete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    pub name: String,
+    /// Unix seconds.
+    pub at: u64,
+}
+
 /// One entry in Sonarr's or Radarr's queue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Queued {
@@ -443,6 +451,21 @@ fn downloads(places: &Places, http: &Http, unit: Unit, detail: Detail) -> Downlo
         };
     }
     downloads
+}
+
+/// The downloads qBittorrent completed last, newest first, or `None` if it
+/// does not answer. Only rRemote asks, to tell the phone. qBittorrent's own
+/// time of completion is what counts: a download that only left the list of
+/// moving ones may have been deleted.
+pub fn finished(places: &Places) -> Option<Vec<Finished>> {
+    let query = "filter=completed&sort=completion_on&reverse=true&limit=50";
+    let torrents = Http::default().json(&format!("{}/api/v2/torrents/info?{query}", places.qbittorrent))?;
+    let finished = torrents.as_array()?.iter().filter_map(|torrent| {
+        // Not positive while qBittorrent does not know.
+        let at = torrent.get("completion_on")?.as_u64().filter(|at| *at > 0)?;
+        Some(Finished { name: text(torrent.get("name")), at })
+    });
+    Some(finished.collect())
 }
 
 /// qBittorrent's "no idea" for the time left: 100 days.
@@ -750,6 +773,24 @@ mod tests {
         let queue_request = &sonarr.requests()[1];
         assert!(queue_request.target.starts_with("/api/v3/queue?"));
         assert_eq!(queue_request.header("x-api-key"), Some("0123abcd"));
+    }
+
+    #[test]
+    fn finished_downloads_come_with_the_time_they_completed() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut places = places(folder.path(), "exit 0");
+        assert_eq!(finished(&places), None, "qBittorrent does not answer");
+        let qbittorrent = FakeServer::start(vec![Reply::json(
+            200,
+            json!([
+                {"name": "Linux.iso", "completion_on": 1_797_000_000},
+                {"name": "unknown", "completion_on": -1},
+                {"name": "older", "completion_on": 0},
+            ]),
+        )]);
+        places.qbittorrent = qbittorrent.address();
+        assert_eq!(finished(&places), Some(vec![Finished { name: "Linux.iso".into(), at: 1_797_000_000 }]));
+        assert!(qbittorrent.requests()[0].target.starts_with("/api/v2/torrents/info?filter=completed&"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! Where rRemote's config is, and the two files of other apps it reads.
-//! Setting `RREMOTE_HOME` moves its own config into that folder, so a
-//! development copy can listen on a port of its own.
+//! Where rRemote's config and its phones are, and the two files of other apps it reads.
+//! Setting `RREMOTE_HOME` moves its own files into that folder, so a
+//! development copy can listen on a port of its own and tells no real phone.
 
 use std::path::PathBuf;
 
@@ -12,6 +12,11 @@ const AGENTS: Home = Home::new("rAgents", "RAGENTS_HOME");
 
 pub fn config_file() -> PathBuf {
     HOME.config_file()
+}
+
+/// The key messages are signed with, and the phones that want them.
+pub fn push_file() -> PathBuf {
+    HOME.state("push.json")
 }
 
 pub fn servers_config_file() -> PathBuf {

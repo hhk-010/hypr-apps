@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use agents::usage::{self, Level};
 use serde::Serialize;
 use servers::board::{self, Kind, Row, State};
-use servers::{Detail, Places};
+use servers::{Detail, Finished, Places};
 use settings::Watched;
 
 /// How long one round of asking the servers serves everyone who asks: a few
@@ -139,9 +139,7 @@ impl Servers {
 
     pub fn board(&self) -> Board {
         let mut asking = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((places, problem)) = asking.config.read_again(places) {
-            (asking.places, asking.problem, asking.last) = (places, problem, None);
-        }
+        asking.read_config_again();
         if let Some((_, board)) = asking.last.as_ref().filter(|(at, _)| at.elapsed() < KEEP) {
             return board.clone();
         }
@@ -149,6 +147,26 @@ impl Servers {
         let board = Board { servers: group(rows), problem: asking.problem.clone() };
         asking.last = Some((Instant::now(), board.clone()));
         board
+    }
+
+    /// The downloads that completed last, for the notifications; `None` while
+    /// qBittorrent does not answer. Asked without the lock, so the page never
+    /// waits for it.
+    pub fn finished(&self) -> Option<Vec<Finished>> {
+        let places = {
+            let mut asking = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
+            asking.read_config_again();
+            asking.places.clone()
+        };
+        servers::finished(&places)
+    }
+}
+
+impl Asking {
+    fn read_config_again(&mut self) {
+        if let Some((places, problem)) = self.config.read_again(places) {
+            (self.places, self.problem, self.last) = (places, problem, None);
+        }
     }
 }
 
@@ -169,7 +187,7 @@ fn group(rows: Vec<Row>) -> Vec<Server> {
     servers
 }
 
-fn unix_milliseconds() -> u64 {
+pub fn unix_milliseconds() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
 

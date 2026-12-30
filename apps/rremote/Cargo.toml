@@ -12,8 +12,15 @@ path = "src/main.rs"
 [dependencies]
 # The Claude Code sessions and the limits, read as rProjects reads them.
 agents = { path = "../../crates/agents" }
+# The keys and messages of web push are written in base64.
+base64 = "0.23.1"
 # When a limit resets, in local time.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# Web push's cryptography: rustls' own provider here, so nothing new to build.
+ring = "0.17.14"
+# HTTPS to the phone's push service, with ring installed as the process default
+# in main.rs, as rTasks does.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # The servers and downloads, asked as rServers asks them.
@@ -23,6 +30,7 @@ settings = { path = "../../crates/settings" }
 # Plain HTTP on 127.0.0.1 only: Tailscale Serve puts HTTPS in front of it.
 # Threads, not an async runtime, since one or two phones ask it.
 tiny_http = { version = "0.12.0", default-features = false }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
 [dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }

@@ -1,20 +1,28 @@
 //! The HTTP side: each request through the door (`access`), then the page's
-//! files, which are part of the program, or a feed. Nothing here changes
-//! anything on this PC, and only GET and HEAD are answered.
+//! files, which are part of the program, or a feed. The one thing a page can
+//! change is whether its phone gets notifications (`/api/push`), a POST that
+//! only rRemote's own page may send. Nothing here changes anything else.
 
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use tiny_http::{Header, Method, Request, Response, StatusCode};
 
-use crate::access::{Door, Sender};
+use crate::access::{self, Door, Sender};
+use crate::devices::Devices;
 use crate::feed;
+use crate::news::Notice;
+use crate::notify::{self, Post};
+use crate::push::Subscription;
 
 /// Requests answered at once. Asking the servers can take a few seconds, and
 /// the sessions must not wait behind it.
 const THREADS: usize = 4;
+
+/// Bytes of a POST: a subscription is under one kilobyte.
+const LONGEST: u64 = 4096;
 
 /// The page takes everything from here and nothing from elsewhere, and no
 /// other page may show it in a frame.
@@ -38,17 +46,30 @@ pub struct Remote {
     pub door: Door,
     pub state_file: PathBuf,
     pub servers: feed::Servers,
+    pub devices: Devices,
+    pub post: Box<dyn Post>,
+}
+
+/// What the page subscribes to notifications with.
+#[derive(serde::Serialize)]
+struct Push {
+    key: String,
+}
+
+/// A phone whose bell was turned off.
+#[derive(serde::Deserialize)]
+struct Off {
+    endpoint: String,
 }
 
 /// Answers requests on `http` from now on; the threads end only when it does.
-pub fn serve(http: Arc<tiny_http::Server>, remote: Remote) -> Vec<JoinHandle<()>> {
-    let remote = Arc::new(remote);
+pub fn serve(http: Arc<tiny_http::Server>, remote: Arc<Remote>) -> Vec<JoinHandle<()>> {
     (0..THREADS)
         .map(|_| {
             let (http, remote) = (http.clone(), remote.clone());
             thread::spawn(move || {
-                while let Ok(request) = http.recv() {
-                    let reply = remote.answer(&request);
+                while let Ok(mut request) = http.recv() {
+                    let reply = remote.answer(&mut request);
                     // The phone went away before the answer: nothing to do.
                     let _ = request.respond(reply);
                 }
@@ -58,15 +79,44 @@ pub fn serve(http: Arc<tiny_http::Server>, remote: Remote) -> Vec<JoinHandle<()>
 }
 
 impl Remote {
-    fn answer(&self, request: &Request) -> Reply {
-        if !self.door.admits(&sender(request)) {
+    fn answer(&self, request: &mut Request) -> Reply {
+        let sender = sender(request);
+        if !self.door.admits(&sender) {
             return text(403, "Only this PC's own Tailscale account can open rRemote.");
         }
-        if !matches!(request.method(), Method::Get | Method::Head) {
-            return text(405, "rRemote only shows things.");
+        let path = request.url().split('?').next().unwrap_or_default().to_owned();
+        match (request.method(), path.as_str()) {
+            (Method::Get | Method::Head, path) => self.show(path),
+            (Method::Post, "/api/push" | "/api/push/off") if !access::is_own_page(&sender) => {
+                text(403, "Only rRemote's own page can turn notifications on or off.")
+            }
+            (Method::Post, "/api/push") => done(read(request).and_then(|phone| self.subscribe(phone))),
+            (Method::Post, "/api/push/off") => done(
+                read(request)
+                    .and_then(|Off { endpoint }| self.devices.forget(&endpoint).map_err(|problem| (500, problem))),
+            ),
+            _ => text(405, "rRemote only shows this."),
         }
-        let path = request.url().split('?').next().unwrap_or_default();
+    }
+
+    /// A new phone is sent a first message, and kept only if its push service
+    /// takes that. The page sends its phone again at each opening, which
+    /// changes nothing for one that is known.
+    fn subscribe(&self, phone: Subscription) -> Result<(), (u16, String)> {
+        phone.check().map_err(|problem| (400, problem))?;
+        let now = feed::unix_milliseconds() / 1000;
+        if self.devices.add(phone.clone(), now).map_err(|problem| (500, problem))? {
+            notify::send(self, &phone, &Notice::hello()).map_err(|problem| {
+                let _ = self.devices.forget(&phone.endpoint);
+                (502, problem)
+            })?;
+        }
+        Ok(())
+    }
+
+    fn show(&self, path: &str) -> Reply {
         match path {
+            "/api/push" => json(&Push { key: self.devices.signer.public_key() }),
             "/api/now" => json(&feed::now(&self.state_file)),
             "/api/servers" => json(&self.servers.board()),
             _ => match FILES.iter().find(|(address, ..)| *address == path) {
@@ -85,12 +135,30 @@ fn sender(request: &Request) -> Sender {
         let value = header.value.as_str().to_owned();
         match name.as_str() {
             "host" => sender.host = Some(value),
+            "origin" => sender.origin = Some(value),
             "tailscale-user-login" => sender.logins.push(value),
             _ => {}
         }
         sender.forwarded |= name == "forwarded" || name.starts_with("x-forwarded-") || name.starts_with("tailscale-");
     }
     sender
+}
+
+/// The JSON a page sent.
+fn read<T: serde::de::DeserializeOwned>(request: &mut Request) -> Result<T, (u16, String)> {
+    let mut body = Vec::new();
+    let read = request.as_reader().take(LONGEST + 1).read_to_end(&mut body);
+    if read.is_err() || body.len() as u64 > LONGEST {
+        return Err((413, "That is too long.".into()));
+    }
+    serde_json::from_slice(&body).map_err(|error| (400, format!("That cannot be read: {error}")))
+}
+
+fn done(result: Result<(), (u16, String)>) -> Reply {
+    match result {
+        Ok(()) => reply(204, "text/plain; charset=utf-8", "no-store", Vec::new()),
+        Err((status, problem)) => text(status, &problem),
+    }
 }
 
 fn json(value: &impl serde::Serialize) -> Reply {
@@ -129,27 +197,29 @@ mod tests {
     use fake_server::script;
 
     use super::*;
+    use crate::notify::tests::{Recorder, remote};
+    use crate::push::tests::phone;
+
+    fn start() -> (tempfile::TempDir, u16) {
+        let (folder, port, _) = start_with(&Recorder::answering(201));
+        (folder, port)
+    }
 
     /// A server of the test's own on a free port, in front of a state file with
-    /// one session, and the folder that holds it.
-    fn start() -> (tempfile::TempDir, u16) {
+    /// one session, and the folder that holds it. Notifications go to `recorder`.
+    fn start_with(recorder: &Arc<Recorder>) -> (tempfile::TempDir, u16, Arc<Remote>) {
         let folder = tempfile::tempdir().unwrap();
         let tailscale = r#"echo '{"Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."}, "User": {"7": {"LoginName": "me@example.com"}}}'"#;
-        let state_file = folder.path().join("state.json");
         fs::write(
-            &state_file,
+            folder.path().join("state.json"),
             r#"{"rows": [{"key": "a", "name": "fix-bar", "folder": "/p/bar", "state": "working"}]}"#,
         )
         .unwrap();
-        let remote = Remote {
-            door: Door::new(script(folder.path(), "tailscale", tailscale)),
-            state_file,
-            servers: feed::Servers::new(folder.path().join("rServers.toml")),
-        };
+        let remote = Arc::new(remote(&folder, script(folder.path(), "tailscale", tailscale), recorder));
         let http = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
         let port = http.server_addr().to_ip().unwrap().port();
-        serve(http, remote);
-        (folder, port)
+        serve(http, remote.clone());
+        (folder, port, remote)
     }
 
     /// The status and the whole answer to a request with these header lines.
@@ -185,7 +255,7 @@ mod tests {
         let (_folder, port) = start();
         let friend = PHONE.replace("me@", "friend@");
         let internet = "Host: pc.tail1.ts.net\r\nX-Forwarded-For: 203.0.113.9\r\n";
-        for path in ["/", "/api/now", "/api/servers", "/nothing"] {
+        for path in ["/", "/api/now", "/api/servers", "/api/push", "/nothing"] {
             for headers in [
                 friend.as_str(),
                 internet,
@@ -199,10 +269,73 @@ mod tests {
         }
     }
 
+    /// The status and the answer to a POST of `body` with these header lines.
+    fn post(port: u16, path: &str, headers: &str, body: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let length = body.len();
+        write!(stream, "POST {path} HTTP/1.1\r\n{headers}Content-Length: {length}\r\nConnection: close\r\n\r\n{body}")
+            .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        (answer.split(' ').nth(1).unwrap().parse().unwrap(), answer)
+    }
+
+    fn subscription() -> String {
+        serde_json::to_string(&phone("a")).unwrap()
+    }
+
     #[test]
-    fn it_only_shows_things() {
+    fn my_phone_turns_its_notifications_on_and_off() {
+        let recorder = Recorder::answering(201);
+        let (_folder, port, remote) = start_with(&recorder);
+        let page = format!("{PHONE}Origin: https://pc.tail1.ts.net\r\n");
+        assert!(ask(port, "GET", "/api/push", PHONE).1.contains(&remote.devices.signer.public_key()));
+        assert_eq!(post(port, "/api/push", &page, &subscription()).0, 204);
+        assert_eq!((remote.devices.phones(), recorder.sent()), (vec![phone("a")], 1));
+        // The page's next opening says the same again, which sends nothing.
+        assert_eq!(post(port, "/api/push", &page, &subscription()).0, 204);
+        assert_eq!((remote.devices.phones().len(), recorder.sent()), (1, 1));
+        assert_eq!(post(port, "/api/push/off", &page, &subscription()).0, 204);
+        assert_eq!(remote.devices.phones(), []);
+    }
+
+    #[test]
+    fn another_page_cannot_subscribe_a_phone() {
+        let recorder = Recorder::answering(201);
+        let (_folder, port, remote) = start_with(&recorder);
+        let friend = PHONE.replace("me@", "friend@");
+        for headers in [
+            PHONE.to_owned(),
+            format!("{PHONE}Origin: https://evil.example\r\n"),
+            format!("{friend}Origin: https://pc.tail1.ts.net\r\n"),
+            format!("{HERE}Origin: http://localhost:3000\r\n"),
+        ] {
+            assert_eq!(post(port, "/api/push", &headers, &subscription()).0, 403, "{headers}");
+        }
+        remote.devices.add(phone("a"), 1).unwrap();
+        let elsewhere = format!("{PHONE}Origin: https://evil.example\r\n");
+        assert_eq!(post(port, "/api/push/off", &elsewhere, &subscription()).0, 403);
+        assert_eq!((remote.devices.phones().len(), recorder.sent()), (1, 0));
+    }
+
+    #[test]
+    fn a_phone_that_cannot_be_reached_is_told_so_and_not_kept() {
+        let (_folder, port, remote) = start_with(&Recorder::answering(403));
+        let page = format!("{HERE}Origin: http://localhost\r\n");
+        let (status, answer) = post(port, "/api/push", &page, &subscription());
+        assert!(status == 502 && answer.contains("refused the message (403)"), "{answer}");
+        let elsewhere = subscription().replace("fcm.googleapis.com", "evil.example");
+        assert_eq!(post(port, "/api/push", &page, &elsewhere).0, 400);
+        assert_eq!(post(port, "/api/push", &page, "{").0, 400);
+        assert_eq!(post(port, "/api/push", &page, &" ".repeat(LONGEST as usize + 1)).0, 413);
+        assert_eq!(remote.devices.phones(), []);
+    }
+
+    #[test]
+    fn everything_else_only_shows_things() {
         let (_folder, port) = start();
-        assert_eq!(ask(port, "POST", "/api/now", &format!("{HERE}Content-Length: 0\r\n")).0, 405);
+        assert_eq!(post(port, "/api/now", &format!("{HERE}Origin: http://localhost\r\n"), "").0, 405);
+        assert_eq!(ask(port, "DELETE", "/api/push", HERE).0, 405);
         assert_eq!(ask(port, "GET", "/../config.toml", HERE).0, 404);
     }
 

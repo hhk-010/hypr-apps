@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const last = {}; // page name -> { data, at }
 const opened = new Set(); // servers whose every download is listed
 let problem = null;
+let bellTrouble = null;
 let timer;
 let round = 0;
 
@@ -131,7 +132,7 @@ function draw() {
   const seen = last[name];
   $("view").replaceChildren(...(seen ? page.draw(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
   $("fresh").textContent = seen && problem ? `As of ${seen.at.toLocaleTimeString([], { timeStyle: "short" })}` : "";
-  const says = problem ?? seen?.data.problem;
+  const says = bellTrouble ?? problem ?? seen?.data.problem;
   $("trouble").hidden = !says;
   $("trouble").textContent = says ?? "";
   badge("waiting", last.now?.data.sessions.filter((session) => session.state === "waiting").length);
@@ -167,6 +168,86 @@ addEventListener("hashchange", () => {
 // Nothing is asked while the page is out of view, to spare the battery.
 document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : ask()));
 
+// The bell: whether this phone gets notifications. The browser keeps the
+// subscription; the PC keeps a copy, to know where to send.
+
+const bytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+
+async function tell(address, subscription) {
+  const answer = await fetch(address, {
+    method: "POST",
+    body: JSON.stringify(subscription),
+    signal: AbortSignal.timeout(LONGEST),
+  });
+  if (!answer.ok) throw new Error(await answer.text());
+}
+
+async function turnOn(worker) {
+  if ((await Notification.requestPermission()) !== "granted") {
+    throw new Error("Notifications are blocked for this page. Allow them in the browser's settings for it.");
+  }
+  const { key } = await (await fetch("/api/push", { signal: AbortSignal.timeout(LONGEST) })).json();
+  const options = { userVisibleOnly: true, applicationServerKey: bytes(key) };
+  const subscription = await worker.pushManager.subscribe(options);
+  try {
+    await tell("/api/push", subscription);
+  } catch (error) {
+    await subscription.unsubscribe();
+    throw error;
+  }
+}
+
+async function turnOff(subscription) {
+  // Here first: with the PC asleep it must still go quiet. The PC forgets the
+  // phone at the next message, which its push service then refuses.
+  await subscription.unsubscribe();
+  await tell("/api/push/off", subscription).catch(() => {});
+}
+
+async function setUpBell() {
+  if (!("serviceWorker" in navigator)) return;
+  await navigator.serviceWorker.register("/worker.js");
+  const worker = await navigator.serviceWorker.ready;
+  if (!worker.pushManager || !("Notification" in window)) return;
+  const bell = $("bell");
+  const show = async () => bell.setAttribute("aria-pressed", Boolean(await worker.pushManager.getSubscription()));
+  bell.addEventListener("click", async () => {
+    bell.disabled = true;
+    bellTrouble = null;
+    try {
+      const subscription = await worker.pushManager.getSubscription();
+      await (subscription ? turnOff(subscription) : turnOn(worker));
+    } catch (error) {
+      bellTrouble = `Notifications could not be changed: ${error.message}`;
+    }
+    await show();
+    bell.disabled = false;
+    draw();
+  });
+  await show();
+  bell.hidden = false;
+  await renew(worker);
+  await show();
+}
+
+// The PC may have lost its list, and with it the key this phone subscribed
+// with; then the old subscription is worth nothing and a new one takes its place.
+async function renew(worker) {
+  const subscription = await worker.pushManager.getSubscription();
+  if (!subscription) return;
+  try {
+    const { key } = await (await fetch("/api/push", { signal: AbortSignal.timeout(LONGEST) })).json();
+    const mine = new Uint8Array(subscription.options.applicationServerKey);
+    if (bytes(key).every((byte, at) => byte === mine[at])) return await tell("/api/push", subscription);
+    await subscription.unsubscribe();
+    await turnOn(worker);
+  } catch {
+    // The PC does not answer, which the page says already: the next opening tries again.
+  }
+}
+
+navigator.serviceWorker?.addEventListener("message", ({ data }) => (location.hash = data.page));
+
 draw();
 ask();
-navigator.serviceWorker?.register("/worker.js");
+setUpBell();

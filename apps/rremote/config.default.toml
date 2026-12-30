@@ -10,3 +10,11 @@ port = 7710
 [agents]
 # rAgents' state file. Empty: where rAgents writes it.
 state_file = ""
+
+[notify]
+# What a phone hears about once its bell is on: a Claude Code session that
+# waits for you, and a download that finished.
+waiting = true
+# How long a session waits first, so that one you answer at the PC stays quiet.
+waiting_after_seconds = 30
+downloads = true

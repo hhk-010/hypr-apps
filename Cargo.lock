@@ -5643,14 +5643,18 @@ name = "rremote"
 version = "0.1.0"
 dependencies = [
  "agents",
+ "base64",
  "chrono",
  "fake_server",
+ "ring",
+ "rustls",
  "serde",
  "serde_json",
  "servers",
  "settings",
  "tempfile",
  "tiny_http",
+ "ureq",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ pub const DEFAULT_FILE: &str = include_str!("../config.default.toml");
 pub struct Config {
     pub listen: Listen,
     pub agents: Agents,
+    pub notify: Notify,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -31,6 +32,21 @@ impl Default for Listen {
 #[serde(default, deny_unknown_fields)]
 pub struct Agents {
     pub state_file: String,
+}
+
+/// What a phone is told about.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Notify {
+    pub waiting: bool,
+    pub waiting_after_seconds: u64,
+    pub downloads: bool,
+}
+
+impl Default for Notify {
+    fn default() -> Self {
+        Self { waiting: true, waiting_after_seconds: 30, downloads: true }
+    }
 }
 
 pub fn load(path: &Path) -> (Config, Option<String>) {

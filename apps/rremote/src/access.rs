@@ -9,6 +9,10 @@
 //!   that points its own name at 127.0.0.1 (DNS rebinding) could otherwise read
 //!   the answers through this PC's browser, and write the login header itself,
 //!   which is why the host Serve answers for is checked as well.
+//!
+//! What changes something needs more than that: any page open in the owner's
+//! browser can send a POST here, and it comes with the owner's login. The
+//! browser says which page sent it in `Origin`, which must be rRemote's own.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -26,6 +30,8 @@ const KEEP: Duration = Duration::from_secs(60);
 pub struct Sender {
     pub host: Option<String>,
     pub logins: Vec<String>,
+    /// The page that sent it, which a browser adds to every POST.
+    pub origin: Option<String>,
     /// A proxy passed it on: it has a header only a proxy adds.
     pub forwarded: bool,
 }
@@ -62,6 +68,15 @@ impl Door {
         *kept = owner.clone().map(|owner| (Instant::now(), owner));
         owner
     }
+}
+
+/// Whether rRemote's own page sent it. The host must have been admitted first:
+/// this only compares the two.
+pub fn is_own_page(sender: &Sender) -> bool {
+    // Tailscale Serve is HTTPS, and straight from this PC is not.
+    let scheme = if sender.forwarded { "https://" } else { "http://" };
+    let origin = sender.origin.as_deref().and_then(|origin| origin.strip_prefix(scheme));
+    matches!((origin, sender.host.as_deref()), (Some(origin), Some(host)) if origin.eq_ignore_ascii_case(host))
 }
 
 fn owner(report: &Value) -> Option<Owner> {
@@ -101,6 +116,7 @@ mod tests {
         Sender {
             host: Some(host.to_owned()),
             logins: login.map(str::to_owned).into_iter().collect(),
+            origin: None,
             forwarded: login.is_some(),
         }
     }
@@ -142,6 +158,21 @@ mod tests {
         assert!(!admits(SIGNED_IN, &sender("evil.example:7710", None)));
         assert!(!admits(SIGNED_IN, &sender("evil.example:7710", Some("me@example.com"))));
         assert!(!admits(SIGNED_IN, &Sender::default()));
+    }
+
+    #[test]
+    fn only_rremotes_own_page_may_change_something() {
+        let from = |sender: Sender, origin: &str| is_own_page(&Sender { origin: Some(origin.to_owned()), ..sender });
+        let phone = || sender("pc.tail1.ts.net", Some("me@example.com"));
+        let here = || sender("localhost:7710", None);
+        assert!(from(phone(), "https://pc.tail1.ts.net"));
+        assert!(from(here(), "http://localhost:7710"));
+        assert!(!is_own_page(&phone()) && !is_own_page(&here()));
+        for other in ["https://evil.example", "http://pc.tail1.ts.net", "https://pc.tail1.ts.net:8443", "null", ""] {
+            assert!(!from(phone(), other), "{other}");
+        }
+        // Another program's page on this PC.
+        assert!(!from(here(), "http://localhost:3000"));
     }
 
     #[test]

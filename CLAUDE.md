@@ -346,8 +346,14 @@ the phone never disagrees with the popups; a rule about a server or a session be
   A request passed on needs `Tailscale-User-Login` to be this PC's own account and the host to be its tailnet name; one
   straight from this PC needs the host `localhost`, so DNS rebinding fails. Never listen on another address: the login
   header is only true because Serve writes it.
-- **It is read-only.** An action would need its own check against requests other pages forge (an `Origin` check), as
-  GET-only is what makes that unneeded now.
+- **It is read-only but for the bell.** `/api/push` and `/api/push/off` are its only POSTs, and each needs
+  `access::is_own_page`: other pages can forge a POST that carries the owner's login, and `Origin` says which page sent
+  it. Any action added later goes behind the same check; everything else stays GET-only.
+- **Notifications** are web push. `notify.rs`'s thread looks at rAgents' state file and qBittorrent's completed torrents
+  (`servers::finished`) only while a phone is subscribed; `news.rs` is pure and decides what buzzes; `push.rs` encrypts
+  (RFC 8291, on ring) and signs, and calls only the push services it lists, since the address comes from the page.
+  `devices.rs` keeps the phones and the signing key in `push.json`: a lost key means every phone subscribes again, which
+  `app.js`'s `renew` does at the next opening. The tests replace the sending through the `Post` trait.
 - **`app.js` puts everything in as text** (`make`, never `innerHTML`), and the page's policy allows no inline script or style.
 - `worker.js` keeps the page's files, never the feeds. `rremote.service` and the desktop-only rule are the dotfiles'.
 

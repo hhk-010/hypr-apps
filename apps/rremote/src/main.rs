@@ -1,12 +1,17 @@
 //! rRemote: this PC on your phone. It serves one page, which the phone keeps
 //! on its home screen, with Claude Code's sessions and limits and the servers
-//! with their downloads. It listens on 127.0.0.1 only; Tailscale Serve brings
+//! with their downloads, and tells the phone when a session waits or a download
+//! finishes. It listens on 127.0.0.1 only; Tailscale Serve brings
 //! the phone's requests there, and `access` lets in nobody but this PC's owner.
 
 mod access;
 mod config;
+mod devices;
 mod feed;
+mod news;
+mod notify;
 mod paths;
+mod push;
 mod server;
 
 use std::process::ExitCode;
@@ -34,6 +39,12 @@ fn main() -> ExitCode {
 }
 
 fn serve() -> ExitCode {
+    // HTTPS through rustls needs its cryptography chosen once, before any call.
+    // rustls marks ring's provider as old for lacking post-quantum key exchange;
+    // ring is what the other apps use and `push` needs anyway, and what a
+    // message says is encrypted for the phone before it gets here.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let (config, problem) = config::load(&paths::config_file());
     if let Some(problem) = problem {
         eprintln!("rRemote: {problem}");
@@ -47,11 +58,18 @@ fn serve() -> ExitCode {
         }
     };
     println!("rRemote: http://localhost:{port}");
-    let remote = server::Remote {
+    let (devices, problem) = devices::Devices::open(paths::push_file());
+    if let Some(problem) = problem {
+        eprintln!("rRemote: {problem}");
+    }
+    let remote = Arc::new(server::Remote {
         door: access::Door::new("tailscale".into()),
         state_file: paths::agents_state_file(&config.agents.state_file),
         servers: feed::Servers::new(paths::servers_config_file()),
-    };
+        devices,
+        post: Box::new(notify::Https::default()),
+    });
+    notify::start(remote.clone(), config.notify);
     for thread in server::serve(http, remote) {
         let _ = thread.join();
     }

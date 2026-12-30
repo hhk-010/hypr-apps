@@ -8,8 +8,11 @@ home screen like an app:
 - **Servers**: each server with its state, and the downloads and queues under
   qBittorrent, Sonarr and Radarr, the ones that are moving first.
 
-It only shows things; nothing on the page changes anything on the PC. While the
-page is in view it asks again every few seconds, and out of view it asks nothing.
+The bell at the top turns on notifications for that phone: it buzzes when a
+session has waited for you for 30 seconds, and when a download finishes.
+
+Beyond the bell it only shows things; nothing on the page changes anything on
+the PC. While the page is in view it asks again every few seconds, and out of view it asks nothing.
 If the PC does not answer, the page still opens, says so, and shows what it last
 heard, with the time.
 
@@ -22,6 +25,24 @@ rRemote answers only the account this PC is signed in with. Everyone else gets
 the internet, should Tailscale Funnel ever be turned on for its port.
 
 A browser on this PC can open <http://localhost:7710> as well.
+
+## Notifications
+
+Tap the bell and allow notifications; a first one arrives to show that the whole
+way works. Tap it again to turn them off. Each phone or browser has its own bell.
+
+- A session buzzes once for each time it waits, and not if you answer it within
+  the 30 seconds. One that has only finished stays quiet.
+- A download counts from the time qBittorrent says it completed, so deleting one
+  is quiet and a restart repeats nothing. More than three at once are one message.
+
+They are web push, which goes through the browser's own push service: Google's
+for Chrome. rRemote encrypts each message for the phone, so that service sees when
+one is sent and to which phone, but not what it says. This is the only thing
+rRemote sends out of the tailnet, and only while a bell is on. A message arrives
+with Tailscale off too; opening the page still needs it.
+
+On an iPhone the page has to be on the home screen first.
 
 ## Install
 
@@ -57,23 +78,33 @@ run and read at each start.
 | Option | Default | What it does |
 | --- | --- | --- |
 | `listen.port` | `7710` | The port on `127.0.0.1`. After a change, run `tailscale serve --bg <port>` again. |
+| `notify.waiting` | `true` | Whether phones hear of a session that waits for you. |
+| `notify.waiting_after_seconds` | `30` | How long it waits first, so one you answer at the PC stays quiet. |
+| `notify.downloads` | `true` | Whether phones hear of a finished download. |
 | `agents.state_file` | `""` | rAgents' state file. Empty: where rAgents writes it, `~/.local/state/rAgents/state.json` or in `RAGENTS_HOME`. |
 
 Where each server is comes from rServers' config, read again when it changes.
-`RREMOTE_HOME` moves rRemote's own config, so a development copy can listen on
-another port.
+The phones whose bell is on, and the key their messages are signed with, are in
+`~/.local/state/rRemote/push.json`, readable by you only. Without that file each
+phone subscribes again when it next opens the page.
+`RREMOTE_HOME` moves rRemote's own config and phones, so a development copy can
+listen on another port and tells no real phone.
 
 ## How it works
 
 | File | What it holds |
 | --- | --- |
 | `src/main.rs` | The flags, and the start |
-| `src/access.rs` | Who is let in, by the host and Tailscale's login header |
+| `src/access.rs` | Who is let in, by the host and Tailscale's login header, and whether rRemote's own page sent a change |
 | `src/server.rs` | The requests: the door first, then the page's files (built into the program) or a feed |
 | `src/feed.rs` | `/api/now` and `/api/servers`, shaped from `crates/agents` and `crates/servers` |
+| `src/news.rs` | What is worth a buzz, and what it says |
+| `src/notify.rs` | The thread that looks for news and sends it |
+| `src/push.rs` | Web push: the encryption, the signature, and the push services it may call |
+| `src/devices.rs` | The phones whose bell is on, in `push.json` |
 | `src/config.rs`, `src/paths.rs` | The config, and where the files are, both through `crates/settings` |
 | `web/app.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
-| `web/worker.js` | Keeps the page's files on the phone, never what the PC said |
+| `web/worker.js` | Shows the notifications. Keeps the page's files on the phone, never what the PC said |
 
 `icon-192.png` and `icon-512.png` are drawn from `icon.svg`:
 `rsvg-convert -w 512 -h 512 icon.svg -o icon-512.png`.
@@ -82,6 +113,8 @@ another port.
 
 `cargo test -p rremote` starts the server on a free port with a stand-in
 `tailscale`, and asks it as the phone, as someone else on the tailnet, as the
-internet and as a web page elsewhere would. To look at the page, run
+internet and as a web page elsewhere would. A recorder stands in for the push
+service, and the encryption is held to the example in its standard (RFC 8291).
+To look at the page, run
 `RREMOTE_HOME=/tmp/rremote cargo run -p rremote` with another port in that
 folder's `config.toml`, and open it in a browser at a phone's size.

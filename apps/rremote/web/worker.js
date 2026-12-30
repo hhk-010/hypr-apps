@@ -1,3 +1,5 @@
+// Shows what the PC pushes (rRemote's news.rs), also while the page is closed.
+//
 // Keeps the page's own files on the phone, so rRemote opens at once and can
 // say that the PC does not answer. What the PC says is never kept: those
 // answers hold prompts, and an old one would pass for a new one.
@@ -11,6 +13,25 @@ addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
 });
 addEventListener("activate", (event) => event.waitUntil(clients.claim()));
+
+addEventListener("push", (event) => {
+  const { title, body, tag, page } = event.data.json();
+  const options = { body, tag, renotify: true, icon: "/icon-192.png", data: { page } };
+  event.waitUntil(registration.showNotification(title, options));
+});
+
+// The open page if there is one, and it turns to the page meant.
+addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(turnTo(event.notification.data.page));
+});
+
+async function turnTo(page) {
+  const [open] = await clients.matchAll({ type: "window" });
+  if (!open) return clients.openWindow(`/#${page}`);
+  open.postMessage({ page });
+  return open.focus();
+}
 
 addEventListener("fetch", (event) => {
   const { pathname, origin } = new URL(event.request.url);
