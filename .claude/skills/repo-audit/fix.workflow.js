@@ -115,7 +115,7 @@ const HOW = `For each finding:
 5. Build nothing beyond what a finding needs.
 6. A new function or type gets a doc comment of its own. Never insert it between another item and that item's doc comment: in the first run this took the doc comment off four items.`
 
-const COMMIT = `Commit messages follow CLAUDE.md: an imperative subject with no prefix that says what changed for the user, and a body in plain English that says why and lists the finding ids it covers. End every message with a blank line and then exactly these lines:
+const COMMIT = `Commit messages follow CLAUDE.md: a subject like \`area: what changed\` (the app or crate in lowercase, at most 72 characters, no full stop) that says what changed for the user, and a body in plain English that says why and lists the finding ids it covers. End every message with a blank line and then exactly these lines:
 ${P.trailer}`
 
 const DIRTY = `These files had uncommitted changes before the run started. They are hhk's work: never edit, stage or commit them: ${P.dirty.length ? P.dirty.join(', ') : 'none'}.`

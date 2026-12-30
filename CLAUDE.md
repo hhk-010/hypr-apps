@@ -428,8 +428,9 @@ option there must be wired into that app's `read_config_again` to apply without 
   home; its `QUIET_CONFIG` switches off hotkeys, folders and clipboard. rPDF's document tests write their own
   PDFs with PDFium (`document::tests::write_pdf`) instead of keeping fixtures; PDFium cannot write an outline,
   so `write_pdf_with_outline` writes that PDF by hand.
-- Doc comments, READMEs and commit messages are plain English and explain why, not what. Commit subjects are
-  imperative sentences with no prefix (`Open as a search bar and add a calculator and web search`).
+- Doc comments, READMEs and commit messages are plain English and explain why, not what. A commit
+  subject is `area: what changed`, at most 72 characters, with no full stop (`rlauncher: search apps only`). The area is
+  the app or crate in lowercase, or `todo`, `readme`, `claude`, `install`…; the why goes in the body.
 - When a flag, key, config option or module changes, update the app's README too: its tables are the user
   documentation. A new app also gets a row in the root README's table.
 - `TODO.md` is the plan: tick an item in the commit that lands it. `/work-through-todo` works through it one item

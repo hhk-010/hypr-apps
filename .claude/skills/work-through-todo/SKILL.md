@@ -57,10 +57,10 @@ words, or the first open one in that app's section. For each item:
 
 5. **Tick it off and commit** before the next item starts, so each commit holds one item:
    - Done: change its `- [ ]` to `- [x]` and stage only this item's files and `TODO.md`. A plan hhk approved names
-     its commit subject, so approving it asks for that commit: an imperative sentence with no prefix, plain
+     its commit subject, so approving it asks for that commit: `area: what changed`, plain
      English, the why in the body (`CLAUDE.md`'s Conventions). Never push.
-   - "Tick it off": tick it and commit `Tick off <item> in TODO.md, already done`.
-   - "Drop it": delete the line and its wrapped lines, and commit `Drop <item> from TODO.md`.
+   - "Tick it off": tick it and commit `todo: <item> was already done`.
+   - "Drop it": delete the line and its wrapped lines, and commit `todo: drop <item>`.
    - "Skip for now": change nothing, and don't come back to it in this run.
 
 6. **Next.** Report the item in a few lines (what changed, what was tested, what hhk still has to try), then go
