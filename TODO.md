@@ -13,8 +13,8 @@ Now and Servers are in. Each of these is a page or a feature of its own, in this
 - [x] Notifications: the phone buzzes when a session waits for you or a download finishes (web push).
 - [ ] Vault (`~/projects/hhk-vault`): search and read the notes with working `[[links]]`, the reading list in
   `todo.md`, and rLibrary's records with their covers. rLibrary's `record.rs`, `frontmatter.rs` and `shelf.rs` go into a crate first.
-- [ ] Projects: every repository's branch, uncommitted and unpushed work. rProjects' `git.rs`, `projects.rs` and
-  `pool.rs` go into a crate first.
+- [ ] Projects: every repository's branch, uncommitted and unpushed work. `crates/projects` reads
+  them, as it does for rProjects and rToday.
 - [ ] PC: a page with this PC's state, and switches for some of it.
   - Read-only: processor, memory, graphics card, disks, temperatures, network and uptime.
   - Switches that work from the phone: caffeine, Do Not Disturb, night light, and others like them (sound mute and
@@ -39,6 +39,54 @@ Now and Servers are in. Each of these is a page or a feature of its own, in this
   - Add the build packages Vulkan needs to `packages/` in linux-dotfiles, and say all this in rDictate's README.
   - On the desktop: check that the GPU is used, time a short dictation, and see how much video memory the running copy
     holds.
+
+## The apps on the desktop
+
+- [ ] rView: next and previous image with `Space` and `b`, as in rPDF
+- [ ] rLauncher: remove tmux sessions from its shortcuts: the `tmux` keyword in linux-dotfiles'
+      `home/.config/rLauncher/config.toml`
+- [ ] rLauncher: a way to search apps only, and one to search JMR only (due 2026-12-21). Config only, no code: two more
+      keywords in the same file, then `app zen` and `jmr table`:
+
+  ```toml
+  [[keywords]]
+  key = "app"
+  title = "Apps"
+  scope = "apps"
+
+  [[keywords]]
+  key = "jmr"
+  title = "JMR"
+  list = "find ~/projects/jmr-quarto -type f -not -path '*/.git/*'"
+  run = "xdg-open {item}"
+  ```
+
+- [ ] rLauncher: check what dmenu is and whether to build it in. A dmenu mode lets any script show a menu: it pipes in lines,
+      you pick one, and the choice is printed back, as in `git branch | rofi -dmenu`. It is rofi's main strength and the
+      main thing rLauncher lacks.
+  - What there is today: a `[[keywords]]` entry with `list` and `run` is a fixed menu, set in the config and opened from
+    the launcher. A script can't open one and wait for the answer.
+  - How it could work: `rLauncher --dmenu [--prompt text]` reads stdin, hands the lines to the running copy, waits, prints
+    the choice and exits 0, or exits 1 on `Esc`.
+  - What changes, in `apps/rlauncher`: `src/main.rs` (`Request`, the new flag), `src/hotkey.rs` and `src/hotkey/linux.rs` (`Remote` and the
+    socket, which now carries a short one-way message: it needs the lines in and an answer back), `src/events.rs` (`Mode`)
+    and `src/ui/launcher.rs` (show the lines, answer instead of running). The fuzzy search and the list can be reused.
+  - First list the scripts that would use it. With none, skip it, or install rofi just for them.
+  - Compared (rofi 2.1 supports Wayland officially since 2.0; wofi adds nothing over either):
+
+    | | rLauncher | rofi |
+    |---|---|---|
+    | Apps | Yes | Yes |
+    | File search | My chosen folders, always indexed | Basic file browser |
+    | Calculator | Built in | Plugin |
+    | Clipboard with images, pastes for you | Built in | Needs other tools |
+    | Bitwarden, Todoist, expenses | Built in or already set up | Scripts |
+    | Web search keywords | Yes | Scripts |
+    | Noctalia colours | Yes | Needs a template |
+    | Window switching | No (`SUPER + Tab` does it) | Yes |
+    | Menu for any script (dmenu) | No | Yes, its main strength |
+
+- [ ] Add icons to the r apps
 
 ## Later: system updates in a window
 
