@@ -369,7 +369,11 @@ a waiting prefix such as `g`, the key; Escape after a count or prefix only drops
 app's own `keys.rs` decides what a press does, the list moves aside: `Press::list_motion` (j k, Ctrl+d/u, `gg`, `G`,
 `12G` to row 12) is shared by rServers, rProjects, rKeys and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
 palette; `dialog.rs` is the file dialog and crash message; `run` opens the window. The palette is in
-`palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. The `egui` feature (the window, the painting, the
+`palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. It follows the desktop: each app calls `palette::refresh`
+at the top of its frame, which reads the file Noctalia fills in for rLauncher (`~/.config/rLauncher/system-colours.toml`)
+when its date changed, and falls back to Tokyo Night without it. So a colour is asked for each time, `TEXT.get()`, never
+kept; colours that mean something (rProjects' states) are `palette::Fixed`, the same under every palette but darker on a
+light one. The `egui` feature (the window, the painting, the
 egui key events) and `file-dialog` (rfd) are on by default; the GPUI apps turn both off and keep the key reader, the
 typed line, `bars::fitting`, the palette and the crash message, and turn on `gpui`, which gives them
 `viewer::gpui`: `input_of` (GPUI's `Keystroke`s into keys, typed text and paste), `TypedLine::take_input`

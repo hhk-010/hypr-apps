@@ -17,6 +17,8 @@ file-dialog = ["dep:rfd"]
 gpui = ["dep:gpui"]
 
 [dependencies]
+# Where the desktop's palette is; see src/palette.rs.
+settings = { path = "../settings" }
 # Wayland only: the viewers are used under Hyprland, which runs no X server of
 # its own.
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland"], optional = true }

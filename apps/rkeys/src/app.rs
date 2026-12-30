@@ -16,7 +16,7 @@ use gpui::{
 use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, status_line};
 use viewer::keys::{Key, LineOutcome};
-use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, BORDER, EDGE, Fixed, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::footer::{self, Context as Hints};
 use crate::keys::{Action, Input, Keys, input_of};
@@ -34,13 +34,11 @@ const CAP_HEIGHT: f32 = 22.0;
 /// How long a newly selected row takes to light up.
 const EASE_IN: Duration = Duration::from_millis(140);
 
-// Tokyo Night, which the shared palette is taken from, for the modifier caps.
-const CAP: u32 = 0x24283b;
-const CAP_EDGE: u32 = 0x414868;
-const PURPLE: u32 = 0xbb9af7;
-const GREEN: u32 = 0x9ece6a;
-const ORANGE: u32 = 0xff9e64;
-const CYAN: u32 = 0x7dcfff;
+// A colour per modifier, the same under every palette (Tokyo Night's).
+const PURPLE: Fixed = Fixed(0xbb9af7);
+const GREEN: Fixed = Fixed(0x9ece6a);
+const ORANGE: Fixed = Fixed(0xff9e64);
+const CYAN: Fixed = Fixed(0x7dcfff);
 
 type TypedLine = viewer::keys::TypedLine<()>;
 
@@ -289,9 +287,9 @@ impl KeySheet {
             .items_center()
             .gap(px(8.0))
             .px(px(14.0))
-            .bg(rgb(BAR))
+            .bg(rgb(BAR.get()))
             .border_b_1()
-            .border_color(rgb(EDGE))
+            .border_color(rgb(EDGE.get()))
             .child(div().flex_none().mr(px(8.0)).text_size(px(15.0)).font_weight(FontWeight::BOLD).child("Keys"));
         for (at, part) in self.sheet.parts.iter().enumerate() {
             let shown = if searched {
@@ -312,13 +310,13 @@ impl KeySheet {
                     .h(px(26.0))
                     .px(px(10.0))
                     .rounded(px(13.0))
-                    .when(lit, |chip| chip.bg(rgb(SELECTED)))
+                    .when(lit, |chip| chip.bg(rgb(SELECTED.get())))
                     .text_size(px(13.0))
-                    .child(div().text_color(rgb(if lit { TEXT } else { MUTED })).child(part.place.name()))
+                    .child(div().text_color(rgb(if lit { TEXT.get() } else { MUTED.get() })).child(part.place.name()))
                     .child(
                         div()
                             .text_size(px(11.5))
-                            .text_color(rgb(if part.trouble.is_some() { PROBLEM } else { MUTED }))
+                            .text_color(rgb(if part.trouble.is_some() { PROBLEM.get() } else { MUTED.get() }))
                             .child(count),
                     ),
             );
@@ -363,7 +361,7 @@ impl KeySheet {
                             .min_w_0()
                             .truncate()
                             .text_size(px(13.0))
-                            .text_color(rgb(PROBLEM))
+                            .text_color(rgb(PROBLEM.get()))
                             .child(trouble.clone()),
                     );
                 }
@@ -385,10 +383,10 @@ impl KeySheet {
                             .flex_none()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(ACCENT))
+                            .text_color(rgb(ACCENT.get()))
                             .child(title),
                     )
-                    .child(div().flex_1().h(px(1.0)).mb(px(6.0)).bg(rgb(EDGE)))
+                    .child(div().flex_1().h(px(1.0)).mb(px(6.0)).bg(rgb(EDGE.get())))
                     .into_any_element()
             }
             Item::Bind { .. } => {
@@ -414,8 +412,8 @@ impl KeySheet {
             .pr(px(8.0))
             .rounded(px(7.0))
             .border_l_2()
-            .border_color(rgb(BACKGROUND))
-            .when(!selected, |row| row.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .border_color(rgb(BACKGROUND.get()))
+            .when(!selected, |row| row.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
             .child(div().flex_1().min_w_0().truncate().text_size(px(14.0)).child(bind.desc.clone()))
             .child(caps(bind))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -426,11 +424,11 @@ impl KeySheet {
             return row.into_any_element();
         }
         // The selection eases in where the cursor lands; a key never waits on it.
-        row.border_color(rgb(ACCENT))
+        row.border_color(rgb(ACCENT.get()))
             .with_animation(
                 ("picked", self.moves),
                 Animation::new(EASE_IN).with_easing(ease_out_quint()),
-                |row, done| row.bg(faded(SELECTED, 0.35 + 0.65 * done)),
+                |row, done| row.bg(faded(SELECTED.get(), 0.35 + 0.65 * done)),
             )
             .into_any_element()
     }
@@ -443,10 +441,10 @@ impl KeySheet {
             right = format!("{right}  reading…");
         }
         if let Some(line) = &self.line {
-            return Status { left: format!("/{}", line.text), colour: TEXT, typing: true, right };
+            return Status { left: format!("/{}", line.text), colour: TEXT.get(), typing: true, right };
         }
         if let Some(problem) = &self.problem {
-            return Status { left: problem.clone(), colour: PROBLEM, typing: false, right };
+            return Status { left: problem.clone(), colour: PROBLEM.get(), typing: false, right };
         }
         let item = self.items.get(self.cursor).copied();
         let place_name = item.and_then(|item| self.sheet.part(item)).map(|part| part.place.name()).unwrap_or_default();
@@ -458,7 +456,7 @@ impl KeySheet {
         if !self.query.is_empty() {
             left = format!("Search: {}   {left}", self.query);
         }
-        Status { left: format!("{left}{}", self.keys.waiting()), colour: MUTED, typing: false, right }
+        Status { left: format!("{left}{}", self.keys.waiting()), colour: MUTED.get(), typing: false, right }
     }
 
     fn hints(&self) -> Hints {
@@ -480,17 +478,18 @@ impl KeySheet {
         }
         let searched = self.searched().trim();
         if !searched.is_empty() {
-            return note(format!("No key matches “{searched}”"), MUTED);
+            return note(format!("No key matches “{searched}”"), MUTED.get());
         }
         if !self.read_once {
-            return note("Reading the keys…", MUTED);
+            return note("Reading the keys…", MUTED.get());
         }
-        note("No places to list: see places in config.toml", MUTED)
+        note("No places to list: see places in config.toml", MUTED.get())
     }
 }
 
 impl Render for KeySheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        viewer::palette::refresh();
         let size = window.viewport_size();
         let view_height = size.height.as_f32() - HEADER - STATUS_HEIGHT - FOOTER_HEIGHT - 2.0 * LIST_MARGIN;
         self.rows_on_screen = (view_height / ROW).floor().max(1.0) as usize;
@@ -511,8 +510,8 @@ impl Render for KeySheet {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .bg(rgb(BACKGROUND.get()))
+            .text_color(rgb(TEXT.get()))
             .child(self.header())
             .child(div().flex_1().min_h_0().child(self.view(cx)))
             .child(status_line(status))
@@ -564,23 +563,23 @@ fn same_but_last_key(a: &[Chord], b: &[Chord]) -> bool {
 }
 
 fn separator(text: &'static str) -> Div {
-    div().flex_none().px(px(3.0)).text_size(px(11.5)).text_color(rgb(MUTED)).child(text)
+    div().flex_none().px(px(3.0)).text_size(px(11.5)).text_color(rgb(MUTED.get())).child(text)
 }
 
 /// One key cap: modifiers in their colour, the leader and tmux's prefix in
 /// cyan, any other key plain.
 fn cap(name: &str) -> Div {
     let colour = match name {
-        "Super" => Some(ACCENT),
-        "Shift" => Some(PURPLE),
-        "Ctrl" => Some(GREEN),
-        "Alt" => Some(ORANGE),
-        "Leader" | "Prefix" => Some(CYAN),
+        "Super" => Some(ACCENT.get()),
+        "Shift" => Some(PURPLE.get()),
+        "Ctrl" => Some(GREEN.get()),
+        "Alt" => Some(ORANGE.get()),
+        "Leader" | "Prefix" => Some(CYAN.get()),
         _ => None,
     };
     let (fill, edge, text) = match colour {
         Some(colour) => (faded(colour, 0.14), faded(colour, 0.45), rgb(colour)),
-        None => (rgb(CAP), rgb(CAP_EDGE), rgb(TEXT)),
+        None => (rgb(SELECTED.get()), rgb(BORDER.get()), rgb(TEXT.get())),
     };
     let mut cap = div()
         .flex_none()

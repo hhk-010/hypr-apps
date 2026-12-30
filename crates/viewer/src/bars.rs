@@ -39,18 +39,24 @@ mod painted {
     use super::{FOOTER_GAP, FOOTER_HEIGHT, Hint, PADDING, STATUS_HEIGHT, fitting};
     use crate::palette;
 
-    const fn colour(rgb: u32) -> Color32 {
-        Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    /// One of the palette's colours for egui, asked for each time it is drawn.
+    pub struct Tint(&'static palette::Colour);
+
+    impl Tint {
+        pub fn get(&self) -> Color32 {
+            let [_, red, green, blue] = self.0.get().to_be_bytes();
+            Color32::from_rgb(red, green, blue)
+        }
     }
 
-    pub const BACKGROUND: Color32 = colour(palette::BACKGROUND);
-    pub const BAR: Color32 = colour(palette::BAR);
-    pub const TEXT: Color32 = colour(palette::TEXT);
-    pub const MUTED: Color32 = colour(palette::MUTED);
-    pub const PROBLEM: Color32 = colour(palette::PROBLEM);
-    pub const SELECTED: Color32 = colour(palette::SELECTED);
-    pub const EDGE: Color32 = colour(palette::EDGE);
-    pub const ACCENT: Color32 = colour(palette::ACCENT);
+    pub static BACKGROUND: Tint = Tint(&palette::BACKGROUND);
+    pub static BAR: Tint = Tint(&palette::BAR);
+    pub static TEXT: Tint = Tint(&palette::TEXT);
+    pub static MUTED: Tint = Tint(&palette::MUTED);
+    pub static PROBLEM: Tint = Tint(&palette::PROBLEM);
+    pub static SELECTED: Tint = Tint(&palette::SELECTED);
+    pub static EDGE: Tint = Tint(&palette::EDGE);
+    pub static ACCENT: Tint = Tint(&palette::ACCENT);
 
     /// The window split into the view above, the status line and the hints row.
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,14 +96,14 @@ mod painted {
     /// under the counts.
     pub fn paint_status(ui: &Ui, bar: Rect, status: Status) {
         let painter = ui.painter().with_clip_rect(bar);
-        painter.rect_filled(bar, 0.0, BAR);
+        painter.rect_filled(bar, 0.0, BAR.get());
         let font = FontId::proportional(13.5);
         let right_edge = bar.right() - PADDING;
         let right_end = if status.right.is_empty() {
             right_edge
         } else {
             let right = pos2(right_edge, bar.center().y);
-            painter.text(right, Align2::RIGHT_CENTER, status.right, font.clone(), MUTED).left() - STATUS_GAP
+            painter.text(right, Align2::RIGHT_CENTER, status.right, font.clone(), MUTED.get()).left() - STATUS_GAP
         };
         let left = bar.left_center() + vec2(PADDING, 0.0);
         let cursor_room = if status.typing { 2.0 } else { 0.0 };
@@ -107,7 +113,7 @@ mod painted {
         let written = painter.text(left, Align2::LEFT_CENTER, shown, font.clone(), status.colour);
         if status.typing {
             let x = written.right() + 1.0;
-            painter.line_segment([pos2(x, written.top()), pos2(x, written.bottom())], Stroke::new(1.0, TEXT));
+            painter.line_segment([pos2(x, written.top()), pos2(x, written.bottom())], Stroke::new(1.0, TEXT.get()));
         }
     }
 
@@ -144,14 +150,14 @@ mod painted {
     /// The key hints, each key bright and what it does dimmer, as many as fit.
     pub fn paint_hints(ui: &Ui, bar: Rect, hints: &[Hint]) {
         let painter = ui.painter().with_clip_rect(bar);
-        painter.rect_filled(bar, 0.0, BACKGROUND);
+        painter.rect_filled(bar, 0.0, BACKGROUND.get());
         let font = FontId::proportional(12.0);
         let galleys: Vec<_> = hints
             .iter()
             .map(|(key, does)| {
                 let mut job = LayoutJob::default();
-                job.append(key, 0.0, TextFormat::simple(font.clone(), TEXT));
-                job.append(does, 6.0, TextFormat::simple(font.clone(), MUTED));
+                job.append(key, 0.0, TextFormat::simple(font.clone(), TEXT.get()));
+                job.append(does, 6.0, TextFormat::simple(font.clone(), MUTED.get()));
                 painter.layout_job(job)
             })
             .collect();
@@ -160,7 +166,7 @@ mod painted {
         let mut x = bar.left() + PADDING;
         for galley in galleys.into_iter().take(shown) {
             let width = galley.size().x;
-            painter.galley(pos2(x, bar.center().y - galley.size().y / 2.0), galley, MUTED);
+            painter.galley(pos2(x, bar.center().y - galley.size().y / 2.0), galley, MUTED.get());
             x += width + FOOTER_GAP;
         }
     }
@@ -184,7 +190,7 @@ mod tests {
     #[test]
     #[cfg(feature = "egui")]
     fn the_palette_is_the_same_in_both_forms() {
-        assert_eq!(TEXT, eframe::egui::Color32::from_rgb(0xc0, 0xca, 0xf5));
+        assert_eq!(TEXT.get(), eframe::egui::Color32::from_rgb(0xc0, 0xca, 0xf5));
     }
 
     #[test]

@@ -17,7 +17,7 @@ use gpui::{
 use viewer::bars::{FOOTER_HEIGHT, PADDING, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, status_line};
 use viewer::keys::{Key, LineOutcome, TypedLine};
-use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, Fixed, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{self, Board, Line, Row, Subject};
 use crate::config::Config;
@@ -48,11 +48,11 @@ const SELECTION_EASE: Duration = Duration::from_millis(160);
 
 /// The colours the viewers' palette has no name for, from the same Tokyo
 /// Night family.
-const WAITING: u32 = 0xff9e64;
-const WORKING: u32 = 0x9ece6a;
-const CHANGED: u32 = 0xe0af68;
-const BEHIND: u32 = 0xbb9af7;
-const CLEAN: u32 = 0x73daca;
+const WAITING: Fixed = Fixed(0xff9e64);
+const WORKING: Fixed = Fixed(0x9ece6a);
+const CHANGED: Fixed = Fixed(0xe0af68);
+const BEHIND: Fixed = Fixed(0xbb9af7);
+const CLEAN: Fixed = Fixed(0x73daca);
 
 enum Message {
     Note(String),
@@ -470,16 +470,16 @@ impl ProjectsWindow {
                 (0, reading) => format!("reading {reading}…"),
                 (fetching, _) => format!("fetching {fetching}…"),
             };
-            counts = counts.child(div().text_color(rgb(MUTED)).child(doing));
+            counts = counts.child(div().text_color(rgb(MUTED.get())).child(doing));
         }
         if summary.waiting > 0 {
-            counts = counts.child(pill(format!("● {} waiting", summary.waiting), WAITING));
+            counts = counts.child(pill(format!("● {} waiting", summary.waiting), WAITING.get()));
         }
         if summary.with_work > 0 {
-            counts = counts.child(pill(format!("{} with work", summary.with_work), CHANGED));
+            counts = counts.child(pill(format!("{} with work", summary.with_work), CHANGED.get()));
         }
         if summary.behind > 0 {
-            counts = counts.child(pill(format!("{} behind", summary.behind), BEHIND));
+            counts = counts.child(pill(format!("{} behind", summary.behind), BEHIND.get()));
         }
         let title = match summary.projects {
             0 => "Projects".to_owned(),
@@ -506,7 +506,7 @@ impl ProjectsWindow {
             .gap(px(22.0))
             .px(px(PADDING + 8.0))
             .border_b_1()
-            .border_color(rgb(EDGE))
+            .border_color(rgb(EDGE.get()))
             .child(div().flex_none().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).child(title))
             .child(meters)
             .child(counts.flex_none())
@@ -528,7 +528,7 @@ impl ProjectsWindow {
                             .pl(px(19.0))
                             .pb(px(5.0))
                             .text_size(px(11.5))
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(MUTED.get()))
                             .child("Elsewhere");
                         div().flex_none().child(heading).child(session).into_any_element()
                     } else {
@@ -553,10 +553,10 @@ impl ProjectsWindow {
     /// and its last prompt, or its folder when it is in no project.
     fn session_line(&self, at: usize, session: &Session, elsewhere: bool, cx: &mut Context<Self>) -> AnyElement {
         let (mark, colour) = match session.state {
-            Activity::Waiting => ("●", WAITING),
-            Activity::Working => ("◐", WORKING),
-            Activity::Done => ("✓", ACCENT),
-            Activity::Idle => ("○", MUTED),
+            Activity::Waiting => ("●", WAITING.get()),
+            Activity::Working => ("◐", WORKING.get()),
+            Activity::Done => ("✓", ACCENT.get()),
+            Activity::Idle => ("○", MUTED.get()),
         };
         let waiting = session.state == Activity::Waiting;
         let since = unix_now().saturating_sub(session.at / 1000);
@@ -566,7 +566,7 @@ impl ProjectsWindow {
             .flex_row()
             .gap(px(8.0))
             .child(div().text_color(rgb(colour)).child(session.state.name()))
-            .child(div().text_color(rgb(MUTED)).child(board::ago(since)));
+            .child(div().text_color(rgb(MUTED.get())).child(board::ago(since)));
         let mut line = div()
             .flex_1()
             .min_w_0()
@@ -579,12 +579,14 @@ impl ProjectsWindow {
             .child(div().flex_none().max_w(px(260.0)).truncate().child(session.name.clone()));
         if elsewhere {
             let folder = self.board.shown_folder(session);
-            line = line.child(div().flex_none().max_w(px(260.0)).truncate().text_color(rgb(MUTED)).child(folder));
+            line = line.child(div().flex_none().max_w(px(260.0)).truncate().text_color(rgb(MUTED.get())).child(folder));
         }
         let prompt = session.prompt.clone().unwrap_or_default();
-        let line =
-            line.child(div().flex_1().min_w_0().truncate().text_color(faded(TEXT, 0.6)).child(prompt)).child(state);
-        let edge = div().flex_none().w(px(3.0)).h(px(16.0)).rounded_full().when(waiting, |edge| edge.bg(rgb(WAITING)));
+        let line = line
+            .child(div().flex_1().min_w_0().truncate().text_color(faded(TEXT.get(), 0.6)).child(prompt))
+            .child(state);
+        let edge =
+            div().flex_none().w(px(3.0)).h(px(16.0)).rounded_full().when(waiting, |edge| edge.bg(rgb(WAITING.get())));
         let card = div()
             .id(("line", at))
             .h(px(SESSION - SESSION_GAP))
@@ -612,8 +614,8 @@ impl ProjectsWindow {
     fn card(&self, at: usize, waiting: bool, card: Stateful<Div>, cx: &mut Context<Self>) -> AnyElement {
         let selected = at == self.cursor;
         let card = card
-            .when(waiting && !selected, |card| card.bg(faded(WAITING, 0.07)))
-            .when(!selected, |card| card.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .when(waiting && !selected, |card| card.bg(faded(WAITING.get(), 0.07)))
+            .when(!selected, |card| card.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.move_to(at);
                 if event.click_count() >= 2 {
@@ -629,8 +631,8 @@ impl ProjectsWindow {
             ("selected", self.moves),
             Animation::new(SELECTION_EASE).with_easing(ease_out_quint()),
             move |card, delta| {
-                let from = if waiting { faded(WAITING, 0.07) } else { faded(SELECTED, 0.0) };
-                card.bg(mixed(from, rgb(SELECTED), delta))
+                let from = if waiting { faded(WAITING.get(), 0.07) } else { faded(SELECTED.get(), 0.0) };
+                card.bg(mixed(from, rgb(SELECTED.get()), delta))
             },
         )
         .into_any_element()
@@ -649,32 +651,33 @@ impl ProjectsWindow {
                     .flex_none()
                     .px(px(6.0))
                     .rounded(px(4.0))
-                    .bg(faded(ACCENT, 0.12))
+                    .bg(faded(ACCENT.get(), 0.12))
                     .text_size(px(11.5))
-                    .text_color(rgb(ACCENT))
+                    .text_color(rgb(ACCENT.get()))
                     .child(state.branch.clone()),
             );
         }
         first = first.child(div().flex_1());
         let mut badges = div().flex_none().flex().flex_row().items_center().gap(px(10.0)).text_size(px(12.0));
         if row.fetching {
-            badges = badges.child(div().text_color(rgb(MUTED)).child("fetching…"));
+            badges = badges.child(div().text_color(rgb(MUTED.get())).child("fetching…"));
         }
         match &row.git {
-            None => badges = badges.child(div().text_color(rgb(MUTED)).child("reading…")),
-            Some(Err(_)) => badges = badges.child(div().text_color(rgb(PROBLEM)).child("can't read")),
+            None => badges = badges.child(div().text_color(rgb(MUTED.get())).child("reading…")),
+            Some(Err(_)) => badges = badges.child(div().text_color(rgb(PROBLEM.get())).child("can't read")),
             Some(Ok(state)) => {
                 if state.changed > 0 {
-                    badges = badges.child(div().text_color(rgb(CHANGED)).child(format!("{} changed", state.changed)));
+                    badges =
+                        badges.child(div().text_color(rgb(CHANGED.get())).child(format!("{} changed", state.changed)));
                 }
                 if state.unpushed > 0 {
-                    badges = badges.child(div().text_color(rgb(ACCENT)).child(format!("↑{}", state.unpushed)));
+                    badges = badges.child(div().text_color(rgb(ACCENT.get())).child(format!("↑{}", state.unpushed)));
                 }
                 if state.behind() > 0 {
-                    badges = badges.child(div().text_color(rgb(BEHIND)).child(format!("↓{}", state.behind())));
+                    badges = badges.child(div().text_color(rgb(BEHIND.get())).child(format!("↓{}", state.behind())));
                 }
                 if !state.has_work() && state.behind() == 0 {
-                    badges = badges.child(div().text_color(faded(CLEAN, 0.8)).child("clean"));
+                    badges = badges.child(div().text_color(faded(CLEAN.get(), 0.8)).child("clean"));
                 }
             }
         }
@@ -687,18 +690,23 @@ impl ProjectsWindow {
             .gap(px(10.0))
             .overflow_hidden()
             .text_size(px(11.5))
-            .text_color(rgb(MUTED))
+            .text_color(rgb(MUTED.get()))
             .child(div().flex_none().child(row.shown_folder.clone()));
         match &row.git {
             Some(Err(problem)) => {
-                second =
-                    second.child(div().flex_1().min_w_0().truncate().text_color(rgb(PROBLEM)).child(problem.clone()));
+                second = second
+                    .child(div().flex_1().min_w_0().truncate().text_color(rgb(PROBLEM.get())).child(problem.clone()));
             }
             Some(Ok(state)) => match &state.last_commit {
                 Some(commit) => {
                     let when = board::ago(now.saturating_sub(commit.at));
                     second = second.child(div().flex_none().child(when)).child(
-                        div().flex_1().min_w_0().truncate().text_color(faded(TEXT, 0.6)).child(commit.subject.clone()),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(faded(TEXT.get(), 0.6))
+                            .child(commit.subject.clone()),
                     );
                 }
                 // A repository just made with `git init`.
@@ -709,8 +717,9 @@ impl ProjectsWindow {
         // A repository git cannot read fails its fetch for the same reason, said once.
         let read_problem = row.git.as_ref().and_then(|git| git.as_ref().err());
         if let Some(problem) = row.fetch_problem.as_ref().filter(|&problem| Some(problem) != read_problem) {
-            second = second
-                .child(div().flex_none().max_w(px(260.0)).truncate().text_color(rgb(PROBLEM)).child(problem.clone()));
+            second = second.child(
+                div().flex_none().max_w(px(260.0)).truncate().text_color(rgb(PROBLEM.get())).child(problem.clone()),
+            );
         }
 
         let card = div()
@@ -730,17 +739,17 @@ impl ProjectsWindow {
     fn status(&self, count: usize) -> Status {
         let right = if count > 0 { format!("{} / {count}", (self.cursor + 1).min(count)) } else { String::new() };
         if let Some(line) = &self.line {
-            return Status { left: format!("/{}", line.text), colour: TEXT, typing: true, right };
+            return Status { left: format!("/{}", line.text), colour: TEXT.get(), typing: true, right };
         }
         if let Some(message) = &self.message {
             let (left, colour) = match message {
-                Message::Note(text) => (text.clone(), TEXT),
-                Message::Problem(text) => (text.clone(), PROBLEM),
+                Message::Note(text) => (text.clone(), TEXT.get()),
+                Message::Problem(text) => (text.clone(), PROBLEM.get()),
             };
             return Status { left, colour, typing: false, right };
         }
         if let Some(problem) = self.board.agents_problem() {
-            return Status { left: problem, colour: PROBLEM, typing: false, right };
+            return Status { left: problem, colour: PROBLEM.get(), typing: false, right };
         }
         let left = match self.query.as_str() {
             "" => match (self.selected_session(), self.selected_row()) {
@@ -750,7 +759,7 @@ impl ProjectsWindow {
             },
             query => format!("Search: {query}"),
         };
-        Status { left: format!("{left}{}", self.keys.waiting()), colour: MUTED, typing: false, right }
+        Status { left: format!("{left}{}", self.keys.waiting()), colour: MUTED.get(), typing: false, right }
     }
 
     fn hints(&self, count: usize) -> Hints {
@@ -773,18 +782,19 @@ impl ProjectsWindow {
             return self.list(lines, cx).into_any_element();
         }
         if !self.board.found {
-            return note("Looking for projects…", MUTED);
+            return note("Looking for projects…", MUTED.get());
         }
         if self.board.rows.is_empty() {
             let roots = self.config.projects.roots.join(", ");
-            return note(format!("No git repositories in {roots}"), MUTED);
+            return note(format!("No git repositories in {roots}"), MUTED.get());
         }
-        note("No project matches", MUTED)
+        note("No project matches", MUTED.get())
     }
 }
 
 impl Render for ProjectsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        viewer::palette::refresh();
         let lines = self.shown();
         let count = lines.len();
         self.cursor = self.cursor.min(count.saturating_sub(1));
@@ -803,12 +813,12 @@ impl Render for ProjectsWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .bg(rgb(BACKGROUND.get()))
+            .text_color(rgb(TEXT.get()))
             .child(self.header())
             .child(div().flex_1().min_h_0().child(view))
             .child(status_line(status))
-            .child(hint_row(&hints, window).bg(rgb(BAR)))
+            .child(hint_row(&hints, window).bg(rgb(BAR.get())))
     }
 }
 
@@ -834,9 +844,9 @@ fn unix_now() -> u64 {
 /// One of the plan's limits: its name, how full it is, and when it resets.
 fn meter(meter: &Meter) -> Div {
     let colour = match meter.level {
-        Level::Calm => ACCENT,
-        Level::High => CHANGED,
-        Level::Full => PROBLEM,
+        Level::Calm => ACCENT.get(),
+        Level::High => CHANGED.get(),
+        Level::Full => PROBLEM.get(),
     };
     let filled = div().h_full().rounded_full().bg(rgb(colour)).w(relative(meter.percent as f32 / 100.0));
     div()
@@ -846,10 +856,10 @@ fn meter(meter: &Meter) -> Div {
         .items_center()
         .gap(px(6.0))
         .text_size(px(12.0))
-        .child(div().text_color(rgb(MUTED)).child(meter.name))
-        .child(div().w(px(44.0)).h(px(4.0)).rounded_full().overflow_hidden().bg(rgb(EDGE)).child(filled))
+        .child(div().text_color(rgb(MUTED.get())).child(meter.name))
+        .child(div().w(px(44.0)).h(px(4.0)).rounded_full().overflow_hidden().bg(rgb(EDGE.get())).child(filled))
         .child(div().text_color(rgb(colour)).child(format!("{}%", meter.percent)))
-        .child(div().text_color(rgb(MUTED)).child(format!("resets {}", meter.resets)))
+        .child(div().text_color(rgb(MUTED.get())).child(format!("resets {}", meter.resets)))
 }
 
 /// A count or a state in a rounded tint of its colour.

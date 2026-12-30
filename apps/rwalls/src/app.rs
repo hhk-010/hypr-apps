@@ -839,31 +839,32 @@ impl WallWindow {
                 .py(px(5.0))
                 .rounded(px(8.0))
                 .text_size(px(13.5))
-                .when(active, |pill| pill.bg(rgb(SELECTED)).text_color(rgb(TEXT)))
-                .when(!active, |pill| pill.text_color(rgb(MUTED)))
+                .when(active, |pill| pill.bg(rgb(SELECTED.get())).text_color(rgb(TEXT.get())))
+                .when(!active, |pill| pill.text_color(rgb(MUTED.get())))
                 .child(name)
         };
         let mut chips =
             div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap(px(6.0)).overflow_hidden();
         if let Some(open) = &self.preview {
-            chips = chips
-                .child(div().min_w_0().truncate().text_size(px(13.0)).text_color(rgb(TEXT)).child(open.name.clone()));
+            chips = chips.child(
+                div().min_w_0().truncate().text_size(px(13.0)).text_color(rgb(TEXT.get())).child(open.name.clone()),
+            );
             if let Some((_, (width, height))) = &open.picture {
-                chips = chips.child(chip(format!("{width} × {height}"), MUTED));
+                chips = chips.child(chip(format!("{width} × {height}"), MUTED.get()));
             }
         } else if self.tab == Tab::Wallhaven {
             if !self.search.words.is_empty() {
-                chips = chips.child(chip(format!("“{}”", self.search.words), TEXT));
+                chips = chips.child(chip(format!("“{}”", self.search.words), TEXT.get()));
             }
-            chips = chips.child(chip(self.search.category_names(), ACCENT));
+            chips = chips.child(chip(self.search.category_names(), ACCENT.get()));
             let arrow = match (self.search.sorting, self.search.order) {
                 (Sorting::Random, _) => "",
                 (_, Order::Desc) => " ↓",
                 (_, Order::Asc) => " ↑",
             };
-            chips = chips.child(chip(format!("{}{arrow}", self.search.sorting.name()), ACCENT));
+            chips = chips.child(chip(format!("{}{arrow}", self.search.sorting.name()), ACCENT.get()));
             if !self.search.ratio.is_empty() {
-                chips = chips.child(chip(self.search.ratio.replace('x', ":"), MUTED));
+                chips = chips.child(chip(self.search.ratio.replace('x', ":"), MUTED.get()));
             }
             let purity: Vec<&str> = ["SFW", "Sketchy", "NSFW"]
                 .iter()
@@ -871,18 +872,24 @@ impl WallWindow {
                 .filter(|(name, on)| *on && (**name != "NSFW" || !self.config.wallhaven.api_key.is_empty()))
                 .map(|(name, _)| *name)
                 .collect();
-            chips = chips.child(chip(if purity.is_empty() { "SFW".to_owned() } else { purity.join(" + ") }, MUTED));
+            chips =
+                chips.child(chip(if purity.is_empty() { "SFW".to_owned() } else { purity.join(" + ") }, MUTED.get()));
         } else {
             chips = chips.child(
-                div().min_w_0().truncate().text_size(px(12.5)).text_color(rgb(MUTED)).child(shown_path(&self.folder)),
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .text_color(rgb(MUTED.get()))
+                    .child(shown_path(&self.folder)),
             );
             if !local::folders(&self.listed).is_empty() {
                 let shown = self.shown_folder.clone().unwrap_or_else(|| "All folders".to_owned());
-                chips = chips.child(chip(shown, ACCENT));
+                chips = chips.child(chip(shown, ACCENT.get()));
             }
         }
         if let Some(monitor) = self.monitors.first() {
-            chips = chips.child(chip(format!("{} {}×{}", monitor.name, monitor.width, monitor.height), MUTED));
+            chips = chips.child(chip(format!("{} {}×{}", monitor.name, monitor.width, monitor.height), MUTED.get()));
         }
         div()
             .flex_none()
@@ -893,7 +900,7 @@ impl WallWindow {
             .gap(px(4.0))
             .px(px(grid::MARGIN))
             .border_b_1()
-            .border_color(rgb(EDGE))
+            .border_color(rgb(EDGE.get()))
             .child(tab("Local", Tab::Local))
             .child(tab("Wallhaven", Tab::Wallhaven))
             .child(div().w(px(14.0)))
@@ -943,8 +950,8 @@ impl WallWindow {
                     |picture, delta| picture.opacity(delta),
                 )
                 .into_any_element(),
-            Some(Thumb::Failed(label)) => placeholder(width, height, label, PROBLEM),
-            None => placeholder(width, height, "", MUTED),
+            Some(Thumb::Failed(label)) => placeholder(width, height, label, PROBLEM.get()),
+            None => placeholder(width, height, "", MUTED.get()),
         };
         let mut label = div()
             .h(px(LABEL_HEIGHT))
@@ -959,11 +966,11 @@ impl WallWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(if selected { rgb(TEXT) } else { faded(TEXT, 0.8) })
+                    .text_color(if selected { rgb(TEXT.get()) } else { faded(TEXT.get(), 0.8) })
                     .child(tile.name.clone()),
             );
         if !tile.detail.is_empty() {
-            label = label.child(div().flex_none().text_color(rgb(MUTED)).child(tile.detail.clone()));
+            label = label.child(div().flex_none().text_color(rgb(MUTED.get())).child(tile.detail.clone()));
         }
         if let Some(mark) = &tile.mark {
             label = label.child(
@@ -971,8 +978,8 @@ impl WallWindow {
                     .flex_none()
                     .px(px(5.0))
                     .rounded(px(4.0))
-                    .bg(faded(PROBLEM, 0.25))
-                    .text_color(rgb(PROBLEM))
+                    .bg(faded(PROBLEM.get(), 0.25))
+                    .text_color(rgb(PROBLEM.get()))
                     .child(mark.clone()),
             );
         }
@@ -987,9 +994,9 @@ impl WallWindow {
                     .px(px(7.0))
                     .py(px(1.0))
                     .rounded(px(6.0))
-                    .bg(faded(BACKGROUND, 0.85))
+                    .bg(faded(BACKGROUND.get(), 0.85))
                     .text_size(px(11.0))
-                    .text_color(rgb(ACCENT))
+                    .text_color(rgb(ACCENT.get()))
                     .child("on screen"),
             );
         }
@@ -1001,7 +1008,7 @@ impl WallWindow {
             .rounded(px(TILE_RADIUS + 2.0))
             .border_2()
             .border_color(gpui::transparent_black())
-            .when(!selected, |body| body.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .when(!selected, |body| body.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
             .child(frame)
             .child(label)
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
@@ -1013,7 +1020,7 @@ impl WallWindow {
             body.with_animation(
                 ElementId::NamedInteger("picked".into(), (index as u64) << 1 | self.tab as u64),
                 Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()),
-                |body, delta| body.bg(faded(SELECTED, delta)).border_color(faded(ACCENT, delta)),
+                |body, delta| body.bg(faded(SELECTED.get(), delta)).border_color(faded(ACCENT.get(), delta)),
             )
             .into_any_element()
         } else {
@@ -1025,7 +1032,7 @@ impl WallWindow {
     fn preview_view(&self, open: &Preview) -> AnyElement {
         let (picture, size) = match (&open.picture, &open.problem) {
             (Some((picture, size)), _) => (picture.clone(), *size),
-            (None, Some(problem)) => return note(problem.clone(), PROBLEM),
+            (None, Some(problem)) => return note(problem.clone(), PROBLEM.get()),
             (None, None) => {
                 let text = match &self.progress {
                     Some((id, share))
@@ -1044,14 +1051,14 @@ impl WallWindow {
                     .items_center()
                     .justify_center()
                     .gap(px(10.0))
-                    .child(div().text_size(px(14.0)).text_color(rgb(MUTED)).child(text))
+                    .child(div().text_size(px(14.0)).text_color(rgb(MUTED.get())).child(text))
                     .child(
                         div()
                             .w(px(240.0))
                             .h(px(4.0))
                             .rounded(px(2.0))
-                            .bg(rgb(EDGE))
-                            .child(div().h_full().w(px(240.0 * share)).rounded(px(2.0)).bg(rgb(ACCENT))),
+                            .bg(rgb(EDGE.get()))
+                            .child(div().h_full().w(px(240.0 * share)).rounded(px(2.0)).bg(rgb(ACCENT.get()))),
                     )
                     .into_any_element();
             }
@@ -1089,7 +1096,7 @@ impl WallWindow {
             view = view.child(
                 at(cut)
                     .border_2()
-                    .border_color(faded(TEXT, 0.9))
+                    .border_color(faded(TEXT.get(), 0.9))
                     .rounded(px(2.0))
                     .flex()
                     .items_end()
@@ -1100,9 +1107,9 @@ impl WallWindow {
                             .px(px(7.0))
                             .py(px(1.0))
                             .rounded(px(6.0))
-                            .bg(faded(BACKGROUND, 0.85))
+                            .bg(faded(BACKGROUND.get(), 0.85))
                             .text_size(px(11.5))
-                            .text_color(rgb(TEXT))
+                            .text_color(rgb(TEXT.get()))
                             .child(format!(
                                 "{}×{} → {} {}×{}",
                                 rect.width, rect.height, screen.name, screen.width, screen.height
@@ -1129,7 +1136,7 @@ impl WallWindow {
                 LineKind::Search => "Search Wallhaven",
                 LineKind::Page => &format!("Go to page (1 to {})", self.pages()),
             };
-            return (format!("{asked}: {}", line.text), TEXT, true, right);
+            return (format!("{asked}: {}", line.text), TEXT.get(), true, right);
         }
         if let Some(name) = &self.applying {
             let share = match &self.progress {
@@ -1137,12 +1144,12 @@ impl WallWindow {
                 _ => String::new(),
             };
             let then = if self.quitting { ", then closing: q again closes now" } else { "" };
-            return (format!("Setting {name}…{share}{then}"), ACCENT, false, right);
+            return (format!("Setting {name}…{share}{then}"), ACCENT.get(), false, right);
         }
         if let Some(message) = &self.message {
             return match message {
-                Message::Note(text) => (text.clone(), TEXT, false, right),
-                Message::Problem(text) => (text.clone(), PROBLEM, false, right),
+                Message::Note(text) => (text.clone(), TEXT.get(), false, right),
+                Message::Problem(text) => (text.clone(), PROBLEM.get(), false, right),
             };
         }
         if let Some(open) = &self.preview {
@@ -1151,7 +1158,7 @@ impl WallWindow {
                 (true, None) => "No monitor from Hyprland to fit to".to_owned(),
                 (false, _) => "The whole picture, on every monitor".to_owned(),
             };
-            return (left, MUTED, false, right);
+            return (left, MUTED.get(), false, right);
         }
         let left = match self.tab {
             Tab::Local => match &self.local {
@@ -1164,12 +1171,12 @@ impl WallWindow {
                 None => "Reading the folder…".to_owned(),
             },
             Tab::Wallhaven => match &self.page {
-                Some(Err(problem)) => return (problem.clone(), PROBLEM, false, right),
+                Some(Err(problem)) => return (problem.clone(), PROBLEM.get(), false, right),
                 _ if self.search.words.is_empty() => format!("Wallhaven: {}", self.search.sorting.name()),
                 _ => format!("Wallhaven: “{}”", self.search.words),
             },
         };
-        (format!("{left}{}", self.keys.waiting()), MUTED, false, right)
+        (format!("{left}{}", self.keys.waiting()), MUTED.get(), false, right)
     }
 
     fn hints(&self, count: usize) -> Hints {
@@ -1190,17 +1197,17 @@ impl WallWindow {
     fn empty_note(&self) -> AnyElement {
         match self.tab {
             Tab::Local => match &self.local {
-                None => note("Reading the folder…", MUTED),
-                Some(Err(problem)) => note(problem.clone(), PROBLEM),
+                None => note("Reading the folder…", MUTED.get()),
+                Some(Err(problem)) => note(problem.clone(), PROBLEM.get()),
                 Some(Ok(_)) => note(
                     format!("No pictures in {} yet: Tab and Enter bring one from Wallhaven", shown_path(&self.folder)),
-                    MUTED,
+                    MUTED.get(),
                 ),
             },
             Tab::Wallhaven => match &self.page {
-                _ if self.searching => note("Searching Wallhaven…", MUTED),
-                Some(Err(problem)) => note(problem.clone(), PROBLEM),
-                _ => note("Nothing found: / searches again, c and s change what is asked", MUTED),
+                _ if self.searching => note("Searching Wallhaven…", MUTED.get()),
+                Some(Err(problem)) => note(problem.clone(), PROBLEM.get()),
+                _ => note("Nothing found: / searches again, c and s change what is asked", MUTED.get()),
             },
         }
     }
@@ -1208,6 +1215,7 @@ impl WallWindow {
 
 impl Render for WallWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        viewer::palette::refresh();
         let size = window.viewport_size();
         let (width, height) = (size.width.as_f32(), size.height.as_f32());
         let view_height = height - HEADER_HEIGHT - STATUS_HEIGHT - FOOTER_HEIGHT;
@@ -1239,8 +1247,8 @@ impl Render for WallWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .bg(rgb(BACKGROUND.get()))
+            .text_color(rgb(TEXT.get()))
             .child(self.header())
             .child(div().flex_1().min_h_0().child(view))
             .child(status_line({
@@ -1293,7 +1301,7 @@ fn placeholder(width: f32, height: f32, text: &'static str, colour: u32) -> AnyE
         .w(px(width))
         .h(px(height))
         .rounded(px(TILE_RADIUS - 2.0))
-        .bg(rgb(BAR))
+        .bg(rgb(BAR.get()))
         .flex()
         .items_center()
         .justify_center()
@@ -1309,9 +1317,9 @@ fn chip(text: String, colour: u32) -> Div {
         .px(px(9.0))
         .py(px(3.0))
         .rounded(px(7.0))
-        .bg(rgb(BAR))
+        .bg(rgb(BAR.get()))
         .border_1()
-        .border_color(rgb(EDGE))
+        .border_color(rgb(EDGE.get()))
         .text_size(px(12.0))
         .text_color(rgb(colour))
         .child(text)

@@ -25,6 +25,10 @@ Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView
 `rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`, `rRemote`, `rMatrix`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
+Their windows take the desktop's colours when Noctalia is the shell and rLauncher is installed: they read
+the palette Noctalia fills in for it ([how to set that up](apps/rlauncher/README.md#hyprland)) and follow a new
+wallpaper or light mode by themselves. Otherwise they are dark blue, Tokyo Night's colours.
+
 ## Layout
 
 The repo is one Cargo workspace. Every folder in `apps/` is a program with its

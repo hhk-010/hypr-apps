@@ -541,7 +541,7 @@ impl Library {
             } else {
                 "Nothing here: Esc clears the search, tt ff show everything"
             };
-            painter.text(view.center(), Align2::CENTER_CENTER, text, FontId::proportional(16.0), MUTED);
+            painter.text(view.center(), Align2::CENTER_CENTER, text, FontId::proportional(16.0), MUTED.get());
             return;
         }
         let first = self.top_row * grid.columns;
@@ -555,10 +555,10 @@ impl Library {
                     painter.image(texture.id(), cover, filling(texture.size_vec2(), cover.size()), Color32::WHITE);
                 }
                 _ => {
-                    painter.rect_filled(cover, CornerRadius::same(4), SELECTED);
-                    let job = wrapped(&record.title, FontId::proportional(14.0), MUTED, cover.width() - 16.0, 5);
+                    painter.rect_filled(cover, CornerRadius::same(4), SELECTED.get());
+                    let job = wrapped(&record.title, FontId::proportional(14.0), MUTED.get(), cover.width() - 16.0, 5);
                     let galley = painter.layout_job(job);
-                    painter.galley(cover.center() - galley.size() / 2.0, galley, MUTED);
+                    painter.galley(cover.center() - galley.size() / 2.0, galley, MUTED.get());
                 }
             }
             if let Some(score) = record.score {
@@ -567,29 +567,34 @@ impl Library {
             if self.saving.contains_key(&record.path) {
                 painter.rect_filled(cover, CornerRadius::same(4), Color32::from_black_alpha(90));
             }
-            let stroke = if selected { Stroke::new(2.5, ACCENT) } else { Stroke::new(1.0, BAR) };
+            let stroke = if selected { Stroke::new(2.5, ACCENT.get()) } else { Stroke::new(1.0, BAR.get()) };
             painter.rect_stroke(cover, CornerRadius::same(4), stroke, StrokeKind::Outside);
             let caption = grid.caption(card, self.top_row);
             let title = painter.layout_job(wrapped(
                 &record.title,
                 FontId::proportional(13.5),
-                if selected { TEXT } else { MUTED },
+                if selected { TEXT.get() } else { MUTED.get() },
                 caption.width(),
                 1,
             ));
-            painter.galley(caption.min + vec2(0.0, 5.0), title, TEXT);
-            let about =
-                painter.layout_job(wrapped(&card_line(record), FontId::proportional(12.0), MUTED, caption.width(), 1));
-            painter.galley(caption.min + vec2(0.0, 23.0), about, MUTED);
+            painter.galley(caption.min + vec2(0.0, 5.0), title, TEXT.get());
+            let about = painter.layout_job(wrapped(
+                &card_line(record),
+                FontId::proportional(12.0),
+                MUTED.get(),
+                caption.width(),
+                1,
+            ));
+            painter.galley(caption.min + vec2(0.0, 23.0), about, MUTED.get());
         }
     }
 
     fn paint_status(&self, ui: &Ui, bar: Rect) {
         let (left, colour) = match (&self.line, &self.message) {
-            (Some(line), _) => (line_text(line), TEXT),
-            (None, Some(Message::Problem(problem))) => (problem.clone(), PROBLEM),
-            (None, Some(Message::Note(note))) => (note.clone(), MUTED),
-            (None, None) => (self.selected_record().map(record_line).unwrap_or_default(), MUTED),
+            (Some(line), _) => (line_text(line), TEXT.get()),
+            (None, Some(Message::Problem(problem))) => (problem.clone(), PROBLEM.get()),
+            (None, Some(Message::Note(note))) => (note.clone(), MUTED.get()),
+            (None, None) => (self.selected_record().map(record_line).unwrap_or_default(), MUTED.get()),
         };
         let mut right = vec![self.keys.pending()];
         if self.syncing > 0 {
@@ -623,6 +628,7 @@ impl Library {
 
 impl eframe::App for Library {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        viewer::palette::refresh();
         let ctx = ui.ctx().clone();
         self.take_replies(&ctx);
         // Back in the window after Obsidian or a sync elsewhere: the notes may have changed.
@@ -646,7 +652,7 @@ impl eframe::App for Library {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BACKGROUND.to_normalized_gamma_f32()
+        BACKGROUND.get().to_normalized_gamma_f32()
     }
 }
 
@@ -698,12 +704,14 @@ fn wrapped(text: &str, font: FontId, colour: Color32, width: f32, rows: usize) -
     job
 }
 
+/// Light on black whatever the palette, as it lies on a cover.
 fn paint_badge(painter: &egui::Painter, cover: Rect, text: &str) {
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.5), TEXT);
+    const BADGE_TEXT: Color32 = Color32::from_gray(230);
+    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.5), BADGE_TEXT);
     let size = galley.size() + vec2(10.0, 4.0);
     let badge = Rect::from_min_size(pos2(cover.right() - size.x - 6.0, cover.top() + 6.0), size);
     painter.rect_filled(badge, CornerRadius::same(4), Color32::from_black_alpha(190));
-    painter.galley(badge.min + vec2(5.0, 2.0), galley, TEXT);
+    painter.galley(badge.min + vec2(5.0, 2.0), galley, BADGE_TEXT);
 }
 
 /// What the syncs that have ended said, on one line, and whether one failed.

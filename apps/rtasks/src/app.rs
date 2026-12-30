@@ -780,9 +780,9 @@ impl TaskWindow {
             .flex_col()
             .px(px(6.0))
             .py(px(8.0))
-            .bg(rgb(BAR))
+            .bg(rgb(BAR.get()))
             .border_r_1()
-            .border_color(rgb(EDGE));
+            .border_color(rgb(EDGE.get()));
         let mut last_kind = None;
         let active = self.searching().is_none().then_some(self.selected.as_ref()).flatten();
         for (index, list) in self.board.lists.iter().enumerate() {
@@ -802,13 +802,13 @@ impl TaskWindow {
                         .flex()
                         .items_center()
                         .text_size(px(11.0))
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(MUTED.get()))
                         .child(heading),
                 );
             }
             last_kind = Some(list.key.kind);
             let is_active = active == Some(&list.key);
-            let colour = list.colour.map_or(rgb(ACCENT), colour_of);
+            let colour = list.colour.map_or(rgb(ACCENT.get()), colour_of);
             let mark = match list.key.kind {
                 Kind::Label => div().text_size(px(13.0)).text_color(colour).child("@"),
                 Kind::Filter => ring(div().size(px(9.0)).rounded_full(), colour),
@@ -820,7 +820,7 @@ impl TaskWindow {
                 Err(_) => "!".to_owned(),
             };
             let number = if index < 9 { (index + 1).to_string() } else { String::new() };
-            let name_colour = if is_active { rgb(TEXT) } else { faded(TEXT, 0.85) };
+            let name_colour = if is_active { rgb(TEXT.get()) } else { faded(TEXT.get(), 0.85) };
             column = column.child(
                 div()
                     .id(("list", index))
@@ -830,9 +830,9 @@ impl TaskWindow {
                     .items_center()
                     .px(px(8.0))
                     .rounded(px(6.0))
-                    .when(is_active, |row| row.bg(rgb(SELECTED)))
-                    .when(!is_active, |row| row.hover(|style| style.bg(faded(SELECTED, 0.5))))
-                    .child(div().flex_none().w(px(12.0)).text_size(px(11.0)).text_color(rgb(MUTED)).child(number))
+                    .when(is_active, |row| row.bg(rgb(SELECTED.get())))
+                    .when(!is_active, |row| row.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
+                    .child(div().flex_none().w(px(12.0)).text_size(px(11.0)).text_color(rgb(MUTED.get())).child(number))
                     .child(div().flex_none().w(px(16.0)).flex().justify_center().child(mark))
                     .child(
                         div()
@@ -844,7 +844,7 @@ impl TaskWindow {
                             .text_color(name_colour)
                             .child(list.name.clone()),
                     )
-                    .child(div().flex_none().ml(px(8.0)).text_size(px(12.0)).text_color(rgb(MUTED)).child(count))
+                    .child(div().flex_none().ml(px(8.0)).text_size(px(12.0)).text_color(rgb(MUTED.get())).child(count))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.select_list(index);
                         cx.notify();
@@ -886,7 +886,7 @@ impl TaskWindow {
             }));
         let mut second = div().flex().flex_row().items_center().gap(px(12.0)).pl(px(26.0)).overflow_hidden();
         if let Some((due, overdue)) = &row.due {
-            let colour = if *overdue { PROBLEM } else { ACCENT };
+            let colour = if *overdue { PROBLEM.get() } else { ACCENT.get() };
             second = second.child(div().flex_none().text_color(rgb(colour)).child(due.clone()));
         }
         for label in &row.task.labels {
@@ -897,8 +897,8 @@ impl TaskWindow {
                     .flex_none()
                     .px(px(5.0))
                     .rounded(px(4.0))
-                    .bg(rgb(EDGE))
-                    .text_color(colour.map_or(rgb(MUTED), colour_of))
+                    .bg(rgb(EDGE.get()))
+                    .text_color(colour.map_or(rgb(MUTED.get()), colour_of))
                     .child(format!("@{label}")),
             );
         }
@@ -907,7 +907,8 @@ impl TaskWindow {
             second = second.child(div().flex_none().text_color(rgb(colour)).child(format!("+{}", row.person)));
         }
         if !row.place.is_empty() {
-            second = second.child(div().flex_1().min_w_0().truncate().text_color(rgb(MUTED)).child(row.place.clone()));
+            second =
+                second.child(div().flex_1().min_w_0().truncate().text_color(rgb(MUTED.get())).child(row.place.clone()));
         }
         div()
             .id(("task", index))
@@ -920,8 +921,8 @@ impl TaskWindow {
             .pl(px(ROW_PADDING + row.depth as f32 * INDENT))
             .pr(px(ROW_PADDING))
             .rounded(px(6.0))
-            .when(selected, |task| task.bg(rgb(SELECTED)))
-            .when(!selected, |task| task.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .when(selected, |task| task.bg(rgb(SELECTED.get())))
+            .when(!selected, |task| task.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
             .when(done, |task| task.opacity(0.4))
             .child(
                 div()
@@ -961,7 +962,7 @@ impl TaskWindow {
                 .flex_row()
                 .gap(px(14.0))
                 .child(div().w(px(110.0)).flex().justify_end().text_color(rgb(draw::part_colour(part))).child(sign))
-                .child(div().text_color(rgb(MUTED)).child(means))
+                .child(div().text_color(rgb(MUTED.get())).child(means))
         });
         div()
             .size_full()
@@ -994,7 +995,8 @@ impl TaskWindow {
                     draw::typed_line(text, editing.line.cursor(), &parts, 14.5, room, window)
                 }
                 None => {
-                    let (text, colour) = if value.is_empty() { ("—".to_owned(), MUTED) } else { (value, TEXT) };
+                    let (text, colour) =
+                        if value.is_empty() { ("—".to_owned(), MUTED.get()) } else { (value, TEXT.get()) };
                     div().flex_1().min_w_0().max_h(px(120.0)).overflow_hidden().text_color(rgb(colour)).child(text)
                 }
             };
@@ -1010,9 +1012,9 @@ impl TaskWindow {
                     .py(px(7.0))
                     .rounded(px(6.0))
                     .text_size(px(14.5))
-                    .when(selected, |row| row.bg(rgb(SELECTED)))
-                    .when(!selected, |row| row.hover(|style| style.bg(faded(SELECTED, 0.5))))
-                    .child(div().flex_none().w(px(TITLES)).text_color(rgb(MUTED)).child(field.title()))
+                    .when(selected, |row| row.bg(rgb(SELECTED.get())))
+                    .when(!selected, |row| row.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
+                    .child(div().flex_none().w(px(TITLES)).text_color(rgb(MUTED.get())).child(field.title()))
                     .child(value)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         let open = this.card.as_ref().is_some_and(|card| card.at == at && card.editing.is_some());
@@ -1044,8 +1046,8 @@ impl TaskWindow {
     /// The new task's line, in the status line's place.
     fn entry_line(&self, entry: &Entry, window: &mut Window) -> Div {
         let (before, colour) = match &self.message {
-            Some(Message::Problem(problem)) => (problem.clone(), PROBLEM),
-            _ => ("New task:".to_owned(), MUTED),
+            Some(Message::Problem(problem)) => (problem.clone(), PROBLEM.get()),
+            _ => ("New task:".to_owned(), MUTED.get()),
         };
         let run = window.text_style().to_run(before.len());
         let taken = window.text_system().shape_line(before.clone().into(), px(13.5), &[run], None).width.as_f32();
@@ -1059,7 +1061,7 @@ impl TaskWindow {
             .items_center()
             .gap(px(8.0))
             .px(px(PADDING))
-            .bg(rgb(BAR))
+            .bg(rgb(BAR.get()))
             .child(div().flex_none().text_size(px(13.5)).text_color(rgb(colour)).child(before))
             .child(draw::typed_line(entry.line.text(), entry.line.cursor(), &parts, 14.0, room, window))
     }
@@ -1092,19 +1094,19 @@ impl TaskWindow {
         };
         let right = if self.loading { format!("{right}  syncing…") } else { right };
         if let Some(line) = &self.line {
-            return Status { left: format!("/{}", line.text), colour: TEXT, typing: true, right };
+            return Status { left: format!("/{}", line.text), colour: TEXT.get(), typing: true, right };
         }
         if let Some(message) = &self.message {
             let (left, colour) = match message {
-                Message::Note(text) => (text.clone(), TEXT),
-                Message::Problem(text) => (text.clone(), PROBLEM),
+                Message::Note(text) => (text.clone(), TEXT.get()),
+                Message::Problem(text) => (text.clone(), PROBLEM.get()),
             };
             return Status { left, colour, typing: false, right };
         }
         if let Some(task) = self.card.as_ref().and_then(|card| self.board.task(&card.task)) {
             return Status {
                 left: format!("Editing: {}", task.content),
-                colour: MUTED,
+                colour: MUTED.get(),
                 typing: false,
                 right: String::new(),
             };
@@ -1112,7 +1114,12 @@ impl TaskWindow {
         if self.keys.waiting() == "t" {
             let labels: Vec<String> =
                 self.board.labels.iter().take(9).enumerate().map(|(at, name)| format!("{} {name}", at + 1)).collect();
-            return Status { left: format!("Label: {}", labels.join("   ")), colour: ACCENT, typing: false, right };
+            return Status {
+                left: format!("Label: {}", labels.join("   ")),
+                colour: ACCENT.get(),
+                typing: false,
+                right,
+            };
         }
         // Why what is on screen may be out of date, until the next load works.
         // With nothing on screen the middle of the window says it already.
@@ -1120,7 +1127,7 @@ impl TaskWindow {
             && self.keys.waiting().is_empty()
             && !self.board.lists.is_empty()
         {
-            return Status { left: trouble.to_string(), colour: PROBLEM, typing: false, right };
+            return Status { left: trouble.to_string(), colour: PROBLEM.get(), typing: false, right };
         }
         let left = match self.searching() {
             Some(query) => format!("Search: {query}"),
@@ -1132,7 +1139,7 @@ impl TaskWindow {
                 .unwrap_or_default(),
         };
         let left = format!("{left}{}", self.keys.waiting());
-        Status { left, colour: MUTED, typing: false, right }
+        Status { left, colour: MUTED.get(), typing: false, right }
     }
 
     fn hints(&self, has_rows: bool) -> Hints {
@@ -1170,9 +1177,9 @@ impl TaskWindow {
         }
         if self.board.lists.is_empty() {
             let (text, colour) = match (&self.trouble, self.loading) {
-                (Some(trouble), _) => (trouble.to_string(), PROBLEM),
-                (None, true) => ("Loading…".to_owned(), MUTED),
-                (None, false) => ("No projects, labels or filters".to_owned(), MUTED),
+                (Some(trouble), _) => (trouble.to_string(), PROBLEM.get()),
+                (None, true) => ("Loading…".to_owned(), MUTED.get()),
+                (None, false) => ("No projects, labels or filters".to_owned(), MUTED.get()),
             };
             return note(text, colour);
         }
@@ -1183,10 +1190,10 @@ impl TaskWindow {
                 self.card(card, task, wide, window, cx).into_any_element()
             }
             Ok(Some(rows)) if !rows.is_empty() => self.tasks(rows.len(), cx).into_any_element(),
-            Ok(Some(_)) if self.searching().is_some() => note("No tasks found", MUTED),
-            Ok(Some(_)) => note("No tasks", MUTED),
-            Ok(None) => note("Loading…", MUTED),
-            Err(problem) => note(problem.clone(), PROBLEM),
+            Ok(Some(_)) if self.searching().is_some() => note("No tasks found", MUTED.get()),
+            Ok(Some(_)) => note("No tasks", MUTED.get()),
+            Ok(None) => note("Loading…", MUTED.get()),
+            Err(problem) => note(problem.clone(), PROBLEM.get()),
         };
         div()
             .size_full()
@@ -1200,6 +1207,7 @@ impl TaskWindow {
 
 impl Render for TaskWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        viewer::palette::refresh();
         let shown = self.shown();
         let rows = shown.as_ref().ok().and_then(|rows| rows.as_deref());
         if let Some(rows) = rows {
@@ -1228,8 +1236,8 @@ impl Render for TaskWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .bg(rgb(BACKGROUND.get()))
+            .text_color(rgb(TEXT.get()))
             .child(div().relative().flex_1().min_h_0().child(view).children(list))
             .child(line)
             .child(hint_row(&hints, window))
@@ -1246,7 +1254,7 @@ pub fn priority_colour(priority: u8) -> u32 {
         4 => 0xd1453b,
         3 => 0xeb8909,
         2 => 0x246fe0,
-        _ => MUTED,
+        _ => MUTED.get(),
     }
 }
 

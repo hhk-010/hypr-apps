@@ -15,7 +15,7 @@ use gpui::{
 use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, ring, status_line};
 use viewer::keys::{Key, LineOutcome};
-use viewer::palette::{ACCENT, BACKGROUND, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
+use viewer::palette::{ACCENT, BACKGROUND, EDGE, Fixed, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::footer::{self, Context as Hints};
 use crate::jobs;
@@ -28,7 +28,7 @@ use servers::{Places, Servers};
 
 /// The palette's green, for a server that is on: the viewers have no green of
 /// their own, as nothing in a PDF is "on".
-const ON: u32 = 0x9ece6a;
+const ON: Fixed = Fixed(0x9ece6a);
 /// An answer older than this is asked again when the window comes back.
 const STALE: Duration = Duration::from_secs(5);
 const SERVER_ROW: f32 = 54.0;
@@ -377,7 +377,7 @@ impl ServerWindow {
         let body = body
             .id(("row", index))
             .rounded(px(8.0))
-            .when(!selected, |body| body.hover(|style| style.bg(faded(SELECTED, 0.45))))
+            .when(!selected, |body| body.hover(|style| style.bg(faded(SELECTED.get(), 0.45))))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.move_to(index);
                 if event.click_count() >= 2 {
@@ -391,7 +391,7 @@ impl ServerWindow {
             body.with_animation(
                 ("selected", index),
                 Animation::new(Duration::from_millis(140)).with_easing(ease_in_out),
-                |body, delta| body.bg(faded(SELECTED, delta)),
+                |body, delta| body.bg(faded(SELECTED.get(), delta)),
             )
             .into_any_element()
         } else {
@@ -420,7 +420,7 @@ impl ServerWindow {
                         .items_end()
                         .pb(px(6.0))
                         .text_size(px(11.0))
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(MUTED.get()))
                         .child(heading),
                 )
             })
@@ -432,7 +432,7 @@ impl ServerWindow {
     /// them the facts that matter (addresses, ports, versions).
     fn server_row(&self, index: usize, row: &Row) -> Div {
         let unwanted = row.state == State::Unwanted;
-        let name_colour = if unwanted { faded(TEXT, 0.45) } else { rgb(TEXT) };
+        let name_colour = if unwanted { faded(TEXT.get(), 0.45) } else { rgb(TEXT.get()) };
         let facts = row.facts.join("  ·  ");
         div()
             .h(px(SERVER_ROW))
@@ -475,14 +475,18 @@ impl ServerWindow {
                             ),
                     )
                     .when(!facts.is_empty(), |column| {
-                        column.child(div().truncate().text_size(px(11.5)).text_color(rgb(MUTED)).child(facts))
+                        column.child(div().truncate().text_size(px(11.5)).text_color(rgb(MUTED.get())).child(facts))
                     }),
             )
             .when(
                 self.servers.is_some() && page_of(row.server, &self.config).is_some() && index == self.cursor,
                 |row| {
                     row.child(
-                        div().flex_none().text_size(px(11.0)).text_color(rgb(MUTED)).child("Enter opens its page"),
+                        div()
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .text_color(rgb(MUTED.get()))
+                            .child("Enter opens its page"),
                     )
                 },
             )
@@ -497,24 +501,24 @@ impl ServerWindow {
         };
         let right = [place, when].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("   ");
         if let Some(line) = &self.line {
-            return (format!("/{}", line.text), TEXT, true, right);
+            return (format!("/{}", line.text), TEXT.get(), true, right);
         }
         if let Some(running) = &self.running {
             let left = match &running.said {
                 Some(said) => format!("{}: {said}", running.label),
                 None => format!("{}…", running.label),
             };
-            return (left, ACCENT, false, right);
+            return (left, ACCENT.get(), false, right);
         }
         match &self.message {
-            Some(Message::Note(text)) => return (text.clone(), TEXT, false, right),
-            Some(Message::Problem(text)) => return (text.clone(), PROBLEM, false, right),
+            Some(Message::Note(text)) => return (text.clone(), TEXT.get(), false, right),
+            Some(Message::Problem(text)) => return (text.clone(), PROBLEM.get(), false, right),
             None => {}
         }
         if !self.query.is_empty() {
-            return (format!("Search: {}{}", self.query, self.keys.waiting()), MUTED, false, right);
+            return (format!("Search: {}{}", self.query, self.keys.waiting()), MUTED.get(), false, right);
         }
-        (format!("{}{}", summary(&board::rows(self.servers.as_ref())), self.keys.waiting()), MUTED, false, right)
+        (format!("{}{}", summary(&board::rows(self.servers.as_ref())), self.keys.waiting()), MUTED.get(), false, right)
     }
 
     fn hints(&self, shown: &[Row]) -> Hints {
@@ -532,6 +536,7 @@ impl ServerWindow {
 
 impl Render for ServerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        viewer::palette::refresh();
         let shown = self.shown();
         self.cursor = self.cursor.min(shown.len().saturating_sub(1));
         let size = window.viewport_size();
@@ -545,7 +550,7 @@ impl Render for ServerWindow {
         let page = shown.get(self.cursor).is_none_or(|row| page_of(row.server, &self.config).is_some());
         let hints = footer::hints(self.hints(&shown), page, self.running.is_some());
         let view = if shown.is_empty() {
-            note("Nothing matches the search", MUTED)
+            note("Nothing matches the search", MUTED.get())
         } else {
             let rows: Vec<AnyElement> = shown
                 .iter()
@@ -571,8 +576,8 @@ impl Render for ServerWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .bg(rgb(BACKGROUND.get()))
+            .text_color(rgb(TEXT.get()))
             .child(div().flex_1().min_h_0().child(view))
             .child(status_line(Status { left, colour, typing, right }))
             .child(hint_row(&hints, window))
@@ -583,9 +588,9 @@ impl Render for ServerWindow {
 /// speed and time left.
 fn item_row(row: &Row) -> Div {
     let colour = match row.state {
-        State::Wrong => rgb(PROBLEM),
-        State::Off => rgb(MUTED),
-        _ => rgb(ACCENT),
+        State::Wrong => rgb(PROBLEM.get()),
+        State::Off => rgb(MUTED.get()),
+        _ => rgb(ACCENT.get()),
     };
     let facts = row.facts.join("  ·  ");
     let bar = row.progress.map(|progress| {
@@ -593,7 +598,7 @@ fn item_row(row: &Row) -> Div {
             .flex_1()
             .h(px(4.0))
             .rounded_full()
-            .bg(rgb(EDGE))
+            .bg(rgb(EDGE.get()))
             .child(div().h_full().rounded_full().bg(colour).w(relative(progress.clamp(0.0, 1.0) as f32)))
     });
     div()
@@ -612,7 +617,7 @@ fn item_row(row: &Row) -> Div {
                 .items_baseline()
                 .gap(px(10.0))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).child(row.title.clone()))
-                .child(div().flex_none().text_size(px(12.0)).text_color(rgb(MUTED)).child(row.status.clone())),
+                .child(div().flex_none().text_size(px(12.0)).text_color(rgb(MUTED.get())).child(row.status.clone())),
         )
         .child(
             div().flex().flex_row().items_center().gap(px(12.0)).children(bar).child(
@@ -621,7 +626,7 @@ fn item_row(row: &Row) -> Div {
                     .flex_none()
                     .truncate()
                     .text_size(px(11.5))
-                    .text_color(if row.state == State::Wrong { rgb(PROBLEM) } else { rgb(MUTED) })
+                    .text_color(if row.state == State::Wrong { rgb(PROBLEM.get()) } else { rgb(MUTED.get()) })
                     .child(facts),
             ),
         )
@@ -645,22 +650,22 @@ fn dot(index: usize, state: State) -> AnyElement {
             .into_any_element()
     };
     match state {
-        State::Asking => pulse(base, MUTED),
-        State::Busy => pulse(base, ACCENT),
-        State::On => base.bg(rgb(ON)).into_any_element(),
-        State::Wrong => base.bg(rgb(PROBLEM)).into_any_element(),
-        State::Off => ring(base, rgb(MUTED)).into_any_element(),
-        State::Unwanted => ring(base, faded(MUTED, 0.5)).into_any_element(),
+        State::Asking => pulse(base, MUTED.get()),
+        State::Busy => pulse(base, ACCENT.get()),
+        State::On => base.bg(rgb(ON.get())).into_any_element(),
+        State::Wrong => base.bg(rgb(PROBLEM.get())).into_any_element(),
+        State::Off => ring(base, rgb(MUTED.get())).into_any_element(),
+        State::Unwanted => ring(base, faded(MUTED.get(), 0.5)).into_any_element(),
     }
 }
 
 fn status_colour(state: State) -> Rgba {
     match state {
-        State::On => rgb(ON),
-        State::Busy => rgb(ACCENT),
-        State::Wrong => rgb(PROBLEM),
-        State::Off | State::Asking => rgb(MUTED),
-        State::Unwanted => faded(MUTED, 0.7),
+        State::On => rgb(ON.get()),
+        State::Busy => rgb(ACCENT.get()),
+        State::Wrong => rgb(PROBLEM.get()),
+        State::Off | State::Asking => rgb(MUTED.get()),
+        State::Unwanted => faded(MUTED.get(), 0.7),
     }
 }
 

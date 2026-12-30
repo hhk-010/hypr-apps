@@ -115,8 +115,9 @@ impl Player {
         }
         // The bars around a video match the window; mpv 0.38 renamed the
         // option, so the older name is tried after the newer.
-        if player.option("background-color", BACKGROUND).is_err() {
-            let _ = player.option("background", BACKGROUND);
+        let background = format!("#{:06x}", viewer::palette::BACKGROUND.get());
+        if player.option("background-color", &background).is_err() {
+            let _ = player.option("background", &background);
         }
         player.check(unsafe { (mpv.initialize)(handle) })?;
         unsafe { (mpv.set_wakeup_callback)(handle, Some(wake_window), player.wake.cast()) };
@@ -343,10 +344,6 @@ impl Drop for Player {
         }
     }
 }
-
-/// The colour of the bars beside a video that does not fill the view: the
-/// window's own background, `viewer::bars::BACKGROUND`.
-const BACKGROUND: &str = "#1a1b26";
 
 unsafe fn make_target(gl: &glow::Context, size: [i32; 2]) -> Result<Target, String> {
     unsafe {

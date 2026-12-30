@@ -500,12 +500,12 @@ impl Viewer {
         let painter = ui.painter().with_clip_rect(area);
         let Some(path) = self.current() else {
             let hint = "Press o to open a picture or video, or drop one here";
-            painter.text(area.center(), Align2::CENTER_CENTER, hint, FontId::proportional(16.0), MUTED);
+            painter.text(area.center(), Align2::CENTER_CENTER, hint, FontId::proportional(16.0), MUTED.get());
             return;
         };
         if let Some(problem) = self.problems.get(path) {
             let text = format!("{} did not open: {problem}", file_name(path));
-            painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), PROBLEM);
+            painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), PROBLEM.get());
             return;
         }
         if Kind::of_chosen(path) == Kind::Video {
@@ -519,7 +519,7 @@ impl Viewer {
         }
         let Some(shown) = self.shown() else {
             let text = format!("Opening {}", file_name(path));
-            painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), MUTED);
+            painter.text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), MUTED.get());
             return;
         };
         let rect = self.view.rect(shown.size, area.size(), per_point).translate(area.min.to_vec2());
@@ -530,12 +530,12 @@ impl Viewer {
 
     fn paint_status(&self, ui: &Ui, bar: Rect, window: Vec2, per_point: f32) {
         let (left, colour) = if let Some(line) = &self.line {
-            (format!(":{}", line.text), TEXT)
+            (format!(":{}", line.text), TEXT.get())
         } else {
             match &self.message {
-                Some(Message::Problem(problem)) => (problem.clone(), PROBLEM),
-                Some(Message::Note(note)) => (note.clone(), MUTED),
-                None => (self.current().map(file_name).unwrap_or_default(), MUTED),
+                Some(Message::Problem(problem)) => (problem.clone(), PROBLEM.get()),
+                Some(Message::Note(note)) => (note.clone(), MUTED.get()),
+                None => (self.current().map(file_name).unwrap_or_default(), MUTED.get()),
             }
         };
         let mut right = vec![self.keys.pending()];
@@ -577,6 +577,7 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        viewer::palette::refresh();
         let ctx = ui.ctx().clone();
         self.take_replies(&ctx);
         self.take_video_events();
@@ -598,7 +599,7 @@ impl eframe::App for Viewer {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BACKGROUND.to_normalized_gamma_f32()
+        BACKGROUND.get().to_normalized_gamma_f32()
     }
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {

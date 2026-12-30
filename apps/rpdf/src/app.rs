@@ -517,7 +517,7 @@ impl Viewer {
         let painter = ui.painter().with_clip_rect(view);
         if self.pages.is_empty() {
             let hint = if self.path.is_some() { "" } else { "Press o to open a PDF, or drop one here" };
-            painter.text(view.center(), Align2::CENTER_CENTER, hint, FontId::proportional(16.0), MUTED);
+            painter.text(view.center(), Align2::CENTER_CENTER, hint, FontId::proportional(16.0), MUTED.get());
             return;
         }
         let to_screen = view.min.to_vec2() - self.offset;
@@ -585,20 +585,20 @@ impl Viewer {
         let shown = contents.view(outline, page_rows);
         let rows = contents.rows(outline);
         let painter = ui.painter().with_clip_rect(panel);
-        painter.rect_filled(panel, 0.0, BAR);
-        painter.line_segment([panel.right_top(), panel.right_bottom()], Stroke::new(1.0, EDGE));
+        painter.rect_filled(panel, 0.0, BAR.get());
+        painter.line_segment([panel.right_top(), panel.right_bottom()], Stroke::new(1.0, EDGE.get()));
         let font = FontId::proportional(14.0);
         for row in shown {
             let index = rows[row];
             let heading = outline.heading(index);
             let rect = row_rect(row);
             if index == contents.selected() {
-                painter.rect_filled(rect, 4.0, SELECTED);
+                painter.rect_filled(rect, 4.0, SELECTED.get());
             }
             let colour = match (heading.page, Some(index) == current) {
-                (None, _) => MUTED,
-                (Some(_), true) => CURRENT_HEADING,
-                (Some(_), false) => TEXT,
+                (None, _) => MUTED.get(),
+                (Some(_), true) => CURRENT_HEADING.get(),
+                (Some(_), false) => TEXT.get(),
             };
             let fold_left = fold_left(index);
             if outline.has_children(index) {
@@ -609,8 +609,13 @@ impl Viewer {
                 );
             }
             let number = heading.page.map(|page| (page + 1).to_string()).unwrap_or_default();
-            let number =
-                painter.text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, number, font.clone(), MUTED);
+            let number = painter.text(
+                rect.right_center() - vec2(6.0, 0.0),
+                Align2::RIGHT_CENTER,
+                number,
+                font.clone(),
+                MUTED.get(),
+            );
             let title_left = fold_left + FOLD_WIDTH;
             let mut job = LayoutJob::simple_singleline(heading.title.clone(), font.clone(), colour);
             job.wrap = TextWrapping::truncate_at_width((number.left() - 12.0 - title_left).max(0.0));
@@ -701,21 +706,21 @@ impl Viewer {
     /// and the heading the window is under.
     fn status_text(&self, current: Option<usize>) -> (String, Color32) {
         if let Some(line) = &self.line {
-            return (format!("{}{}", line.kind.prefix(), line.text), TEXT);
+            return (format!("{}{}", line.kind.prefix(), line.text), TEXT.get());
         }
         match (&self.message, &self.found) {
-            (Some(Message::Problem(problem)), _) => (problem.clone(), PROBLEM),
-            (Some(Message::Note(note)), _) => (note.clone(), MUTED),
+            (Some(Message::Problem(problem)), _) => (problem.clone(), PROBLEM.get()),
+            (Some(Message::Note(note)), _) => (note.clone(), MUTED.get()),
             (None, Some(found)) => {
                 let (current, count) = found.position();
-                (format!("{}   {current} of {count}", found.text), TEXT)
+                (format!("{}   {current} of {count}", found.text), TEXT.get())
             }
-            (None, None) if self.contents.is_some() => ("Contents".to_owned(), MUTED),
+            (None, None) if self.contents.is_some() => ("Contents".to_owned(), MUTED.get()),
             (None, None) => {
                 let name = self.path.as_deref().map(file_name).unwrap_or_default();
                 match current {
-                    Some(heading) => (format!("{name}   ·   {}", self.outline.trail(heading)), MUTED),
-                    None => (name, MUTED),
+                    Some(heading) => (format!("{name}   ·   {}", self.outline.trail(heading)), MUTED.get()),
+                    None => (name, MUTED.get()),
                 }
             }
         }
@@ -724,6 +729,7 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        viewer::palette::refresh();
         let ctx = ui.ctx().clone();
         self.take_replies(&ctx);
         self.take_new_file(&ctx);
@@ -762,7 +768,7 @@ impl eframe::App for Viewer {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BACKGROUND.to_normalized_gamma_f32()
+        BACKGROUND.get().to_normalized_gamma_f32()
     }
 }
 
@@ -806,7 +812,7 @@ fn fold_triangle(painter: &egui::Painter, centre: Pos2, open: bool) {
     } else {
         vec![centre + vec2(-size / 2.0, -size), centre + vec2(size, 0.0), centre + vec2(-size / 2.0, size)]
     };
-    painter.add(Shape::convex_polygon(points, MUTED, Stroke::NONE));
+    painter.add(Shape::convex_polygon(points, MUTED.get(), Stroke::NONE));
 }
 
 #[cfg(test)]

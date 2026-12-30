@@ -104,7 +104,7 @@ pub fn status_line(status: Status) -> Div {
         .items_center()
         .gap(px(12.0))
         .px(px(PADDING))
-        .bg(rgb(BAR))
+        .bg(rgb(BAR.get()))
         .text_size(px(13.5))
         .child(
             div()
@@ -115,10 +115,10 @@ pub fn status_line(status: Status) -> Div {
                 .items_center()
                 .child(left.child(status.left))
                 .when(status.typing, |line| {
-                    line.child(div().flex_none().w(px(1.0)).h(px(16.0)).ml(px(1.0)).bg(rgb(TEXT)))
+                    line.child(div().flex_none().w(px(1.0)).h(px(16.0)).ml(px(1.0)).bg(rgb(TEXT.get())))
                 }),
         )
-        .child(div().flex_none().text_color(rgb(MUTED)).child(status.right))
+        .child(div().flex_none().text_color(rgb(MUTED.get())).child(status.right))
 }
 
 /// The key hints, each key bright and what it does dimmer, as many as fit.
@@ -146,8 +146,8 @@ pub fn hint_row(hints: &[Hint], window: &mut Window) -> Div {
                 .flex()
                 .flex_row()
                 .gap(px(6.0))
-                .child(div().text_color(rgb(TEXT)).child(*key))
-                .child(div().text_color(rgb(MUTED)).child(*does))
+                .child(div().text_color(rgb(TEXT.get())).child(*key))
+                .child(div().text_color(rgb(MUTED.get())).child(*does))
         }))
 }
 

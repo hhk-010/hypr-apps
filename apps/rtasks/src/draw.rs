@@ -6,7 +6,7 @@ use std::ops::Range;
 use gpui::prelude::*;
 use gpui::{ClickEvent, Context, Div, SharedString, Window, div, px, rgb};
 use viewer::gpui::faded;
-use viewer::palette::{ACCENT, BAR, EDGE, MUTED, SELECTED, TEXT};
+use viewer::palette::{ACCENT, BAR, EDGE, Fixed, MUTED, SELECTED, TEXT};
 
 use crate::app::{TaskWindow, colour_of, priority_colour};
 use crate::entry::Part;
@@ -29,12 +29,12 @@ pub struct Row {
 
 pub fn part_colour(part: Part) -> u32 {
     match part {
-        Part::Date => 0x7ecc49,
-        Part::Project | Part::Section => ACCENT,
-        Part::Label => 0xff9933,
-        Part::Person => 0xeb96eb,
+        Part::Date => Fixed(0x7ecc49).get(),
+        Part::Project | Part::Section => ACCENT.get(),
+        Part::Label => Fixed(0xff9933).get(),
+        Part::Person => Fixed(0xeb96eb).get(),
         Part::Priority(priority) => priority_colour(priority),
-        Part::Description => MUTED,
+        Part::Description => MUTED.get(),
     }
 }
 
@@ -62,7 +62,7 @@ pub fn typed_line(
     let mut line = div().flex().flex_row().items_center().ml(px(-past));
     for (at, from) in cuts.iter().enumerate() {
         if *from == cursor {
-            line = line.child(div().flex_none().w(px(1.0)).h(px(17.0)).bg(rgb(TEXT)));
+            line = line.child(div().flex_none().w(px(1.0)).h(px(17.0)).bg(rgb(TEXT.get())));
         }
         let Some(to) = cuts.get(at + 1) else { break };
         let part = parts.iter().find(|(range, _)| range.contains(from)).map(|(_, part)| part_colour(*part));
@@ -70,7 +70,7 @@ pub fn typed_line(
             div()
                 .flex_none()
                 .whitespace_nowrap()
-                .text_color(rgb(part.unwrap_or(TEXT)))
+                .text_color(rgb(part.unwrap_or(TEXT.get())))
                 .when_some(part, |word, colour| word.bg(faded(colour, 0.16)))
                 .child(shown(&text[*from..*to])),
         );
@@ -100,18 +100,20 @@ pub fn list(
             .pl(px(if row.indented { 28.0 } else { 8.0 }))
             .pr(px(8.0))
             .rounded(px(5.0))
-            .when(at == chosen && row.takes, |line| line.bg(rgb(SELECTED)))
-            .when(at != chosen && row.takes, |line| line.hover(|style| style.bg(faded(SELECTED, 0.5))))
+            .when(at == chosen && row.takes, |line| line.bg(rgb(SELECTED.get())))
+            .when(at != chosen && row.takes, |line| line.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
             .children(mark)
             .child(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(rgb(if row.takes { TEXT } else { MUTED }))
+                    .text_color(rgb(if row.takes { TEXT.get() } else { MUTED.get() }))
                     .child(SharedString::from(row.name)),
             )
-            .child(div().flex_1().min_w_0().truncate().text_color(rgb(MUTED)).child(SharedString::from(row.detail)))
-            .when(row.has, |line| line.child(div().flex_none().text_color(rgb(ACCENT)).child("✓")))
+            .child(
+                div().flex_1().min_w_0().truncate().text_color(rgb(MUTED.get())).child(SharedString::from(row.detail)),
+            )
+            .when(row.has, |line| line.child(div().flex_none().text_color(rgb(ACCENT.get())).child("✓")))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 choose(this, at, window, cx);
@@ -123,12 +125,12 @@ pub fn list(
         .flex_col()
         .p(px(4.0))
         .rounded(px(8.0))
-        .bg(rgb(BAR))
+        .bg(rgb(BAR.get()))
         .border_1()
-        .border_color(rgb(EDGE))
+        .border_color(rgb(EDGE.get()))
         .text_size(px(13.0))
         .children(shown)
         .when(more > 0, |list| {
-            list.child(div().pl(px(8.0)).text_size(px(11.0)).text_color(rgb(MUTED)).child(format!("{more} more")))
+            list.child(div().pl(px(8.0)).text_size(px(11.0)).text_color(rgb(MUTED.get())).child(format!("{more} more")))
         })
 }
