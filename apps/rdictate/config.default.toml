@@ -29,6 +29,9 @@ quiet_peak = 0.01
 # A recording still going after this long has lost its key release (a crash
 # of the shell, a bind reloaded mid-press): it is stopped and nothing is typed.
 longest_seconds = 300
+# Pause music and video while recording. Only what was playing is paused, and
+# it plays on when the key is let go.
+pause_players = true
 
 [cue]
 # Noctalia's OSD says what rDictate is doing (listening, transcribing, typed),

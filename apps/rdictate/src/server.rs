@@ -20,6 +20,7 @@ use crate::keyboard;
 use crate::layout;
 use crate::microphone::{self, Recording};
 use crate::paths;
+use crate::players::{Players, Session};
 use crate::transcribe::Whisper;
 
 /// The longest message read: a word.
@@ -64,6 +65,10 @@ pub trait System {
     fn listen(&mut self) -> Result<(), String>;
     /// Ends the recording: what it heard at 16 kHz in one channel.
     fn heard(&mut self) -> Vec<f32>;
+    /// Pauses whatever is playing.
+    fn pause_players(&mut self);
+    /// Lets what `pause_players` paused play on, if anything.
+    fn resume_players(&mut self);
     fn cue(&mut self, cue: Cue);
 }
 
@@ -166,6 +171,9 @@ impl<S: System> Dictation<S> {
             }
             Ok(()) => {
                 self.since = Some(now);
+                if self.config.recording.pause_players {
+                    self.system.pause_players();
+                }
                 let cue = self.problem.take().map_or(Cue::Listening, Cue::Problem);
                 self.say(cue);
             }
@@ -177,6 +185,7 @@ impl<S: System> Dictation<S> {
     fn cancel(&mut self, cue: Cue) {
         if self.since.take().is_some() {
             self.system.heard();
+            self.system.resume_players();
             self.say(cue);
         }
     }
@@ -186,6 +195,7 @@ impl<S: System> Dictation<S> {
             return Next::Wait;
         }
         let samples = self.system.heard();
+        self.system.resume_players();
         let recording = self.config.recording;
         match audio::judge(&samples, recording.shortest_seconds, recording.quiet_peak) {
             Verdict::TooShort => self.say(Cue::Cancelled),
@@ -238,10 +248,10 @@ fn say(scribe: &mut impl Scribe, show: bool, cue: Cue) {
     }
 }
 
-/// The real system: cpal, wpctl and Noctalia's OSD.
-#[derive(Default)]
+/// The real system: cpal, wpctl, the media players and Noctalia's OSD.
 struct Machine {
     recording: Option<Recording>,
+    players: Players,
 }
 
 impl System for Machine {
@@ -256,6 +266,14 @@ impl System for Machine {
 
     fn heard(&mut self) -> Vec<f32> {
         self.recording.take().map(Recording::finish).unwrap_or_default()
+    }
+
+    fn pause_players(&mut self) {
+        self.players.pause();
+    }
+
+    fn resume_players(&mut self) {
+        self.players.resume();
     }
 
     fn cue(&mut self, cue: Cue) {
@@ -296,7 +314,7 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
         return Ok(());
     };
     let messages = resident.messages(LONGEST);
-    let mut dictation = Dictation::new(Machine::default(), config_file);
+    let mut dictation = Dictation::new(Machine { recording: None, players: Players::new(Session) }, config_file);
 
     let (jobs, queue) = mpsc::channel::<Job>();
     let first_model = dictation.config().model.path();
@@ -347,6 +365,7 @@ mod tests {
         listening: bool,
         sound: Vec<f32>,
         cues: Vec<Cue>,
+        players: Vec<&'static str>,
         asked_muted_while_listening: Option<bool>,
     }
 
@@ -370,6 +389,14 @@ mod tests {
             assert!(self.listening, "stopped a recording that never started");
             self.listening = false;
             self.sound.clone()
+        }
+
+        fn pause_players(&mut self) {
+            self.players.push("pause");
+        }
+
+        fn resume_players(&mut self) {
+            self.players.push("resume");
         }
 
         fn cue(&mut self, cue: Cue) {
@@ -477,6 +504,32 @@ mod tests {
         assert!(!dictation.system.listening);
         assert!(matches!(dictation.take(Message::Stop, Instant::now()), Next::Wait));
         assert_eq!(dictation.system.cues, vec![Cue::Muted]);
+    }
+
+    #[test]
+    fn players_pause_for_a_recording_however_it_ends_and_not_when_turned_off() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
+        let now = Instant::now();
+        for end in [Message::Stop, Message::Cancel, Message::Quit] {
+            dictation.take(Message::Start, now);
+            dictation.take(end, now);
+            assert_eq!(std::mem::take(&mut dictation.system.players), ["pause", "resume"], "{end:?}");
+        }
+        dictation.take(Message::Start, now);
+        dictation.tick(now + Duration::from_secs(300));
+        assert_eq!(std::mem::take(&mut dictation.system.players), ["pause", "resume"]);
+
+        dictation.config.recording.pause_players = false;
+        dictation.take(Message::Start, now);
+        assert!(dictation.system.players.is_empty());
+        dictation.take(Message::Cancel, now);
+
+        // A muted microphone records nothing, so nothing is paused for it.
+        dictation.config.recording.pause_players = true;
+        dictation.system.players.clear();
+        dictation.system.muted = true;
+        dictation.take(Message::Start, now);
+        assert!(dictation.system.players.is_empty());
     }
 
     #[test]

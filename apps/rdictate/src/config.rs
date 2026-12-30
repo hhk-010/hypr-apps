@@ -32,6 +32,7 @@ pub struct Recording {
     pub shortest_seconds: f32,
     pub quiet_peak: f32,
     pub longest_seconds: u64,
+    pub pause_players: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -60,7 +61,7 @@ impl Default for Model {
 
 impl Default for Recording {
     fn default() -> Self {
-        Self { shortest_seconds: 0.4, quiet_peak: 0.01, longest_seconds: 300 }
+        Self { shortest_seconds: 0.4, quiet_peak: 0.01, longest_seconds: 300, pause_players: true }
     }
 }
 

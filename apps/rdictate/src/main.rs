@@ -12,6 +12,7 @@ mod keymap;
 mod layout;
 mod microphone;
 mod paths;
+mod players;
 mod server;
 mod text;
 mod transcribe;

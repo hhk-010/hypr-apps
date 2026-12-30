@@ -57,7 +57,9 @@ records nothing.
 1. Down: recording starts at once, as 16 kHz mono if the device gives it, or
    as it likes and converted (averaged into one channel, brought down to
    16 kHz). If PipeWire then says the microphone is muted, the cue says so and
-   the recording is dropped; asking first would clip the first word.
+   the recording is dropped; asking first would clip the first word. Music
+   and video that are playing are paused (MPRIS, through `busctl`) and play on
+   when the recording ends, unless `pause_players` is off.
 2. Up: a press under `shortest_seconds` is taken for an accident, and a
    recording that never gets louder than `quiet_peak` for silence (Whisper
    would hear "you" or "Thank you." in it). Neither is transcribed.
@@ -105,6 +107,7 @@ wrong.
 | `recording.shortest_seconds` | `0.4`                                     |
 | `recording.quiet_peak`       | `0.01`                                    |
 | `recording.longest_seconds`  | `300`                                     |
+| `recording.pause_players`    | `true`                                    |
 | `cue.show`                   | `true`; a problem shows either way        |
 
 The prompt is words Whisper should expect, which it then spells as written
@@ -128,6 +131,7 @@ RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle
 | `main.rs`       | The flags, and presses taking turns                                            |
 | `server.rs`     | The running copy: what each press does (`Dictation`), and the thread that transcribes and types (`work`) |
 | `microphone.rs` | Recording with cpal, and asking `wpctl` whether the microphone is muted        |
+| `players.rs`    | Pausing music and video while recording                                        |
 | `audio.rs`      | Pure: one channel, 16 kHz, and whether a recording is a tap, silence or speech |
 | `transcribe.rs` | Whisper, loaded once                                                           |
 | `text.rs`       | Pure: Whisper's text made fit to type                                          |
