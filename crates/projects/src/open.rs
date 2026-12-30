@@ -6,6 +6,7 @@
 //! pane, then opening that pane's tmux session the same way. `x` has rAgents
 //! forget one, as only rAgents' running copy writes its state file.
 
+use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,7 +15,6 @@ use hyprland::{Hyprland, window_selector};
 
 use crate::config::Open;
 use crate::git::within;
-use crate::paths;
 use agents::{Pane, Session};
 
 /// A Code window that tmux-project has only just started takes a moment to map.
@@ -63,7 +63,7 @@ pub fn run(act: &Act, config: &Open, hyprland: Option<&Hyprland>) -> Result<Stri
             Ok(format!("Went to {} in tmux session {session}", agent.name))
         }
         Act::Forget(agent) => {
-            let program = paths::agents_program();
+            let program = agents_program();
             forget(&program.to_string_lossy(), &agent.key)
                 .map_err(|problem| format!("Could not forget {}: {problem}", agent.name))?;
             Ok(format!("Forgot {}", agent.name))
@@ -85,6 +85,12 @@ fn open(session: &str, folder: &str, config: &Open, hyprland: Option<&Hyprland>)
         focus_class(hyprland, &config.terminal_class);
     }
     Ok(())
+}
+
+/// rAgents where its install.sh links it. By its whole path, because Hyprland
+/// starts rProjects and its PATH need not have `~/.local/bin`.
+fn agents_program() -> PathBuf {
+    settings::expand("~/.local/bin/rAgents")
 }
 
 /// Has `program`, which is rAgents outside the tests, forget the session with

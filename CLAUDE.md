@@ -318,7 +318,7 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   bar runs it; a test pins it and an ignored one runs `servers.py` beside it. Keys run `media-stack` and Sunshine's
   unit commands on a thread (`jobs.rs`, `worker.rs`), showing their lines; closing the window during one gives up the
   socket and waits for it to finish, since `media-stack` writes into a pipe only rServers reads. One copy per home.
-- **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`projects.rs`), each read through the
+- **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`crates/projects`, shared with rToday), each read through the
   git CLI on a pool of threads (`pool.rs`, `git.rs`) with a time limit, `--no-optional-locks` and
   `GIT_TERMINAL_PROMPT=0`; reads carry generations and a newer one replaces an older. Enter runs `tmux-project open`;
   `crates/agents`, shared with rRemote, reads rAgents' state file and turns its limits into the header's meters. The list is

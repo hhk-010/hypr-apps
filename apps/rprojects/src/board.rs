@@ -8,11 +8,11 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::git::GitState;
 use crate::paths;
-use crate::projects::Project;
 use agents::usage::Usage;
 use agents::{self, Activity, Agents, Session};
+use projects::Project;
+use projects::git::GitState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -351,7 +351,7 @@ pub fn ago(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::Upstream;
+    use projects::git::Upstream;
 
     const HOME: &str = "/home/me";
 

@@ -221,7 +221,7 @@ fn read_all(pipe: Option<&mut impl Read>) -> String {
 
 /// Real repositories for the tests, made with the git on this machine and
 /// none of its user's config.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use std::fs;
     use std::path::{Path, PathBuf};

@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::paths;
-
 pub const DEFAULT_FILE: &str = include_str!("../config.default.toml");
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -72,7 +70,7 @@ impl Default for Open {
 
 impl Projects {
     pub fn root_folders(&self) -> Vec<PathBuf> {
-        self.roots.iter().map(|root| paths::expand(root)).collect()
+        self.roots.iter().map(|root| settings::expand(root)).collect()
     }
 }
 
@@ -86,10 +84,16 @@ impl Git {
 impl Agents {
     pub fn file(&self) -> PathBuf {
         match self.state_file.trim() {
-            "" => paths::agents_state_file(),
-            file => paths::expand(file),
+            "" => agents_state_file(),
+            file => settings::expand(file),
         }
     }
+}
+
+/// rAgents' state file, where rAgents' own `paths::state_file` puts it:
+/// `RAGENTS_HOME` moves it, as it moves rAgents' running copy.
+pub fn agents_state_file() -> PathBuf {
+    settings::Home::new("rAgents", "RAGENTS_HOME").state("state.json")
 }
 
 /// The config in `path`, written there first if missing, and what was wrong

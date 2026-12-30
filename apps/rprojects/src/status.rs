@@ -4,8 +4,8 @@
 //! so this writes it by hand rather than through serde_json, whose output is
 //! compact and keeps UTF-8 as it is.
 
-use crate::git::GitState;
-use crate::projects::Project;
+use projects::Project;
+use projects::git::GitState;
 
 /// One repository's line in the JSON: its folder's name, its branch, and its
 /// counts. Repositories git could not read are left out, as repos.py left them.

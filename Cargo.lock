@@ -4812,6 +4812,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "projects"
+version = "0.1.0"
+dependencies = [
+ "agents",
+ "hyprland",
+ "serde",
+ "serde_json",
+ "settings",
+ "tempfile",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5343,6 +5355,7 @@ dependencies = [
  "gpui",
  "gpui_platform_linux",
  "hyprland",
+ "projects",
  "resident",
  "serde",
  "serde_json",

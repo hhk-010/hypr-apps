@@ -20,14 +20,14 @@ use viewer::keys::{Key, LineOutcome, TypedLine};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, Fixed, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{self, Board, Line, Row, Subject};
-use crate::config::Config;
 use crate::footer::{self, Context as Hints};
 use crate::keys::{Action, Input, Keys, input_of};
-use crate::open::Act;
 use crate::paths;
 use crate::pool::{Pool, Reply, Request};
 use agents::usage::{self, Level, Meter};
 use agents::{Activity, Session};
+use projects::config::Config;
+use projects::open::Act;
 
 /// A read older than this is redone when the window comes back into view.
 const STALE: Duration = Duration::from_secs(15);
@@ -186,7 +186,7 @@ impl ProjectsWindow {
     /// under its roots, and the status line says it was read. Only the number
     /// of threads waits for the next start.
     fn read_config_again(&mut self) {
-        let Some((config, problem)) = self.config_file.read_again(crate::config::load) else { return };
+        let Some((config, problem)) = self.config_file.read_again(projects::config::load) else { return };
         self.pool.configure(crate::pool::Setup::of(&config));
         self.config = config;
         self.message = Some(match problem {

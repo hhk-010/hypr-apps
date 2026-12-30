@@ -124,16 +124,16 @@ the line it is on.
 | File | What it holds |
 | --- | --- |
 | `main.rs` | The flags, `--status`, and the window's start: one running copy per home, through `crates/resident`'s `popup`. |
-| `projects.rs` | Which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
-| `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
+| `crates/projects` | Shared with rToday. `lib.rs` says which folders are projects, and their tmux session names. Each root is searched on a thread of its own and given up after 10 s, so a network mount that went away cannot hold the list or `--status`. |
+| `crates/projects`' `git.rs` | One repository's state through the git command line, and fetching, each command with a time limit and in its own process group. |
 | `pool.rs` | The threads: a pool reading and fetching repositories, one running Enter's, `a`'s and `x`'s commands, one watching rAgents' state file. |
 | `crates/agents` | Shared with rRemote: rAgents' state file (sessions, limits, a problem with its config), and which project each belongs to (the deepest one holding its folder). |
 | `crates/agents`' `usage.rs` | The limits as the header's meters, pure. |
-| `open.rs` | Enter, `a` and `x`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
+| `crates/projects`' `open.rs` | Enter, `a` and `x`: Hyprland's workspace and focus, tmux, `tmux-project`. `tmux-project` is stopped after 20 s and each tmux call after 5 s, through `git.rs`'s runner, so one stuck command never holds the Enters after it. |
 | `board.rs` | The pure state: rows, reads in flight and their generations, sessions per project, the list's lines, the search, the counts. |
 | `keys.rs`, `footer.rs` | The keys and the hints, pure. |
 | `status.rs` | `--status`'s JSON, written as Python's `json.dumps` writes it. |
-| `config.rs`, `paths.rs` | The config, and where it lives, both through `crates/settings`. |
+| `crates/projects`' `config.rs`, `paths.rs` | The config, and where it lives, both through `crates/settings`. |
 | `app.rs` | The GPUI window: glue and painting. |
 
 Git is asked through its command line rather than through gix, as the scripts

@@ -1,4 +1,4 @@
-//! Where rProjects keeps its files, and where it finds rAgents and its state file.
+//! Where rProjects keeps its files.
 //! rProjects keeps no cache: reading every repository again takes less than
 //! a second, and a cached count would only be a wrong one.
 //!
@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub use settings::{expand, home_folder as home};
+pub use settings::home_folder as home;
 
 const HOME: settings::Home = settings::Home::new("rProjects", "RPROJECTS_HOME");
 
@@ -18,18 +18,6 @@ pub fn config_file() -> PathBuf {
 
 pub fn socket() -> PathBuf {
     HOME.socket()
-}
-
-/// rAgents' state file, where rAgents' own `paths::state_file` puts it:
-/// `RAGENTS_HOME` moves it, as it moves rAgents' running copy.
-pub fn agents_state_file() -> PathBuf {
-    settings::Home::new("rAgents", "RAGENTS_HOME").state("state.json")
-}
-
-/// rAgents where its install.sh links it. By its whole path, because Hyprland
-/// starts rProjects and its PATH need not have `~/.local/bin`.
-pub fn agents_program() -> PathBuf {
-    expand("~/.local/bin/rAgents")
 }
 
 /// A path under the home folder written with `~`, as tmux-sessionizer shows it.

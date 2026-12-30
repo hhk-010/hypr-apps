@@ -1,0 +1,23 @@
+[package]
+name = "projects"
+version = "0.1.0"
+edition = "2024"
+description = "The projects, their git state and how one is opened in tmux: rProjects and rToday."
+
+[features]
+# Real repositories for the tests of the apps that use this.
+testing = []
+
+[dependencies]
+# A Claude Code session, whose pane can be gone to.
+agents = { path = "../agents" }
+# The workspace and focus changes around opening a project.
+hyprland = { path = "../hyprland" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# Reading rProjects' config.toml, which says where the projects are.
+settings = { path = "../settings" }
+
+[dev-dependencies]
+hyprland = { path = "../hyprland", features = ["fake"] }
+tempfile = "3.27.0"

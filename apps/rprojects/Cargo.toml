@@ -26,6 +26,8 @@ gpui_platform_linux = { version = "0.3.0", default-features = false, features = 
 # running copy shows its window through Hyprland, which also takes the
 # workspace and focus changes after a project is opened.
 hyprland = { path = "../../crates/hyprland" }
+# Finding the projects, their git state and opening one, shared with rToday.
+projects = { path = "../../crates/projects" }
 resident = { path = "../../crates/resident", features = ["popup"] }
 serde = { version = "1.0.229", features = ["derive"] }
 # Reading config.toml, shared with the other apps.
@@ -38,4 +40,5 @@ viewer = { path = "../../crates/viewer", default-features = false, features = ["
 [dev-dependencies]
 # A stand-in for Hyprland's request socket.
 hyprland = { path = "../../crates/hyprland", features = ["fake"] }
+projects = { path = "../../crates/projects", features = ["testing"] }
 tempfile = "3.27.0"

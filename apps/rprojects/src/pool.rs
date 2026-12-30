@@ -11,17 +11,16 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use crate::config::{Config, Open};
-use crate::git::{self, GitState};
-use crate::open::{self, Act};
-use crate::projects::{self, Project};
 use agents::{self, Agents};
+use projects::Project;
+use projects::config::{Config, Open};
+use projects::git::{self, GitState};
+use projects::open::{self, Act};
 
 /// How often rAgents' state file is looked at; it is only read when it changed.
 const AGENTS_EVERY: Duration = Duration::from_millis(500);
@@ -244,36 +243,13 @@ fn watch_agents(shared: &Shared, replies: &Sender<Reply>, wake: &(dyn Fn() + Sen
     }
 }
 
-/// Reads every project on `threads` threads at once and gives the results in
-/// the projects' order, for `--status`.
-pub fn read_all(projects: Vec<Project>, threads: usize, timeout: Duration) -> Vec<(Project, Result<GitState, String>)> {
-    let next = AtomicUsize::new(0);
-    let results: Vec<Mutex<Option<Result<GitState, String>>>> = projects.iter().map(|_| Mutex::new(None)).collect();
-    thread::scope(|scope| {
-        for _ in 0..threads.clamp(1, projects.len().max(1)) {
-            scope.spawn(|| {
-                loop {
-                    let at = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(project) = projects.get(at) else { return };
-                    let result = git::read(&project.folder, timeout);
-                    *results[at].lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
-                }
-            });
-        }
-    });
-    let results = results.into_iter().map(|result| {
-        result.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()).unwrap_or(Err("not read".to_owned()))
-    });
-    projects.into_iter().zip(results).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::git::testing::*;
     use crate::status;
+    use projects::git::testing::*;
 
     const LONG: Duration = Duration::from_secs(30);
 
@@ -398,7 +374,7 @@ mod tests {
         let (_, clean) = cloned(&projects, "clean");
         run(&clean, &["checkout", "--quiet", "--detach"]);
         let found = projects::find(std::slice::from_ref(&projects), 1);
-        let ours = status::json(&read_all(found, 4, LONG));
+        let ours = status::json(&projects::read_all(found, 4, LONG));
         let theirs = std::process::Command::new("python3")
             .arg(&script)
             .env("REPO_FOLDERS", format!("{}/*", projects.display()))

@@ -1,14 +1,26 @@
+//! The projects, for rProjects and rToday: finding them (here), reading each
+//! one's git state (`git`), opening one in tmux (`open`), and rProjects' config,
+//! which says where they are (`config`).
+//!
 //! Which folders are projects: the git repositories tmux-sessionizer offers,
 //! found the way its `fd -t d -d 2 . ~/projects` finds folders. A root that is
 //! a repository itself counts too, so one kept outside `~/projects` can be
 //! named on its own. Hidden folders and links are left out, as `fd` leaves them
 //! out unless asked.
 
+pub mod config;
+pub mod git;
+pub mod open;
+
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::git::GitState;
 
 /// How long the roots may take to search. A root on a network mount that went
 /// away hangs in a folder read and does not answer a kill, so its search is left
@@ -102,6 +114,29 @@ fn is_repository(folder: &Path) -> bool {
 
 fn same_folder(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Reads every project on `threads` threads at once and gives the results in
+/// the projects' order, for `rProjects --status` and rToday.
+pub fn read_all(projects: Vec<Project>, threads: usize, timeout: Duration) -> Vec<(Project, Result<GitState, String>)> {
+    let next = AtomicUsize::new(0);
+    let results: Vec<Mutex<Option<Result<GitState, String>>>> = projects.iter().map(|_| Mutex::new(None)).collect();
+    thread::scope(|scope| {
+        for _ in 0..threads.clamp(1, projects.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(project) = projects.get(at) else { return };
+                    let result = git::read(&project.folder, timeout);
+                    *results[at].lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
+                }
+            });
+        }
+    });
+    let results = results.into_iter().map(|result| {
+        result.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()).unwrap_or(Err("not read".to_owned()))
+    });
+    projects.into_iter().zip(results).collect()
 }
 
 #[cfg(test)]

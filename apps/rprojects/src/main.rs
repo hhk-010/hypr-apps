@@ -8,17 +8,15 @@
 
 mod app;
 mod board;
-mod config;
 mod footer;
-mod git;
 mod keys;
-mod open;
 mod paths;
 mod pool;
-mod projects;
 mod status;
 
 use std::process::ExitCode;
+
+use projects::config;
 
 const USAGE: &str = "rProjects: every project, its git state and its Claude Code sessions.
 
@@ -49,7 +47,7 @@ fn status() -> ExitCode {
     }
     let found = projects::find(&config.projects.root_folders(), config.projects.depth);
     let timeout = std::time::Duration::from_secs(config.git.read_timeout_seconds.max(1));
-    let read = pool::read_all(found, config.git.thread_count(), timeout);
+    let read = projects::read_all(found, config.git.thread_count(), timeout);
     println!("{}", status::json(&read));
     ExitCode::SUCCESS
 }
