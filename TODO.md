@@ -88,6 +88,11 @@ Now and Servers are in. Each of these is a page or a feature of its own, in this
 
 - [ ] Add icons to the r apps
 
+## Claude Code
+
+- [ ] Run `/doctor prompt-audit` once. Type it in a Claude Code session here: it checks `CLAUDE.md` and the skills for
+  outdated or conflicting instructions.
+
 ## Later: system updates in a window
 
 `system-update` runs yay, then lists the `.pacnew` files and says whether to reboot. A window could show what will
