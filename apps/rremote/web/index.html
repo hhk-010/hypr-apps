@@ -9,6 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
+    <script src="/vault.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -22,11 +23,15 @@
         </svg>
       </button>
     </header>
+    <form id="search" role="search" hidden>
+      <input id="query" type="search" aria-label="Search" autocomplete="off" autocapitalize="none" enterkeyhint="search" />
+    </form>
     <p id="trouble" role="status" hidden></p>
     <main id="view"></main>
     <nav aria-label="Pages">
       <a href="#now"><span>Now</span><b id="waiting" hidden></b></a>
       <a href="#servers"><span>Servers</span><b id="wrong" hidden></b></a>
+      <a href="#vault"><span>Vault</span></a>
     </nav>
     <noscript>rRemote needs JavaScript to show anything.</noscript>
   </body>

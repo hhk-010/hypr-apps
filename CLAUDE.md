@@ -245,7 +245,8 @@ The parts that span several files:
 ## rLibrary architecture
 
 - **The vault's records, its rules.** rLibrary shows the notes in `03 Library/` of the vault and follows
-  its `.claude/schema.md`. `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
+  its `.claude/schema.md`. The records, the shelf and fetching a cover are in `crates/library`, shared with rRemote, which
+  only reads them; every change to a note is made here. `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
   changed keys where they stand (books, games, movies, series, whose fields are hhk's), `compose` writes the sync's owned
   fields first and keeps the rest (anime, manga). The body after the frontmatter is never touched. The ignored test
   `the_vaults_anilist_notes_are_written_back_byte_for_byte` checks this against the real vault; run it after a change
@@ -354,7 +355,14 @@ the phone never disagrees with the popups; a rule about a server or a session be
   (RFC 8291, on ring) and signs, and calls only the push services it lists, since the address comes from the page.
   `devices.rs` keeps the phones and the signing key in `push.json`: a lost key means every phone subscribes again, which
   `app.js`'s `renew` does at the next opening. The tests replace the sending through the `Post` trait.
-- **`app.js` puts everything in as text** (`make`, never `innerHTML`), and the page's policy allows no inline script or style.
+- **The vault** (`vault.rs`) is read only. It walks the folder, hidden ones and symlinks left out, and answers only for
+  paths it found, so a path from the page is a key to look up and never a file to open. `markdown.rs` is pure and turns a
+  note into a tree of tags that `vault.js` (`build`) makes elements of; a new kind of piece needs both. The library is
+  `crates/library`'s, and a cover is asked for by its record, never by its address.
+- **What is in view is in the address after the `#`** (`#vault/note?path=…`), so the back button works; `view()` in
+  `app.js` turns it into the feed to ask and the function that draws the answer.
+- **`app.js` and `vault.js` put everything in as text** (`make`, never `innerHTML`), and the page's policy allows no inline
+  script or style. A note's SVG is shown as a picture, where its scripts do not run.
 - `worker.js` keeps the page's files, never the feeds. `rremote.service` and the desktop-only rule are the dotfiles'.
 
 ## rMatrix architecture

@@ -18,7 +18,7 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state and Claude Code sessions  |
 | [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
-| [rRemote](apps/rremote/)     | Walking to the PC    | Claude Code's sessions and the servers on your phone |
+| [rRemote](apps/rremote/)     | Walking to the PC    | Claude Code's sessions, the servers and the vault on your phone |
 | [rMatrix](apps/rmatrix/)     | cmatrix              | The Matrix's falling characters, in the terminal    |
 | [rToday](apps/rtoday/)       | Opening them in turn | Tasks, sessions, projects, servers and disks on one screen |
 
@@ -53,7 +53,8 @@ rLauncher, rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate,
 [crates/picture-cache](crates/picture-cache/) is the folder rLibrary keeps its
 covers in and rWalls its thumbnails, and [crates/servers](crates/servers/) asks this PC's servers and
 [crates/agents](crates/agents/) reads rAgents' state file, so rRemote says what
-rServers and rProjects say, [crates/projects](crates/projects/) finds the projects for rProjects and
+rServers and rProjects say, [crates/library](crates/library/) reads the vault's
+records and their covers for rLibrary and rRemote, [crates/projects](crates/projects/) finds the projects for rProjects and
 rToday, and [crates/settings](crates/settings/) is
 where every app but rLauncher, rPDF and rView finds its files and how it reads
 its `config.toml`.

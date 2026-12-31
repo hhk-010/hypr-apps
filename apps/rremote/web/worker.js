@@ -5,7 +5,7 @@
 // answers hold prompts, and an old one would pass for a new one.
 
 const CACHE = "rremote";
-const FILES = ["/", "/app.js", "/style.css", "/manifest.webmanifest", "/icon.svg"];
+const FILES = ["/", "/app.js", "/vault.js", "/style.css", "/manifest.webmanifest", "/icon.svg"];
 const PATIENCE = 2500; // before the kept copy is used
 
 addEventListener("install", (event) => {

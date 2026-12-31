@@ -5,8 +5,8 @@
 
 use viewer::keys::{Key, Pending};
 
-use crate::record::{Kind, Status};
-use crate::shelf::{Sort, Step};
+use library::record::{Kind, Status};
+use library::shelf::{Sort, Step};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {

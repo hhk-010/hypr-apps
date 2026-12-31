@@ -6,8 +6,8 @@
 
 use chrono::NaiveDate;
 
-use crate::frontmatter::{Field, Value};
-use crate::record::{Kind, Record, Status};
+use library::frontmatter::{Field, Value};
+use library::record::{Kind, Record, Status};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Edit {
@@ -149,7 +149,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::record::tests::{ANIME, BOOK};
+    use library::testing::{ANIME, BOOK};
 
     fn day(text: &str) -> NaiveDate {
         NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()

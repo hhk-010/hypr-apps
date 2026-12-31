@@ -1,4 +1,4 @@
-//! Where rRemote's config and its phones are, and the two files of other apps it reads.
+//! Where rRemote's config and its phones are, and the files of other apps it reads.
 //! Setting `RREMOTE_HOME` moves its own files into that folder, so a
 //! development copy can listen on a port of its own and tells no real phone.
 
@@ -8,6 +8,7 @@ use settings::Home;
 
 const HOME: Home = Home::new("rRemote", "RREMOTE_HOME");
 const SERVERS: Home = Home::new("rServers", "RSERVERS_HOME");
+const LIBRARY: Home = Home::new("rLibrary", "RLIBRARY_HOME");
 const AGENTS: Home = Home::new("rAgents", "RAGENTS_HOME");
 
 pub fn config_file() -> PathBuf {
@@ -21,6 +22,11 @@ pub fn push_file() -> PathBuf {
 
 pub fn servers_config_file() -> PathBuf {
     SERVERS.config_file()
+}
+
+/// The covers rLibrary has fetched, which is most of them.
+pub fn covers_folder() -> PathBuf {
+    LIBRARY.cache("covers")
 }
 
 /// rAgents' state file: the one the config names, or where rAgents writes it.

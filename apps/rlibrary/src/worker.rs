@@ -14,8 +14,8 @@ use bitwarden::secrets::{Secrets, Token};
 
 use crate::anilist::{self, Client, Problem};
 use crate::edit::Entry;
-use crate::record::Kind;
 use crate::steam;
+use library::record::Kind;
 
 pub struct Setup {
     pub api: String,
@@ -153,7 +153,7 @@ mod tests {
 
     use super::*;
     use crate::anilist::tests::entry_json;
-    use crate::record::Status;
+    use library::record::Status;
 
     fn setup(api: &FakeServer, secrets: Secrets, folder: &std::path::Path) -> Setup {
         Setup {

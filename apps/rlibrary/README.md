@@ -115,16 +115,16 @@ development copy.
 | File                | Job                                                            |
 | ------------------- | -------------------------------------------------------------- |
 | `src/main.rs`       | Starting the window and the two threads                        |
-| `src/frontmatter.rs` | Reading and writing frontmatter as `records.py` does (pure)   |
-| `src/record.rs`     | A record from its note, and the library's folders             |
+| `crates/library`: `frontmatter.rs` | Reading and writing frontmatter as `records.py` does (pure)   |
+| `crates/library`: `record.rs` | A record from its note, and the library's folders             |
 | `src/edit.rs`       | What a status, score or progress change sets (pure)            |
-| `src/shelf.rs`      | Filters, sorts, search and moving in the grid (pure)          |
+| `crates/library`: `shelf.rs` | Filters, sorts, search and moving in the grid (pure)          |
 | `src/keys.rs`       | What each key does (pure)                                      |
 | `src/footer.rs`     | The key hints                                                  |
 | `src/anilist.rs`    | AniList: the lists, the sync, and saving one change            |
 | `src/steam.rs`      | Runs the vault's `steam_sync.py` and reads its report          |
 | `src/worker.rs`     | The thread for AniList, and the one a Steam sync runs on       |
-| `src/covers.rs`     | The thread that fetches and shrinks covers, kept through `crates/picture-cache` |
+| `src/covers.rs`     | The thread that brings covers in; `cover.rs` in `crates/library` fetches and shrinks one, kept through `crates/picture-cache` |
 | `src/app.rs`        | The window: the grid, the status line, and the glue            |
 | `src/config.rs`, `src/paths.rs` | The config file, and where rLibrary keeps its files, both through `crates/settings` |
 

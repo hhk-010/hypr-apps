@@ -154,6 +154,7 @@ pub mod tests {
     use crate::devices::Devices;
     use crate::feed::Servers;
     use crate::push::tests::phone;
+    use crate::vault::Vault;
 
     /// A push service that answers every message with one status and keeps the addresses.
     pub struct Recorder {
@@ -185,6 +186,7 @@ pub mod tests {
             door: Door::new(tailscale),
             state_file: folder.path().join("state.json"),
             servers: Servers::new(folder.path().join("rServers.toml")),
+            vault: Vault::new(folder.path().join("vault"), folder.path().join("covers")),
             devices: Devices::open(folder.path().join("push.json")).0,
             post: Box::new(recorder.clone()),
         }

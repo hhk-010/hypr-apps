@@ -16,24 +16,29 @@ use crate::feed;
 use crate::news::Notice;
 use crate::notify::{self, Post};
 use crate::push::Subscription;
+use crate::vault::Vault;
 
-/// Requests answered at once. Asking the servers can take a few seconds, and
-/// the sessions must not wait behind it.
-const THREADS: usize = 4;
+/// Requests answered at once. Asking the servers can take a few seconds, as
+/// can a screen of covers not fetched before, and the sessions must not wait
+/// behind them.
+const THREADS: usize = 12;
 
 /// Bytes of a POST: a subscription is under one kilobyte.
 const LONGEST: u64 = 4096;
 
 /// The page takes everything from here and nothing from elsewhere, and no
 /// other page may show it in a frame.
-const POLICY: &str = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+/// A drawing in a note is shown as a picture (`blob:`), where no script runs.
+const POLICY: &str =
+    "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 type Reply = Response<Cursor<Vec<u8>>>;
 
 /// The page's files: address, type, contents.
-const FILES: [(&str, &str, &[u8]); 8] = [
+const FILES: [(&str, &str, &[u8]); 9] = [
     ("/", "text/html; charset=utf-8", include_bytes!("../web/index.html")),
     ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app.js")),
+    ("/vault.js", "text/javascript; charset=utf-8", include_bytes!("../web/vault.js")),
     ("/style.css", "text/css; charset=utf-8", include_bytes!("../web/style.css")),
     ("/worker.js", "text/javascript; charset=utf-8", include_bytes!("../web/worker.js")),
     ("/manifest.webmanifest", "application/manifest+json", include_bytes!("../web/manifest.webmanifest")),
@@ -46,6 +51,7 @@ pub struct Remote {
     pub door: Door,
     pub state_file: PathBuf,
     pub servers: feed::Servers,
+    pub vault: Vault,
     pub devices: Devices,
     pub post: Box<dyn Post>,
 }
@@ -84,9 +90,10 @@ impl Remote {
         if !self.door.admits(&sender) {
             return text(403, "Only this PC's own Tailscale account can open rRemote.");
         }
-        let path = request.url().split('?').next().unwrap_or_default().to_owned();
-        match (request.method(), path.as_str()) {
-            (Method::Get | Method::Head, path) => self.show(path),
+        let url = request.url().to_owned();
+        let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        match (request.method(), path) {
+            (Method::Get | Method::Head, path) => self.show(path, &Query::read(query)),
             (Method::Post, "/api/push" | "/api/push/off") if !access::is_own_page(&sender) => {
                 text(403, "Only rRemote's own page can turn notifications on or off.")
             }
@@ -114,17 +121,62 @@ impl Remote {
         Ok(())
     }
 
-    fn show(&self, path: &str) -> Reply {
+    fn show(&self, path: &str, query: &Query) -> Reply {
         match path {
             "/api/push" => json(&Push { key: self.devices.signer.public_key() }),
             "/api/now" => json(&feed::now(&self.state_file)),
             "/api/servers" => json(&self.servers.board()),
+            "/api/vault/home" => json(&self.vault.home()),
+            "/api/vault/find" => json(&self.vault.search(query.get("q"))),
+            "/api/vault/folder" => found(self.vault.folder(query.get("path"))),
+            "/api/vault/note" => found(self.vault.note(query.get("path"))),
+            "/api/vault/library" => {
+                json(&self.vault.library(query.get("kind"), query.get("status"), query.get("sort"), query.get("q")))
+            }
+            "/api/vault/cover" => match self.vault.cover(query.get("path")) {
+                // Nothing private, and scrolling back must not ask again.
+                Some(Ok(jpeg)) => reply(200, "image/jpeg", "private, max-age=604800", jpeg),
+                Some(Err(problem)) => text(502, &problem),
+                None => text(404, "That record has no cover."),
+            },
             _ => match FILES.iter().find(|(address, ..)| *address == path) {
                 // Asked about each time, so an update shows at the next opening.
                 Some((_, kind, contents)) => reply(200, kind, "no-cache", contents.to_vec()),
                 None => text(404, "Not found."),
             },
         }
+    }
+}
+
+/// What stands after the `?`, as a browser's `URLSearchParams` writes it.
+struct Query(Vec<(String, String)>);
+
+impl Query {
+    fn read(query: &str) -> Self {
+        let plain = |text: &str| {
+            let text = text.replace('+', " ");
+            percent_encoding::percent_decode_str(&text).decode_utf8_lossy().into_owned()
+        };
+        Self(
+            query
+                .split('&')
+                .filter_map(|part| part.split_once('='))
+                .map(|(key, value)| (plain(key), plain(value)))
+                .collect(),
+        )
+    }
+
+    /// Nothing for one that is not there.
+    fn get(&self, key: &str) -> &str {
+        self.0.iter().find(|(name, _)| name == key).map_or("", |(_, value)| value)
+    }
+}
+
+/// A note or folder, or word that it is gone: one deleted since the page listed it.
+fn found(value: Option<impl serde::Serialize>) -> Reply {
+    match value {
+        Some(value) => json(&value),
+        None => text(404, "The vault has no such note any more."),
     }
 }
 
@@ -255,7 +307,8 @@ mod tests {
         let (_folder, port) = start();
         let friend = PHONE.replace("me@", "friend@");
         let internet = "Host: pc.tail1.ts.net\r\nX-Forwarded-For: 203.0.113.9\r\n";
-        for path in ["/", "/api/now", "/api/servers", "/api/push", "/nothing"] {
+        for path in ["/", "/api/now", "/api/servers", "/api/push", "/api/vault/home", "/api/vault/find?q=a", "/nothing"]
+        {
             for headers in [
                 friend.as_str(),
                 internet,
@@ -337,6 +390,24 @@ mod tests {
         assert_eq!(post(port, "/api/now", &format!("{HERE}Origin: http://localhost\r\n"), "").0, 405);
         assert_eq!(ask(port, "DELETE", "/api/push", HERE).0, 405);
         assert_eq!(ask(port, "GET", "/../config.toml", HERE).0, 404);
+    }
+
+    #[test]
+    fn my_phone_reads_a_note_by_its_path() {
+        let (folder, port) = start();
+        let note = folder.path().join("vault/02 Notes/C++ & Rust/سلام.md");
+        fs::create_dir_all(note.parent().unwrap()).unwrap();
+        fs::write(&note, "Hello\n").unwrap();
+        fs::write(folder.path().join("outside.md"), "secret").unwrap();
+        let path = "02+Notes%2FC%2B%2B+%26+Rust%2F%D8%B3%D9%84%D8%A7%D9%85.md";
+        let (status, answer) = ask(port, "GET", &format!("/api/vault/note?path={path}"), PHONE);
+        assert!(status == 200 && answer.contains(r#""children":["Hello"]"#), "{answer}");
+        for path in ["..%2Foutside.md", "../outside.md", ""] {
+            let (status, answer) = ask(port, "GET", &format!("/api/vault/note?path={path}"), PHONE);
+            assert!(status == 404 && !answer.contains("secret"), "{path}");
+        }
+        assert_eq!(ask(port, "GET", "/api/vault/cover?path=x", PHONE).0, 404);
+        assert_eq!(ask(port, "GET", "/api/vault/note", PHONE).0, 404);
     }
 
     #[test]

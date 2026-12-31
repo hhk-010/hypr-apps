@@ -14,6 +14,7 @@ pub struct Config {
     pub listen: Listen,
     pub agents: Agents,
     pub notify: Notify,
+    pub vault: Vault,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -46,6 +47,18 @@ pub struct Notify {
 impl Default for Notify {
     fn default() -> Self {
         Self { waiting: true, waiting_after_seconds: 30, downloads: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Vault {
+    pub folder: String,
+}
+
+impl Default for Vault {
+    fn default() -> Self {
+        Self { folder: "~/projects/hhk-vault".to_owned() }
     }
 }
 

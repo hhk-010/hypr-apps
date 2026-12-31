@@ -23,11 +23,11 @@ use crate::config::Config;
 use crate::covers;
 use crate::edit::{self, Edit, Entry};
 use crate::footer;
-use crate::frontmatter;
 use crate::keys::{self, Action, Keys};
-use crate::record::{self, Kind, Record};
-use crate::shelf::{Shelf, Step, step};
 use crate::worker::{Reply, Request};
+use library::frontmatter;
+use library::record::{self, Kind, Record};
+use library::shelf::{Shelf, Step, step};
 
 /// A card's least width; cards grow to fill the row.
 const CARD_WIDTH: f32 = 150.0;
@@ -849,8 +849,8 @@ fn percent_encoded(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::Status;
-    use crate::record::tests::{BOOK, vault};
+    use library::record::Status;
+    use library::testing::{BOOK, vault};
 
     #[test]
     fn a_note_path_is_sent_to_obsidian_with_its_spaces_and_accents_encoded() {

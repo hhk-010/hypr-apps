@@ -8,11 +8,8 @@ mod config;
 mod covers;
 mod edit;
 mod footer;
-mod frontmatter;
 mod keys;
 mod paths;
-mod record;
-mod shelf;
 mod steam;
 mod worker;
 

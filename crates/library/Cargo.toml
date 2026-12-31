@@ -1,0 +1,30 @@
+[package]
+name = "library"
+version = "0.1.0"
+edition = "2024"
+description = "The records in the vault's library, how they are filtered and sorted, and their covers: rLibrary and rRemote."
+
+[features]
+# Records and a small vault for the tests of the apps that use this.
+testing = ["dep:tempfile"]
+
+[dependencies]
+# The dates in a record.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# The covers: AniList's and Steam's are JPEG, Open Library's JPEG, some PNG or WebP.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+# The covers' folder, shared with rWalls' thumbnails.
+picture_cache = { path = "../picture-cache" }
+# A quoted value in frontmatter is written as JSON writes a string.
+serde_json = "1.0.154"
+tempfile = { version = "3.27.0", optional = true }
+# HTTPS with rustls, whose provider (ring) each program installs at start.
+ureq = { version = "3.6.0", default-features = false, features = [
+    "gzip",
+    "rustls-no-provider",
+    "rustls-webpki-roots",
+] }
+
+[dev-dependencies]
+fake_server = { path = "../fake-server" }
+tempfile = "3.27.0"

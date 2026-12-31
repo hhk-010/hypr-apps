@@ -7,6 +7,9 @@ home screen like an app:
   asked, the ones waiting for you first, and how much of the plan's limits is used.
 - **Servers**: each server with its state, and the downloads and queues under
   qBittorrent, Sonarr and Radarr, the ones that are moving first.
+- **Vault**: the Obsidian vault, to read. The notes `todo.md` lists as unread, a
+  search over names and text, and every note by folder with working `[[links]]`.
+  The library is there as rLibrary shows it: covers by kind, status and sort.
 
 The bell at the top turns on notifications for that phone: it buzzes when a
 session has waited for you for 30 seconds, and when a download finishes.
@@ -43,6 +46,14 @@ rRemote sends out of the tailnet, and only while a bell is on. A message arrives
 with Tailscale off too; opening the page still needs it.
 
 On an iPhone the page has to be on the home screen first.
+
+## The vault
+
+Every note outside hidden folders (`.obsidian`, `.claude`, `.git`) can be read, the
+personal ones included; notes cannot be changed from here. Tables, callouts,
+highlights, checkboxes and SVG drawings are drawn. Mathematics and diagrams
+written as code stay as they are written, and a Base, a canvas, a PDF or a picture
+file is only named, since those need the PC.
 
 ## Install
 
@@ -81,12 +92,14 @@ run and read at each start.
 | `notify.waiting` | `true` | Whether phones hear of a session that waits for you. |
 | `notify.waiting_after_seconds` | `30` | How long it waits first, so one you answer at the PC stays quiet. |
 | `notify.downloads` | `true` | Whether phones hear of a finished download. |
+| `vault.folder` | `"~/projects/hhk-vault"` | The Obsidian vault the page shows. |
 | `agents.state_file` | `""` | rAgents' state file. Empty: where rAgents writes it, `~/.local/state/rAgents/state.json` or in `RAGENTS_HOME`. |
 
 Where each server is comes from rServers' config, read again when it changes.
 The phones whose bell is on, and the key their messages are signed with, are in
 `~/.local/state/rRemote/push.json`, readable by you only. Without that file each
 phone subscribes again when it next opens the page.
+The library's covers are kept with rLibrary's, in `~/.cache/rLibrary/covers`.
 `RREMOTE_HOME` moves rRemote's own config and phones, so a development copy can
 listen on another port and tells no real phone.
 
@@ -102,8 +115,10 @@ listen on another port and tells no real phone.
 | `src/notify.rs` | The thread that looks for news and sends it |
 | `src/push.rs` | Web push: the encryption, the signature, and the push services it may call |
 | `src/devices.rs` | The phones whose bell is on, in `push.json` |
+| `src/vault.rs` | The vault's notes, links, search and library, read again when they change |
+| `src/markdown.rs` | A note as pieces the page builds, never as HTML |
 | `src/config.rs`, `src/paths.rs` | The config, and where the files are, both through `crates/settings` |
-| `web/app.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
+| `web/app.js`, `web/vault.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
 | `web/worker.js` | Shows the notifications. Keeps the page's files on the phone, never what the PC said |
 
 `icon-192.png` and `icon-512.png` are drawn from `icon.svg`:

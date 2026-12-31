@@ -1,4 +1,4 @@
-//! The records rLibrary shows: one note per anime, manga, book, game,
+//! The records: one note per anime, manga, book, game,
 //! movie or series in the vault's `03 Library/`, read from its frontmatter as `.claude/schema.md`
 //! describes it. Reading never changes a note.
 
@@ -240,28 +240,9 @@ pub fn library(vault: &Path, seen: &mut Seen) -> (Vec<Record>, Vec<String>) {
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::*;
-
-    pub const ANIME: &str = "---\ntype: anime\ntitle: \"3-gatsu no Lion\"\naliases:\n  - March comes in like a lion\nstatus: current\nscore: 9.5\nprogress: 5\nepisodes: 22\nstarted: 2016-10-11\nformat: TV\nseason: \"2016 Fall\"\nyear: 2016\nstudios:\n  - Shaft\nanilist_id: 21366\ncover: \"https://example.com/lion.jpg\"\n---\nMy thoughts.\n";
-
-    pub const BOOK: &str =
-        "---\ntype: book\ntitle: Dune\nauthor:\n  - Frank Herbert\nstatus: current\nprogress: 120\npages: 412\n---\n";
-
-    /// A vault with the anime and the book, and a note that is not a record.
-    pub fn vault() -> tempfile::TempDir {
-        let vault = tempfile::tempdir().unwrap();
-        for (folder, name, text) in [
-            ("Anime", "3 gatsu no Lion.md", ANIME),
-            ("Books", "Dune.md", BOOK),
-            ("Books", "Reading list.md", "Just words\n"),
-        ] {
-            let folder = vault.path().join("03 Library").join(folder);
-            fs::create_dir_all(&folder).unwrap();
-            fs::write(folder.join(name), text).unwrap();
-        }
-        vault
-    }
+    use crate::testing::{ANIME, BOOK, vault};
 
     #[test]
     fn an_anime_record_is_read_from_its_frontmatter() {

@@ -18,3 +18,7 @@ waiting = true
 # How long a session waits first, so that one you answer at the PC stays quiet.
 waiting_after_seconds = 30
 downloads = true
+
+[vault]
+# The Obsidian vault whose notes and library the page shows. `~` is your home folder.
+folder = "~/projects/hhk-vault"

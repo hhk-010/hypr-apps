@@ -16,6 +16,14 @@ agents = { path = "../../crates/agents" }
 base64 = "0.23.1"
 # When a limit resets, in local time.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# The library's covers, sent smaller than they are kept.
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+# The library's records and covers, as rLibrary reads them.
+library = { path = "../../crates/library" }
+# Links in notes, and what the page asks for, are written with %20 and the like.
+percent-encoding = "2.3.2"
+# The vault's notes: Markdown with Obsidian's [[links]].
+pulldown-cmark = { version = "0.13.6", default-features = false }
 # Web push's cryptography: rustls' own provider here, so nothing new to build.
 ring = "0.17.14"
 # HTTPS to the phone's push service, with ring installed as the process default
@@ -34,4 +42,6 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-pro
 
 [dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }
+library = { path = "../../crates/library", features = ["testing"] }
+picture_cache = { path = "../../crates/picture-cache" }
 tempfile = "3.27.0"

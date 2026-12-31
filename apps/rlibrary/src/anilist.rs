@@ -17,8 +17,8 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use crate::edit::{Entry, score_text};
-use crate::frontmatter::{self, Field, Value};
-use crate::record::Kind;
+use library::frontmatter::{self, Field, Value};
+use library::record::Kind;
 
 pub const API: &str = "https://graphql.anilist.co";
 
@@ -772,7 +772,7 @@ pub mod tests {
         let saved = json!({ "data": { "SaveMediaListEntry": entry_json(21366, "3-gatsu no Lion", "COMPLETED", 22) } });
         let server = FakeServer::start(vec![Reply::json(200, saved)]);
         let before = Entry {
-            status: Some(crate::record::Status::Current),
+            status: Some(library::record::Status::Current),
             score: None,
             progress: Some(21),
             started: NaiveDate::from_ymd_opt(2016, 10, 11),
@@ -780,7 +780,7 @@ pub mod tests {
             repeat: None,
         };
         let entry = Entry {
-            status: Some(crate::record::Status::Completed),
+            status: Some(library::record::Status::Completed),
             progress: Some(22),
             finished: NaiveDate::from_ymd_opt(2026, 12, 22),
             ..before.clone()

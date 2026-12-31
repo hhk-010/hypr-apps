@@ -1,23 +1,36 @@
-// Asks this page's own server for the sessions and the servers while the page
-// is in view, and draws what it says. Everything drawn goes in as text, never
-// as HTML: prompts and download names are other people's words.
+// Asks this page's own server for what the page in view shows, and draws what
+// it says. Everything drawn goes in as text, never as HTML: prompts, download
+// names and much of what notes quote are other people's words.
+//
+// The address after the # says what is in view, so the phone's back button
+// works: #servers, or #vault/note?path=… for a page with parts (vault.js).
 
 const PAGES = {
   now: { title: "Now", address: "/api/now", every: 3000, draw: drawNow },
   servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
+  vault: VAULT,
 };
 const SHOWN = 4; // downloads listed before "Show all"
 const LONGEST = 15000; // the slowest honest answer: every server timing out
 
 const $ = (id) => document.getElementById(id);
-const last = {}; // page name -> { data, at }
+const last = {}; // address -> { data, at }
+const places = {}; // address -> how far down it was left
 const opened = new Set(); // servers whose every download is listed
 let problem = null;
 let bellTrouble = null;
 let timer;
 let round = 0;
 
-const current = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "now");
+// What is in view: its page, the part of it, and what that part is asked for.
+function view() {
+  const [path, query] = location.hash.slice(1).split("?");
+  const [name, part = ""] = path.split("/");
+  const page = PAGES[name] ?? PAGES.now;
+  const asked = new URLSearchParams(query);
+  const parts = page.parts && (page.parts[part] ?? page.parts[""]);
+  return { page, name: page === PAGES.now ? "now" : name, part, asked, ...page, ...parts?.(asked) };
+}
 
 function make(tag, className, ...children) {
   const element = document.createElement(tag);
@@ -122,33 +135,33 @@ function badge(id, count) {
 }
 
 function draw() {
-  const name = current();
-  const page = PAGES[name];
-  $("title").textContent = page.title;
+  const { name, address, draw: drawn, title, search } = view();
+  const seen = last[address];
+  $("title").textContent = typeof title === "function" ? title(seen?.data) : title;
+  showSearch(search);
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === `#${name}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  const seen = last[name];
-  $("view").replaceChildren(...(seen ? page.draw(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
+  $("view").replaceChildren(...(seen ? drawn(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
   $("fresh").textContent = seen && problem ? `As of ${seen.at.toLocaleTimeString([], { timeStyle: "short" })}` : "";
   const says = bellTrouble ?? problem ?? seen?.data.problem;
   $("trouble").hidden = !says;
   $("trouble").textContent = says ?? "";
-  badge("waiting", last.now?.data.sessions.filter((session) => session.state === "waiting").length);
-  badge("wrong", last.servers?.data.servers.filter((server) => server.state === "wrong").length);
+  badge("waiting", last[PAGES.now.address]?.data.sessions.filter((session) => session.state === "waiting").length);
+  badge("wrong", last[PAGES.servers.address]?.data.servers.filter((server) => server.state === "wrong").length);
 }
 
 // One round at a time: a newer one (another tab, back in view) replaces the old.
 async function ask() {
   clearTimeout(timer);
   const mine = ++round;
-  const name = current();
+  const { address, every } = view();
   let failed = null;
   try {
-    const answer = await fetch(PAGES[name].address, { signal: AbortSignal.timeout(LONGEST) });
-    if (answer.ok) last[name] = { data: await answer.json(), at: new Date() };
-    else failed = answer.status === 403 ? await answer.text() : `rRemote answered with an error (${answer.status}).`;
+    const answer = await fetch(address, { signal: AbortSignal.timeout(LONGEST) });
+    if (answer.ok) last[address] = { data: await answer.json(), at: new Date() };
+    else failed = [403, 404].includes(answer.status) ? await answer.text() : `rRemote answered with an error (${answer.status}).`;
     // Tailscale answers for a PC that is on while rRemote is not running.
     if (answer.status === 502) failed = "Your PC is on, but rRemote is not running there.";
   } catch {
@@ -156,14 +169,74 @@ async function ask() {
   }
   if (mine !== round) return;
   problem = failed;
+  const first = !shown.has(address);
   draw();
-  if (!document.hidden) timer = setTimeout(ask, PAGES[name].every);
+  // What was read before is drawn at once and scrolled then; this is the first time.
+  if (first && last[address]) scrollTo(0, places[address] ?? 0);
+  shown = new Set([address]);
+  // A note does not change under the reader as sessions do.
+  if (!document.hidden && every) timer = setTimeout(ask, every);
 }
 
-addEventListener("hashchange", () => {
-  scrollTo(0, 0);
+let shown = new Set();
+
+function turn() {
+  problem = null;
   draw();
+  const { address } = view();
+  shown = new Set(last[address] ? [address] : []);
+  scrollTo(0, places[address] ?? 0);
   ask();
+}
+
+// Back leads to where one was; a tap starts at the top.
+let left = view().address;
+history.scrollRestoration = "manual";
+addEventListener("scroll", () => (places[left] = scrollY), { passive: true });
+addEventListener("click", ({ target }) => {
+  const hash = target.closest?.("a")?.hash;
+  if (hash && hash !== location.hash) tapped = true;
+});
+let tapped = false;
+addEventListener("hashchange", () => {
+  left = view().address;
+  if (tapped) delete places[left];
+  tapped = false;
+  turn();
+});
+
+// The search box stays while what it finds is drawn anew, so typing goes on.
+const box = $("query");
+let typing;
+
+function showSearch(search) {
+  $("search").hidden = !search;
+  if (!search) return;
+  box.placeholder = search.hint;
+  if (document.activeElement !== box) box.value = search.query;
+}
+
+function find() {
+  clearTimeout(typing);
+  const to = view().search?.to(box.value.trim());
+  if (!to || to === location.hash) return;
+  // One step back leaves the search, not one for each letter.
+  if (view().search.query) history.replaceState(null, "", to);
+  else history.pushState(null, "", to);
+  left = view().address;
+  delete places[left];
+  turn();
+}
+
+box.addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(find, 250);
+});
+addEventListener("popstate", () => clearTimeout(typing));
+$("search").addEventListener("submit", (event) => {
+  event.preventDefault();
+  find();
+  box.blur(); // puts the keyboard away
 });
 // Nothing is asked while the page is out of view, to spare the battery.
 document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : ask()));
