@@ -3,19 +3,23 @@
 //! what it was sent so a test can check the method, address, headers and body.
 //! `script` is the same for a program: a shell script in its place.
 
-use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 /// A shell script `name` in `folder`, a test's own, that runs `body`.
+///
+/// Another program writes it. A file open for writing here would be passed on
+/// to whatever another test's thread starts at that moment, and Linux refuses
+/// to run a file someone still has open for writing ("Text file busy").
 pub fn script(folder: &Path, name: &str, body: &str) -> PathBuf {
     let path = folder.join(name);
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    let write = r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#;
+    let status = Command::new("sh").args(["-c", write, "sh"]).arg(&path).arg(body).status().unwrap();
+    assert!(status.success(), "could not write {}", path.display());
     path
 }
 
