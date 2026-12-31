@@ -55,7 +55,8 @@ covers in and rWalls its thumbnails, and [crates/servers](crates/servers/) asks 
 [crates/agents](crates/agents/) reads rAgents' state file, so rRemote says what
 rServers and rProjects say, [crates/library](crates/library/) reads the vault's
 records and their covers for rLibrary and rRemote, [crates/projects](crates/projects/) finds the projects for rProjects and
-rToday, and [crates/settings](crates/settings/) is
+rToday, [crates/disks](crates/disks/) says how full the disks are for rToday and
+rRemote, and [crates/settings](crates/settings/) is
 where every app but rLauncher, rPDF and rView finds its files and how it reads
 its `config.toml`.
 

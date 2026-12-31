@@ -16,14 +16,14 @@ agents = { path = "../../crates/agents" }
 bitwarden = { path = "../../crates/bitwarden" }
 # Which tasks are due today, and the clock in the header.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# How full the disks are, shared with rRemote.
+disks = { path = "../../crates/disks" }
 # Going to the Code workspace and window when a project is opened.
 hyprland = { path = "../../crates/hyprland" }
 # The projects, their git state and opening one, as rProjects does it.
 projects = { path = "../../crates/projects" }
 # Drawing in the terminal.
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
-# How full the disks are.
-rustix = { version = "1.1.2", features = ["fs"] }
 # HTTPS to Todoist, whose cryptography the program chooses at its start.
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }

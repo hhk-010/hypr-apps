@@ -8,13 +8,13 @@ use std::thread;
 use std::time::Duration;
 
 use bitwarden::secrets::{Secrets, Token};
+use disks::Disk;
 use projects::Project;
 use projects::git::GitState;
 use ratatui::crossterm::event::Event;
 use servers::{Detail, Places, Servers};
 
 use crate::config::Config;
-use crate::disks::{self, Disk};
 use crate::tasks::{self, Source, Tasks};
 
 pub enum News {
@@ -67,7 +67,8 @@ impl Sources {
         };
         let places = Places::of(&servers, &home);
         let ask_servers = move || News::Servers(Box::new(servers::ask(&places, Detail::Line)));
-        let ask_disks = move || News::Disks(disks::read(&config.disks));
+        let folders: Vec<PathBuf> = config.disks.paths.iter().map(|path| settings::expand(path)).collect();
+        let ask_disks = move || News::Disks(disks::read(&folders));
         Sources(vec![
             spawn(ask_tasks, news.clone()),
             spawn(ask_projects, news.clone()),

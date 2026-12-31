@@ -12,8 +12,10 @@ mod markdown;
 mod news;
 mod notify;
 mod paths;
+mod pc;
 mod push;
 mod server;
+mod switches;
 mod vault;
 
 use std::process::ExitCode;
@@ -70,6 +72,8 @@ fn serve() -> ExitCode {
         servers: feed::Servers::new(paths::servers_config_file()),
         projects: feed::Projects::new(paths::projects_config_file()),
         vault: vault::Vault::new(settings::expand(&config.vault.folder), paths::covers_folder()),
+        pc: pc::here(),
+        switches: switches::Switches::new(switches::Programs::default()),
         devices,
         post: Box::new(notify::Https::default()),
     });

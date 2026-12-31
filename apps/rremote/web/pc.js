@@ -1,0 +1,118 @@
+// This PC: what it is at, and the switches. Loaded before app.js, whose
+// helpers it uses once something is drawn. A switch is asked for by its name
+// and a value; what that runs is decided on the PC (switches.rs).
+
+const gigabytes = (bytes) => `${(bytes / 2 ** 30).toFixed(1)} GB`;
+const percent = (fraction) => `${Math.round(fraction * 100)}%`;
+
+// As disks are sold.
+function space(bytes) {
+  const size = bytes / 1e9;
+  return size >= 1000 ? `${(size / 1000).toFixed(1)} TB` : `${size.toFixed(size < 10 ? 1 : 0)} GB`;
+}
+
+function speed(bytes) {
+  return bytes < 1e6 ? `${Math.round(bytes / 1e3)} kB/s` : `${(bytes / 1e6).toFixed(1)} MB/s`;
+}
+
+function lasted(seconds) {
+  const [days, hours, minutes] = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60];
+  return days ? `${days} d ${hours} h` : hours ? `${hours} h ${minutes} min` : `${minutes} min`;
+}
+
+// Full is trouble for a disk, and for memory; a processor may well be busy.
+function meter(name, fraction, says, fills = true) {
+  const level = !fills || fraction < 0.8 ? "" : fraction < 0.9 ? "high" : "full";
+  return make("div", level, make("p", "", make("span", "", name), make("strong", "", percent(fraction))), bar(fraction), says ? make("p", "muted", says) : null);
+}
+
+function drawPc({ processor, memory, graphics, disks, temperatures, down, up, uptime, switches }) {
+  const of = ({ used, total }) => `${gigabytes(used)} of ${gigabytes(total)}`;
+  const facts = [
+    ...temperatures.map(({ name, degrees }) => [name, `${Math.round(degrees)} °C`]),
+    ["Download", speed(down)],
+    ["Upload", speed(up)],
+    ["Running for", lasted(uptime)],
+  ];
+  return [
+    make("ul", "switches", ...drawSwitches(switches)),
+    make("h2", "", "In use"),
+    make("div", "meters",
+      meter("Processor", processor.used, processor.name, false),
+      meter("Memory", memory.total ? memory.used / memory.total : 0, of(memory)),
+      graphics ? meter("Graphics card", graphics.used, graphics.name, false) : null,
+      graphics?.memory.total ? meter("Graphics memory", graphics.memory.used / graphics.memory.total, of(graphics.memory)) : null,
+      ...disks.map(({ path, used, free, size }) => meter(`Disk ${path}`, used, `${space(free)} free of ${space(size)}`))),
+    make("h2", "", "Temperatures and network"),
+    make("dl", "facts", ...facts.flatMap(([name, says]) => [make("dt", "", name), make("dd", "", says)])),
+  ];
+}
+
+async function turnSwitch(name, to, control) {
+  control.disabled = true;
+  refused = null;
+  try {
+    await tell("/api/pc/switch", { switch: name, to });
+  } catch (error) {
+    refused = `That was not switched: ${error.message}`;
+  }
+  holding = false;
+  ask();
+}
+
+// One that this PC does not have, or that does not say what it is at, is left out.
+function drawSwitches({ caffeine, do_not_disturb: quiet, mute, volume, power }) {
+  const row = (name, ...controls) => make("li", "", make("span", "", name), ...controls);
+  const onOff = (name, key, on) => {
+    if (on === null) return null;
+    const button = make("button");
+    button.type = "button";
+    button.setAttribute("role", "switch");
+    button.setAttribute("aria-checked", on);
+    button.setAttribute("aria-label", name);
+    button.addEventListener("click", () => turnSwitch(key, on ? "off" : "on", button));
+    return row(name, button);
+  };
+  return [
+    onOff("Keep awake", "caffeine", caffeine),
+    onOff("Do not disturb", "do_not_disturb", quiet),
+    nightLight(row),
+    onOff("Mute", "mute", mute),
+    volume === null ? null : row("Volume", volumeSlider(volume)),
+    power === null ? null : row("Power", powerChoice(power)),
+  ].filter(Boolean);
+}
+
+// The PC cannot say whether it is on, so it is not shown as if it could.
+function nightLight(row) {
+  const buttons = ["on", "off"].map((to) => {
+    const button = make("button", "", to === "on" ? "On" : "Off");
+    button.type = "button";
+    button.setAttribute("aria-label", `Night light ${to}`);
+    button.addEventListener("click", () => turnSwitch("night_light", to, button));
+    return button;
+  });
+  return row("Night light", make("span", "pair", ...buttons));
+}
+
+function volumeSlider(volume) {
+  const slider = make("input");
+  Object.assign(slider, { type: "range", min: 0, max: 100, step: 5, value: volume });
+  slider.setAttribute("aria-label", "Volume");
+  slider.addEventListener("input", () => (holding = true));
+  // Let go where it was: nothing has changed, so nothing else says it is over.
+  for (const end of ["pointerup", "pointercancel", "blur"]) slider.addEventListener(end, () => (holding = false));
+  slider.addEventListener("change", () => turnSwitch("volume", Number(slider.value), slider));
+  return slider;
+}
+
+function powerChoice(power) {
+  const names = { "power-saver": "Saver", balanced: "Balanced", performance: "Performance" };
+  const select = make("select", "", ...Object.entries(names).map(([value, name]) => new Option(name, value, false, value === power)));
+  select.setAttribute("aria-label", "Power");
+  // The open list belongs to the element, so it must stay.
+  select.addEventListener("focus", () => (holding = true));
+  select.addEventListener("blur", () => (holding = false));
+  select.addEventListener("change", () => turnSwitch("power", select.value, select));
+  return select;
+}

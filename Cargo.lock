@@ -1524,6 +1524,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "disks"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5670,6 +5677,7 @@ dependencies = [
  "agents",
  "base64",
  "chrono",
+ "disks",
  "fake_server",
  "image",
  "library",
@@ -5734,6 +5742,7 @@ dependencies = [
  "agents",
  "bitwarden",
  "chrono",
+ "disks",
  "fake_server",
  "hyprland",
  "projects",

@@ -8,7 +8,8 @@ use projects::git::GitState;
 use servers::Servers;
 use servers::board::{self, STACK_STOPPED, State};
 
-use crate::disks::{self, Disk};
+use disks::Disk;
+
 use crate::open::Target;
 use crate::tasks::{self, Tasks};
 

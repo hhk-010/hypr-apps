@@ -174,3 +174,19 @@ main > .covers > li { padding: 0; border: 0; content-visibility: auto; contain-i
 .covers strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: .375rem; font-weight: 600; }
 .art { position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; padding: .5rem; border-radius: .375rem; background: var(--edge); color: var(--muted); text-align: center; overflow: hidden; }
 .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* The PC: what it is at, and its switches. */
+.meters { display: grid; gap: 1rem; }
+.meters p { display: flex; justify-content: space-between; gap: 1rem; }
+.facts { display: grid; grid-template-columns: 1fr auto; gap: .5rem 1rem; }
+.facts dd { text-align: right; }
+.switches > li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.5rem; padding-block: .25rem; }
+.switches button { margin: 0; }
+.switches select { width: auto; }
+.switches input { flex: 0 1 60%; min-width: 0; min-height: 2.75rem; accent-color: var(--accent); }
+.switches :disabled { opacity: .5; }
+.pair { display: flex; gap: .5rem; }
+.pair button { min-width: 3.5rem; border: 1px solid var(--edge); border-radius: .5rem; }
+[role="switch"] { display: flex; align-items: center; justify-content: flex-end; width: 4rem; }
+[role="switch"]::before { content: ""; width: 2.75rem; height: 1.625rem; border-radius: 1rem; background: radial-gradient(circle at .8125rem, var(--text) .5rem, transparent .5625rem) var(--edge); }
+[role="switch"][aria-checked="true"]::before { background: radial-gradient(circle at 1.9375rem, var(--bar) .5rem, transparent .5625rem) var(--accent); }

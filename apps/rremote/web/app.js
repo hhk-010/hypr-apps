@@ -10,6 +10,7 @@ const PAGES = {
   servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
   projects: { title: "Projects", address: "/api/projects", every: 10000, draw: drawProjects },
   vault: VAULT,
+  pc: { title: "PC", address: "/api/pc", every: 3000, draw: drawPc },
 };
 const SHOWN = 4; // downloads listed before "Show all"
 const LONGEST = 15000; // the slowest honest answer: every server timing out
@@ -19,7 +20,8 @@ const last = {}; // address -> { data, at }
 const places = {}; // address -> how far down it was left
 const opened = new Set(); // servers whose every download is listed
 let problem = null;
-let bellTrouble = null;
+let refused = null; // why the last thing tapped was not done
+let holding = false; // a finger is on a slider, which drawing anew would take away
 let timer;
 let round = 0;
 
@@ -152,6 +154,7 @@ function badge(id, count) {
 }
 
 function draw() {
+  if (holding) return;
   const { name, address, draw: drawn, title, search } = view();
   const seen = last[address];
   $("title").textContent = typeof title === "function" ? title(seen?.data) : title;
@@ -162,7 +165,7 @@ function draw() {
   }
   $("view").replaceChildren(...(seen ? drawn(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
   $("fresh").textContent = seen && problem ? `As of ${seen.at.toLocaleTimeString([], { timeStyle: "short" })}` : "";
-  const says = bellTrouble ?? problem ?? seen?.data.problem;
+  const says = refused ?? problem ?? seen?.data.problem;
   $("trouble").hidden = !says;
   $("trouble").textContent = says ?? "";
   badge("waiting", last[PAGES.now.address]?.data.sessions.filter((session) => session.state === "waiting").length);
@@ -198,7 +201,8 @@ async function ask() {
 let shown = new Set();
 
 function turn() {
-  problem = null;
+  problem = refused = null;
+  holding = false;
   draw();
   const { address } = view();
   shown = new Set(last[address] ? [address] : []);
@@ -303,12 +307,12 @@ async function setUpBell() {
   const show = async () => bell.setAttribute("aria-pressed", Boolean(await worker.pushManager.getSubscription()));
   bell.addEventListener("click", async () => {
     bell.disabled = true;
-    bellTrouble = null;
+    refused = null;
     try {
       const subscription = await worker.pushManager.getSubscription();
       await (subscription ? turnOff(subscription) : turnOn(worker));
     } catch (error) {
-      bellTrouble = `Notifications could not be changed: ${error.message}`;
+      refused = `Notifications could not be changed: ${error.message}`;
     }
     await show();
     bell.disabled = false;

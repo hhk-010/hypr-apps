@@ -13,12 +13,13 @@ home screen like an app:
 - **Vault**: the Obsidian vault, to read. The notes `todo.md` lists as unread, a
   search over names and text, and every note by folder with working `[[links]]`.
   The library is there as rLibrary shows it: covers by kind, status and sort.
+- **PC**: how busy the processor and the NVIDIA graphics card are, memory, disks,
+  temperatures, network speed and uptime, under a few [switches](#the-switches).
 
 The bell at the top turns on notifications for that phone: it buzzes when a
 session has waited for you for 30 seconds, and when a download finishes.
 
-Beyond the bell it only shows things; nothing on the page changes anything on
-the PC. While the page is in view it asks again every few seconds, and out of view it asks nothing.
+Beyond the bell and the switches it only shows things. While the page is in view it asks again every few seconds, and out of view it asks nothing.
 If the PC does not answer, the page still opens, says so, and shows what it last
 heard, with the time.
 
@@ -57,6 +58,20 @@ personal ones included; notes cannot be changed from here. Tables, callouts,
 highlights, checkboxes and SVG drawings are drawn. Mathematics and diagrams
 written as code stay as they are written, and a Base, a canvas, a PDF or a picture
 file is only named, since those need the PC.
+
+## The switches
+
+Keep awake (Noctalia's caffeine), Do Not Disturb, night light, mute, volume and the
+power profile. Each is set to what you tap and never toggled, so a second tap or a
+page left open does not do the opposite. One this PC does not have is left out.
+
+Night light has an On and an Off instead of a state: Noctalia does not say whether
+it is on. They set `nightlight.force` in Noctalia's settings, so it stays that way
+after a restart, until its key on the PC or another tap changes it.
+
+The page can only name a switch and a value from the list in `src/switches.rs`, and
+only rRemote's own page is listened to. Wi-Fi is not on it, as turning that off could
+cut the phone off, and neither are locking and shutting down.
 
 ## Install
 
@@ -115,6 +130,8 @@ listen on another port and tells no real phone.
 | `src/access.rs` | Who is let in, by the host and Tailscale's login header, and whether rRemote's own page sent a change |
 | `src/server.rs` | The requests: the door first, then the page's files (built into the program) or a feed |
 | `src/feed.rs` | `/api/now`, `/api/servers` and `/api/projects`, shaped from `crates/agents`, `crates/servers` and `crates/projects` |
+| `src/pc.rs` | What this PC is doing, from `/proc`, `/sys`, `nvidia-smi` and `crates/disks` |
+| `src/switches.rs` | The switches the page may turn, how each is read and how it is set |
 | `src/news.rs` | What is worth a buzz, and what it says |
 | `src/notify.rs` | The thread that looks for news and sends it |
 | `src/push.rs` | Web push: the encryption, the signature, and the push services it may call |
@@ -122,7 +139,7 @@ listen on another port and tells no real phone.
 | `src/vault.rs` | The vault's notes, links, search and library, read again when they change |
 | `src/markdown.rs` | A note as pieces the page builds, never as HTML |
 | `src/config.rs`, `src/paths.rs` | The config, and where the files are, both through `crates/settings` |
-| `web/app.js`, `web/vault.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
+| `web/app.js`, `web/vault.js`, `web/pc.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
 | `web/worker.js` | Shows the notifications. Keeps the page's files on the phone, never what the PC said |
 
 `icon-192.png` and `icon-512.png` are drawn from `icon.svg`:

@@ -348,9 +348,13 @@ in those crates.
   A request passed on needs `Tailscale-User-Login` to be this PC's own account and the host to be its tailnet name; one
   straight from this PC needs the host `localhost`, so DNS rebinding fails. Never listen on another address: the login
   header is only true because Serve writes it.
-- **It is read-only but for the bell.** `/api/push` and `/api/push/off` are its only POSTs, and each needs
-  `access::is_own_page`: other pages can forge a POST that carries the owner's login, and `Origin` says which page sent
-  it. Any action added later goes behind the same check; everything else stays GET-only.
+- **It is read-only but for the bell and the switches.** `/api/push`, `/api/push/off` and `/api/pc/switch` are its only
+  POSTs, and `answer` lets none through without `access::is_own_page`: other pages can forge a POST that carries the
+  owner's login, and `Origin` says which page sent it. Everything else stays GET-only.
+- **The PC page** reads in `pc.rs` and switches in `switches.rs`. The page sends a `Change`, a switch and a value from its
+  enums, never a command; each is set, never toggled. Caffeine is read from logind's locks. Night light cannot be read,
+  as its key changes only Noctalia's memory; `nightlight.force` in the config overrules that key only when it changes, so
+  it is set to the other value first. `pc.js` holds the page still (`holding`) while a finger is on the slider.
 - **Notifications** are web push. `notify.rs`'s thread looks at rAgents' state file and qBittorrent's completed torrents
   (`servers::finished`) only while a phone is subscribed; `news.rs` is pure and decides what buzzes; `push.rs` encrypts
   (RFC 8291, on ring) and signs, and calls only the push services it lists, since the address comes from the page.

@@ -1,7 +1,7 @@
 //! The HTTP side: each request through the door (`access`), then the page's
-//! files, which are part of the program, or a feed. The one thing a page can
-//! change is whether its phone gets notifications (`/api/push`), a POST that
-//! only rRemote's own page may send. Nothing here changes anything else.
+//! files, which are part of the program, or a feed. What a page can change is
+//! whether its phone gets notifications (`/api/push`) and the switches listed in
+//! `switches`, each a POST that only rRemote's own page may send.
 
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
@@ -15,7 +15,9 @@ use crate::devices::Devices;
 use crate::feed;
 use crate::news::Notice;
 use crate::notify::{self, Post};
+use crate::pc::{Pc, Watcher};
 use crate::push::Subscription;
+use crate::switches::{self, Switches};
 use crate::vault::Vault;
 
 /// Requests answered at once. Asking the servers can take a few seconds, as
@@ -35,10 +37,11 @@ const POLICY: &str =
 type Reply = Response<Cursor<Vec<u8>>>;
 
 /// The page's files: address, type, contents.
-const FILES: [(&str, &str, &[u8]); 9] = [
+const FILES: [(&str, &str, &[u8]); 10] = [
     ("/", "text/html; charset=utf-8", include_bytes!("../web/index.html")),
     ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app.js")),
     ("/vault.js", "text/javascript; charset=utf-8", include_bytes!("../web/vault.js")),
+    ("/pc.js", "text/javascript; charset=utf-8", include_bytes!("../web/pc.js")),
     ("/style.css", "text/css; charset=utf-8", include_bytes!("../web/style.css")),
     ("/worker.js", "text/javascript; charset=utf-8", include_bytes!("../web/worker.js")),
     ("/manifest.webmanifest", "application/manifest+json", include_bytes!("../web/manifest.webmanifest")),
@@ -53,6 +56,8 @@ pub struct Remote {
     pub servers: feed::Servers,
     pub projects: feed::Projects,
     pub vault: Vault,
+    pub pc: Watcher,
+    pub switches: Switches,
     pub devices: Devices,
     pub post: Box<dyn Post>,
 }
@@ -61,6 +66,14 @@ pub struct Remote {
 #[derive(serde::Serialize)]
 struct Push {
     key: String,
+}
+
+/// The PC page.
+#[derive(serde::Serialize)]
+struct Here {
+    #[serde(flatten)]
+    pc: Pc,
+    switches: switches::State,
 }
 
 /// A phone whose bell was turned off.
@@ -95,14 +108,17 @@ impl Remote {
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         match (request.method(), path) {
             (Method::Get | Method::Head, path) => self.show(path, &Query::read(query)),
-            (Method::Post, "/api/push" | "/api/push/off") if !access::is_own_page(&sender) => {
-                text(403, "Only rRemote's own page can turn notifications on or off.")
+            (Method::Post, _) if !access::is_own_page(&sender) => {
+                text(403, "Only rRemote's own page can change something.")
             }
             (Method::Post, "/api/push") => done(read(request).and_then(|phone| self.subscribe(phone))),
             (Method::Post, "/api/push/off") => done(
                 read(request)
                     .and_then(|Off { endpoint }| self.devices.forget(&endpoint).map_err(|problem| (500, problem))),
             ),
+            (Method::Post, "/api/pc/switch") => {
+                done(read(request).and_then(|change| self.switches.set(change).map_err(|problem| (500, problem))))
+            }
             _ => text(405, "rRemote only shows this."),
         }
     }
@@ -128,6 +144,7 @@ impl Remote {
             "/api/now" => json(&feed::now(&self.state_file)),
             "/api/servers" => json(&self.servers.board()),
             "/api/projects" => json(&self.projects.list()),
+            "/api/pc" => json(&Here { pc: self.pc.look(), switches: self.switches.state() }),
             "/api/vault/home" => json(&self.vault.home()),
             "/api/vault/find" => json(&self.vault.search(query.get("q"))),
             "/api/vault/folder" => found(self.vault.folder(query.get("path"))),
@@ -253,6 +270,7 @@ mod tests {
     use super::*;
     use crate::notify::tests::{Recorder, remote};
     use crate::push::tests::phone;
+    use crate::switches::tests::log;
 
     fn start() -> (tempfile::TempDir, u16) {
         let (folder, port, _) = start_with(&Recorder::answering(201));
@@ -315,6 +333,7 @@ mod tests {
             "/api/servers",
             "/api/push",
             "/api/projects",
+            "/api/pc",
             "/api/vault/home",
             "/api/vault/find?q=a",
             "/nothing",
@@ -400,6 +419,34 @@ mod tests {
         assert_eq!(post(port, "/api/now", &format!("{HERE}Origin: http://localhost\r\n"), "").0, 405);
         assert_eq!(ask(port, "DELETE", "/api/push", HERE).0, 405);
         assert_eq!(ask(port, "GET", "/../config.toml", HERE).0, 404);
+    }
+
+    #[test]
+    fn another_page_cannot_turn_a_switch() {
+        let (folder, port) = start();
+        let on = r#"{"switch": "caffeine", "to": "on"}"#;
+        let friend = PHONE.replace("me@", "friend@");
+        for headers in [
+            PHONE.to_owned(),
+            format!("{PHONE}Origin: https://evil.example\r\n"),
+            format!("{friend}Origin: https://pc.tail1.ts.net\r\n"),
+            format!("{HERE}Origin: http://localhost:3000\r\n"),
+        ] {
+            assert_eq!(post(port, "/api/pc/switch", &headers, on).0, 403, "{headers}");
+        }
+        assert_eq!(ask(port, "GET", "/api/pc/switch", PHONE).0, 404);
+        assert_eq!(log(folder.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn my_phone_turns_a_switch() {
+        let (folder, port) = start();
+        let page = format!("{PHONE}Origin: https://pc.tail1.ts.net\r\n");
+        assert_eq!(post(port, "/api/pc/switch", &page, r#"{"switch": "wifi", "to": "off"}"#).0, 400);
+        assert_eq!(post(port, "/api/pc/switch", &page, r#"{"switch": "caffeine", "to": "on"}"#).0, 204);
+        assert_eq!(log(folder.path()), ["noctalia msg caffeine-enable"]);
+        let (status, answer) = ask(port, "GET", "/api/pc", PHONE);
+        assert!(status == 200 && answer.contains(r#""do_not_disturb":true"#), "{answer}");
     }
 
     #[test]

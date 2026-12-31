@@ -1,9 +1,8 @@
-//! How full the disks are, counted as `df` counts: what only root may use is
+//! How full the disks are, for rToday and rRemote, counted as `df` counts: what only root may use is
 //! neither free nor in the percentage.
 
 use std::fs;
-
-use crate::config::Disks;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Disk {
@@ -14,11 +13,12 @@ pub struct Disk {
     pub used: f64,
 }
 
-pub fn read(config: &Disks) -> Vec<Disk> {
-    let paths = if config.paths.is_empty() {
+/// The disks that hold `paths`, or every mounted one but the boot partition.
+pub fn read(paths: &[PathBuf]) -> Vec<Disk> {
+    let paths = if paths.is_empty() {
         mounted(&fs::read_to_string("/proc/self/mounts").unwrap_or_default())
     } else {
-        config.paths.iter().map(|path| settings::expand(path).to_string_lossy().into_owned()).collect()
+        paths.iter().map(|path| path.to_string_lossy().into_owned()).collect()
     };
     paths.into_iter().filter_map(disk).collect()
 }
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn the_root_disk_is_read_and_a_missing_folder_left_out() {
-        let disks = read(&Disks { paths: vec!["/".into(), "/nowhere/at/all".into()] });
+        let disks = read(&["/".into(), "/nowhere/at/all".into()]);
         assert_eq!(disks.len(), 1);
         assert!(disks[0].size > disks[0].free && (0.0..=1.0).contains(&disks[0].used));
     }

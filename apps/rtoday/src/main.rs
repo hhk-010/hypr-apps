@@ -6,7 +6,6 @@
 mod app;
 mod config;
 mod day;
-mod disks;
 mod draw;
 mod open;
 mod paths;

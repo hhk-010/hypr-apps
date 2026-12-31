@@ -188,6 +188,8 @@ pub mod tests {
             servers: Servers::new(folder.path().join("rServers.toml")),
             projects: Projects::new(folder.path().join("rProjects.toml")),
             vault: Vault::new(folder.path().join("vault"), folder.path().join("covers")),
+            pc: crate::pc::Watcher::new(folder.path().to_owned(), "false".into()),
+            switches: crate::switches::tests::switches(folder.path()),
             devices: Devices::open(folder.path().join("push.json")).0,
             post: Box::new(recorder.clone()),
         }

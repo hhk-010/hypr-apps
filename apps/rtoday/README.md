@@ -78,7 +78,7 @@ touches the real ones.
 | `src/app.rs` | The cursor, the search and what each key does; pure |
 | `src/draw.rs` | The screen, with `ratatui` |
 | `src/tasks.rs` | Asking Todoist, the kept copy, and how a due date is said |
-| `src/disks.rs` | Which disks are mounted and how full they are, counted as `df` counts |
+| `crates/disks` | Which disks are mounted and how full they are, counted as `df` counts |
 | `src/open.rs` | What `Enter` runs |
 | `src/config.rs`, `src/paths.rs` | The config and where the files are, through `crates/settings` |
 

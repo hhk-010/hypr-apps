@@ -16,6 +16,8 @@ agents = { path = "../../crates/agents" }
 base64 = "0.23.1"
 # When a limit resets, in local time.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# How full the disks are, as rToday counts it.
+disks = { path = "../../crates/disks" }
 # The library's covers, sent smaller than they are kept.
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 # The library's records and covers, as rLibrary reads them.
