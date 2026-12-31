@@ -133,7 +133,7 @@ impl Viewer {
             generation: 0,
             pages: Vec::new(),
             rotation: Rotation::default(),
-            zoom: Zoom::FitWidth,
+            zoom: Zoom::FitPage,
             dark: false,
             fullscreen: false,
             offset: Vec2::ZERO,
@@ -170,7 +170,7 @@ impl Viewer {
             self.offset = Vec2::ZERO;
             self.last_frame = None;
             self.rotation = Rotation::default();
-            self.zoom = Zoom::FitWidth;
+            self.zoom = Zoom::FitPage;
             self.reload_anchor = None;
         }
         self.generation += 1;

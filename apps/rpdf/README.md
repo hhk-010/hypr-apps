@@ -89,7 +89,7 @@ A number typed first repeats a key or names a page: `5j` scrolls five steps,
 | `12G`, `12gg` or `:12` then `Enter`        | Page 12                                        |
 | `+` or `=`, `-`                            | Zoom in, out                                   |
 | `s`                                        | Fit the page width to the window               |
-| `a`                                        | Fit the whole page in the window               |
+| `a`                                        | Fit the whole page in the window (the default) |
 | `r`                                        | Turn the pages a quarter turn clockwise        |
 | `i`                                        | Dark pages: colours inverted, for night reading |
 | `/` then text then `Enter`                 | Search forwards                                |
