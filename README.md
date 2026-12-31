@@ -14,7 +14,7 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rLibrary](apps/rlibrary/)   | Obsidian Bases       | The vault's anime, manga, books, games, movies and series |
 | [rAgents](apps/ragents/)     | Claude Code scripts  | What each Claude Code session does, and the limits  |
 | [rDictate](apps/rdictate/)   | The dictate script   | Hold a key, talk, and it is typed                   |
-| [rServers](apps/rservers/)   | media-stack's status | The servers, Sunshine and the download stack        |
+| [rServers](apps/rservers/)   | media-stack's status | The servers, Moonshine and the download stack       |
 | [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state and Claude Code sessions  |
 | [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |

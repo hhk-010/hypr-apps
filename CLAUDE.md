@@ -314,11 +314,11 @@ through `resident::popup`, as rTasks' does, and the `Resident` it returns is hel
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 
 - **rServers** (`apps/rservers`): `crates/servers`, shared with rRemote, asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
-  CLI, Jellyfin and its clients, Sunshine's game-stream port and its user unit, Gluetun's control server,
+  CLI, Jellyfin and its clients, Moonshine's game-stream port and its system unit, Gluetun's control server,
   qBittorrent's web API, `/ping` and the queues of Sonarr and Radarr, whose API keys come from their `config.xml`).
   `rServers --status` prints `servers.py`'s line byte for byte (`status.rs` writes as Python's `json.dumps`), so the
-  bar runs it; a test pins it and an ignored one runs `servers.py` beside it. Keys run `media-stack` and Sunshine's
-  unit commands on a thread (`jobs.rs`, `worker.rs`), showing their lines; closing the window during one gives up the
+  bar runs it, and a test pins it; `moonshine` stands where `servers.py` had Sunshine. Keys run `media-stack` and Moonshine's
+  unit commands (polkit asks for the password) on a thread (`jobs.rs`, `worker.rs`), showing their lines; closing the window during one gives up the
   socket and waits for it to finish, since `media-stack` writes into a pipe only rServers reads. One copy per home.
 - **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`crates/projects`, shared with rToday), each read through the
   git CLI on a pool of threads (`pool.rs`, `git.rs`) with a time limit, `--no-optional-locks` and

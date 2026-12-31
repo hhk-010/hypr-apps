@@ -86,7 +86,7 @@ cat >"$entry" <<ENTRY
 Type=Application
 Name=$name
 GenericName=Servers
-Comment=Tailscale, Jellyfin, Sunshine and the download stack, with their state
+Comment=Tailscale, Jellyfin, Moonshine and the download stack, with their state
 Exec=$exec_program
 Terminal=false
 Categories=Network;System;Monitor;

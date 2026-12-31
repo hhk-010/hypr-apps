@@ -8,7 +8,7 @@
 //! - Tailscale answers through its CLI.
 //! - Jellyfin is asked for its public info on its port; its clients are the
 //!   other machines holding a connection to that port.
-//! - Sunshine's game-stream port tells anyone, paired or not, whether a stream
+//! - Moonshine's game-stream port tells anyone, paired or not, whether a stream
 //!   is running.
 //! - `qbittorrent` stands for the download stack (media-stack), wanted where
 //!   its user unit is enabled or Gluetun answers. Gluetun's control server says
@@ -58,8 +58,8 @@ pub struct Places {
     pub tailscale_unit: String,
     pub jellyfin_unit: String,
     pub jellyfin_port: u16,
-    pub sunshine_unit: String,
-    pub sunshine_port: u16,
+    pub moonshine_unit: String,
+    pub moonshine_port: u16,
     pub stack_unit: String,
     /// Addresses, such as `http://127.0.0.1:8000`.
     pub gluetun: String,
@@ -80,8 +80,8 @@ impl Places {
             tailscale_unit: config.tailscale.unit.clone(),
             jellyfin_unit: config.jellyfin.unit.clone(),
             jellyfin_port: config.jellyfin.port,
-            sunshine_unit: config.sunshine.unit.clone(),
-            sunshine_port: config.sunshine.port,
+            moonshine_unit: config.moonshine.unit_name(),
+            moonshine_port: config.moonshine.port,
             stack_unit: stack.unit.clone(),
             gluetun: local(stack.gluetun_port),
             qbittorrent: local(stack.qbittorrent_port),
@@ -107,7 +107,7 @@ pub enum Detail {
 pub struct Servers {
     pub tailscale: Tailscale,
     pub jellyfin: Jellyfin,
-    pub sunshine: Sunshine,
+    pub moonshine: Moonshine,
     pub qbittorrent: Downloads,
 }
 
@@ -160,17 +160,17 @@ pub struct JellyfinInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Sunshine {
+pub struct Moonshine {
     #[serde(flatten)]
     pub unit: Unit,
     #[serde(rename = "webPort")]
     pub web_port: u32,
     #[serde(flatten)]
-    pub answer: Option<SunshineAnswer>,
+    pub answer: Option<MoonshineAnswer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct SunshineAnswer {
+pub struct MoonshineAnswer {
     pub responding: bool,
     pub streaming: bool,
 }
@@ -260,21 +260,23 @@ const PANICKED: &str = "a server's thread panicked";
 pub fn ask(places: &Places, detail: Detail) -> Servers {
     let http = Http::default();
     let (system, user) = thread::scope(|scope| {
-        let system =
-            scope.spawn(|| units(&places.tools.systemctl, &[&places.tailscale_unit, &places.jellyfin_unit], false));
-        let user = units(&places.tools.systemctl, &[&places.sunshine_unit, &places.stack_unit], true);
+        let system = scope.spawn(|| {
+            let names = [places.tailscale_unit.as_str(), &places.jellyfin_unit, &places.moonshine_unit];
+            units(&places.tools.systemctl, &names, false)
+        });
+        let user = units(&places.tools.systemctl, &[&places.stack_unit], true);
         (system.join().expect(PANICKED), user)
     });
     let unit = |units: &[Unit], at: usize| units.get(at).copied().unwrap_or_default();
     thread::scope(|scope| {
         let tailscale = scope.spawn(|| tailscale(places, unit(&system, 0)));
         let jellyfin = scope.spawn(|| jellyfin(places, &http, unit(&system, 1)));
-        let sunshine = scope.spawn(|| sunshine(places, &http, unit(&user, 0)));
-        let qbittorrent = downloads(places, &http, unit(&user, 1), detail);
+        let moonshine = scope.spawn(|| moonshine(places, &http, unit(&system, 2)));
+        let qbittorrent = downloads(places, &http, unit(&user, 0), detail);
         Servers {
             tailscale: tailscale.join().expect(PANICKED),
             jellyfin: jellyfin.join().expect(PANICKED),
-            sunshine: sunshine.join().expect(PANICKED),
+            moonshine: moonshine.join().expect(PANICKED),
             qbittorrent,
         }
     })
@@ -375,20 +377,20 @@ pub fn count_clients(output: &str) -> usize {
     hosts.len()
 }
 
-fn sunshine(places: &Places, http: &Http, unit: Unit) -> Sunshine {
-    let port = places.sunshine_port;
+fn moonshine(places: &Places, http: &Http, unit: Unit) -> Moonshine {
+    let port = places.moonshine_port;
     let answer = unit.running.then(|| {
         let raw = http.text(&format!("http://127.0.0.1:{port}/serverinfo"), None);
         let state = raw.as_deref().and_then(server_state);
-        SunshineAnswer {
+        MoonshineAnswer {
             responding: state.is_some(),
-            streaming: state.flatten().as_deref() == Some("SUNSHINE_SERVER_BUSY"),
+            streaming: state.flatten().as_deref() == Some("MOONSHINE_SERVER_BUSY"),
         }
     });
-    Sunshine { unit, web_port: u32::from(port) + 1, answer }
+    Moonshine { unit, web_port: u32::from(port) + 1, answer }
 }
 
-/// Sunshine's `/serverinfo` is XML: `None` if it is not well formed, as
+/// Moonshine's `/serverinfo` is XML: `None` if it is not well formed, as
 /// servers.py's `ElementTree` refuses it, else the text of the root's own
 /// `<state>` child (`findtext("state")` looks no deeper), if it has one.
 pub fn server_state(xml: &str) -> Option<Option<String>> {
@@ -630,9 +632,9 @@ mod tests {
     }
 
     #[test]
-    fn sunshine_streams_while_its_state_is_busy() {
-        let busy = r#"<?xml version="1.0" encoding="utf-8"?><root status_code="200"><state>SUNSHINE_SERVER_BUSY</state></root>"#;
-        assert_eq!(server_state(busy), Some(Some("SUNSHINE_SERVER_BUSY".into())));
+    fn moonshine_streams_while_its_state_is_busy() {
+        let busy = r#"<?xml version="1.0" encoding="utf-8"?><root status_code="200"><state>MOONSHINE_SERVER_BUSY</state></root>"#;
+        assert_eq!(server_state(busy), Some(Some("MOONSHINE_SERVER_BUSY".into())));
         assert_eq!(server_state("<root></root>"), Some(None));
         assert_eq!(server_state("not xml"), None);
     }
@@ -640,9 +642,9 @@ mod tests {
     /// servers.py's ElementTree refuses XML that is not well formed, and its
     /// `findtext` reads only the root's own children.
     #[test]
-    fn sunshine_is_read_as_servers_py_reads_it() {
+    fn moonshine_is_read_as_servers_py_reads_it() {
         assert_eq!(server_state("<html><body>oops</html>"), None);
-        assert_eq!(server_state("<root><x><state>SUNSHINE_SERVER_BUSY</state></x></root>"), Some(None));
+        assert_eq!(server_state("<root><x><state>MOONSHINE_SERVER_BUSY</state></x></root>"), Some(None));
         assert_eq!(server_state("<root><state/></root>"), Some(Some(String::new())));
         assert_eq!(server_state(""), None);
     }
@@ -678,8 +680,8 @@ mod tests {
             tailscale_unit: "tailscaled.service".into(),
             jellyfin_unit: "jellyfin.service".into(),
             jellyfin_port: FakeServer::closed_port(),
-            sunshine_unit: "sunshine.service".into(),
-            sunshine_port: FakeServer::closed_port(),
+            moonshine_unit: "moonshine@me.service".into(),
+            moonshine_port: FakeServer::closed_port(),
             stack_unit: "media-stack.service".into(),
             gluetun: closed.clone(),
             qbittorrent: closed.clone(),
@@ -700,7 +702,7 @@ mod tests {
         let servers = ask(&places(folder.path(), "exit 0"), Detail::Full);
         assert_eq!(servers.tailscale, Tailscale { unit: Unit::default(), answer: None });
         assert_eq!(servers.jellyfin.answer, None);
-        assert_eq!(servers.sunshine.answer, None);
+        assert_eq!(servers.moonshine.answer, None);
         assert!(!servers.qbittorrent.wanted && !servers.qbittorrent.responding);
     }
 
@@ -715,8 +717,8 @@ mod tests {
         assert_eq!(
             calls,
             [
-                "--user show --property=LoadState,UnitFileState,ActiveState sunshine.service media-stack.service",
-                "show --property=LoadState,UnitFileState,ActiveState tailscaled.service jellyfin.service",
+                "--user show --property=LoadState,UnitFileState,ActiveState media-stack.service",
+                "show --property=LoadState,UnitFileState,ActiveState tailscaled.service jellyfin.service moonshine@me.service",
             ]
         );
     }
@@ -762,7 +764,7 @@ mod tests {
         assert_eq!((tailscale.name.as_str(), tailscale.online, tailscale.peers), ("pc.ts.net", 1, 1));
         let jellyfin_info = servers.jellyfin.answer.unwrap().info.unwrap();
         assert_eq!((jellyfin_info.version, jellyfin_info.clients), (json!("10.11.0"), 1));
-        assert_eq!(servers.sunshine.answer, Some(SunshineAnswer { responding: false, streaming: false }));
+        assert_eq!(servers.moonshine.answer, Some(MoonshineAnswer { responding: false, streaming: false }));
         let stack = servers.qbittorrent;
         let answer = stack.answer.unwrap();
         assert_eq!((answer.vpn, answer.port, answer.downloading), (json!("running"), json!(51413), 1));

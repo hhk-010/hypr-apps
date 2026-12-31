@@ -3,15 +3,16 @@
 The servers this PC runs and the download stack, in one popup with Vim keys.
 Each server is a row with its state, and under qBittorrent, Sonarr and Radarr
 what each is doing: the downloads with their progress, speed and time left, and
-the queues. Keys start, stop, restart and check the stack and Sunshine, and
+the queues. Keys start, stop, restart and check the stack and Moonshine, and
 Enter opens a server's page. It replaces `media-stack status` and `check` read
 in a terminal, the bar's server icons as the only view of the servers, and
 opening each page by its own key.
 
 `rServers --status` prints the one line of JSON the dotfiles' `servers.py`
 printed for the bar's server icons, byte for byte: the same keys in the same
-order, with the same meaning. The bar's `status.luau` can run it instead of
-`servers.py`, and `server.luau` draws the same icons from it.
+order, with the same meaning, but `moonshine` where it had Sunshine. The bar's
+`status.luau` can run it instead of `servers.py`, and `server.luau` draws the
+same icons from it.
 
 One copy runs per home. Starting `rServers` again (a click on a bar icon, the
 app menu) hands the start to the running copy through
@@ -67,7 +68,7 @@ faintly, as not run here.
 |-----|---------------|-------|
 | Tailscale | `tailscale status --json`, while `tailscaled.service` runs | connected, signed out or off; its name, address and how many devices are online |
 | Jellyfin | `/System/Info/Public` on its port; `ss` for the other machines holding a connection to it | serving, and how many clients watch; its name and version |
-| Sunshine | its user unit; `/serverinfo` on the game-stream port, which tells anyone whether a stream runs | ready or streaming; its page, one port up |
+| Moonshine | its system unit; `/serverinfo` on the game-stream port, which tells anyone whether a stream runs | ready or streaming; its page, one port up |
 | Gluetun | its control server: `/v1/vpn/status`, `/v1/publicip/ip`, `/v1/portforward` | the tunnel, the public address and its country, the forwarded port |
 | qBittorrent | `/api/v2/transfer/info` and the downloading torrents | whether peers can reach it, and each download with its progress, speed and time left |
 | Sonarr, Radarr | `/ping`, then `/api/v3/queue` | the queue, each entry with its progress, time left and any warning |
@@ -105,7 +106,7 @@ A hidden window asks nothing on the schedule: nobody sees it, and the bar runs
 | Ctrl+`d` / Ctrl+`u`, Page Down / Up | Half a screen down / up |
 | `gg` / `G`, Home / End | First / last row; `3G` or `3gg` the third |
 | Enter, `o`, double click | Open the server's page (see below) |
-| `s` / `S` / `R` | Start / stop / restart: `media-stack` on the download stack's rows, Sunshine's user unit on its row |
+| `s` / `S` / `R` | Start / stop / restart: `media-stack` on the download stack's rows, Moonshine's unit on its row, once polkit has the password |
 | `c` | `media-stack check`: the stack goes out through the VPN, and nowhere while the tunnel is down |
 | Ctrl+`c` | Stop the command running, with what it started |
 | `r` | Ask every server now |
@@ -127,7 +128,7 @@ a process group of its own: Ctrl+`c` stops it, and so do fifteen minutes, which
 only a stuck one (a wedged Docker daemon) takes. Tailscale and Jellyfin are system services, which
 need root, so their rows leave starting and stopping to a terminal.
 
-Enter opens Jellyfin's, Sunshine's
+Enter opens Jellyfin's, Moonshine's
 and the stack's pages as Chrome app windows on the Web workspace, the window
 if it is open (the one used last), else started there; Tailscale's admin
 console in the browser. The popup hides first, so the page is not opened behind
@@ -159,8 +160,8 @@ why on stderr.
 | `tailscale.page` | `https://login.tailscale.com/admin/machines` | What Enter opens on Tailscale's row |
 | `jellyfin.unit` | `jellyfin.service` | Jellyfin's system unit |
 | `jellyfin.port` | `8096` | Its public info and its page, `/web/` |
-| `sunshine.unit` | `app-dev.lizardbyte.app.Sunshine.service` | Sunshine's user unit, which `s`, `S` and `R` run |
-| `sunshine.port` | `47989` | The game-stream port; the page is one up |
+| `moonshine.unit` | `moonshine@%u.service` | Moonshine's system unit, which `s`, `S` and `R` run; `%u` is your user name |
+| `moonshine.port` | `47989` | The game-stream port; the page is one up |
 | `stack.unit` | `media-stack.service` | The download stack's user unit |
 | `stack.command` | `~/.local/bin/media-stack` | What `s`, `S`, `R` and `c` run on the stack's rows |
 | `stack.settings` | `~/.local/share/media-stack` | Where Sonarr's and Radarr's `config.xml`, with their API keys, are |
@@ -198,10 +199,7 @@ What rRemote shows too is in `crates/servers`:
 Jellyfin, Gluetun, qBittorrent and the others, and `systemctl`, `tailscale`,
 `ss` and `media-stack` are scripts written into each test's temporary folder.
 Opening a page is tested against `hyprland::fake::FakeHyprland`. The `--status`
-line is pinned against what `servers.py` prints for the same answers; the
-ignored test `the_line_is_the_one_servers_py_prints_when_nothing_runs` runs
-the dotfiles' `servers.py` itself (it looks for `linux-dotfiles` beside this
-repository or in the home folder).
+line is pinned against what `servers.py` printed for the same answers.
 
 The real window runs under a headless sway as rTasks' does, with Mesa's
 lavapipe for Vulkan, `grim` for screenshots and `wtype` for keys (all of a

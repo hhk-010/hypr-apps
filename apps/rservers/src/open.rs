@@ -1,5 +1,5 @@
 //! Opening a server's page:
-//! Jellyfin's, Sunshine's and the download stack's pages are Chrome app
+//! Jellyfin's, Moonshine's and the download stack's pages are Chrome app
 //! windows on the Web workspace, each with a window class of its own (Chrome
 //! names it after the address's host and path, never its port, so the stack's
 //! pages are under names of their own in `.localhost`). The window is focused
@@ -35,8 +35,8 @@ pub fn page_of(server: Server, config: &Config) -> Option<Page> {
             address: format!("http://localhost:{}/web/", config.jellyfin.port),
             window: Some("chrome-localhost__web_-".to_owned()),
         },
-        Server::Sunshine => Page {
-            address: format!("https://localhost:{}/", u32::from(config.sunshine.port) + 1),
+        Server::Moonshine => Page {
+            address: format!("http://localhost:{}/", u32::from(config.moonshine.port) + 1),
             window: Some("chrome-localhost__-".to_owned()),
         },
         Server::Gluetun => return None,
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn every_server_but_gluetun_has_the_page_the_bar_opens() {
         let config = Config::default();
-        assert_eq!(page_of(Server::Sunshine, &config).unwrap().address, "https://localhost:47990/");
+        assert_eq!(page_of(Server::Moonshine, &config).unwrap().address, "http://localhost:47990/");
         assert_eq!(page_of(Server::Jellyfin, &config).unwrap().address, "http://localhost:8096/web/");
         assert_eq!(
             page_of(Server::Sonarr, &config),

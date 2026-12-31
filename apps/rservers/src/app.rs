@@ -528,7 +528,7 @@ impl ServerWindow {
         match shown.get(self.cursor).map(|row| row.server) {
             None => Hints::Empty,
             Some(server) if server.in_stack() => Hints::Stack,
-            Some(Server::Sunshine) => Hints::Sunshine,
+            Some(Server::Moonshine) => Hints::Moonshine,
             Some(_) => Hints::Other,
         }
     }

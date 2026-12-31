@@ -2,7 +2,7 @@
 name = "rservers"
 version = "0.1.0"
 edition = "2024"
-description = "The media stack and the servers in one popup: Tailscale, Jellyfin, Sunshine and the download stack."
+description = "The media stack and the servers in one popup: Tailscale, Jellyfin, Moonshine and the download stack."
 
 # The program keeps the capital S of its name; the package follows Cargo's lowercase rule.
 [[bin]]

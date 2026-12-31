@@ -14,7 +14,7 @@ pub struct Config {
     pub asking: Asking,
     pub tailscale: Tailscale,
     pub jellyfin: Jellyfin,
-    pub sunshine: Sunshine,
+    pub moonshine: Moonshine,
     pub stack: Stack,
     pub pages: Pages,
 }
@@ -41,7 +41,7 @@ pub struct Jellyfin {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Sunshine {
+pub struct Moonshine {
     pub unit: String,
     pub port: u16,
 }
@@ -92,9 +92,17 @@ impl Default for Jellyfin {
     }
 }
 
-impl Default for Sunshine {
+impl Default for Moonshine {
     fn default() -> Self {
-        Self { unit: "app-dev.lizardbyte.app.Sunshine.service".to_owned(), port: 47989 }
+        Self { unit: "moonshine@%u.service".to_owned(), port: 47989 }
+    }
+}
+
+impl Moonshine {
+    /// The unit with `%u` as this user's name: Moonshine's is a template, one
+    /// instance per user.
+    pub fn unit_name(&self) -> String {
+        self.unit.replace("%u", &std::env::var("USER").unwrap_or_default())
     }
 }
 
@@ -157,6 +165,14 @@ mod tests {
         assert_eq!(config, Config::default());
         let problem = problem.unwrap();
         assert!(problem.starts_with("config.toml: line 2:") && problem.contains("prot"), "{problem}");
+    }
+
+    #[test]
+    fn moonshines_unit_is_this_users_own() {
+        let user = std::env::var("USER").unwrap_or_default();
+        assert_eq!(Moonshine::default().unit_name(), format!("moonshine@{user}.service"));
+        let fixed = Moonshine { unit: "moonshine.service".to_owned(), ..Moonshine::default() };
+        assert_eq!(fixed.unit_name(), "moonshine.service");
     }
 
     #[test]

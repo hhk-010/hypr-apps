@@ -59,10 +59,7 @@ impl Formatter for PythonFormatter {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-    use std::process::Command;
-
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
     use servers::*;
@@ -71,7 +68,7 @@ mod tests {
         Servers {
             tailscale: Tailscale { unit: Unit::default(), answer: None },
             jellyfin: Jellyfin { unit: Unit::default(), port: 8096, answer: None },
-            sunshine: Sunshine { unit: Unit::default(), web_port: 47990, answer: None },
+            moonshine: Moonshine { unit: Unit::default(), web_port: 47990, answer: None },
             qbittorrent: Downloads {
                 wanted: false,
                 running: false,
@@ -103,10 +100,10 @@ mod tests {
                     info: Some(JellyfinInfo { version: json!("10.11.5"), server: json!("Café"), clients: 1 }),
                 }),
             },
-            sunshine: Sunshine {
+            moonshine: Moonshine {
                 unit: running,
                 web_port: 47990,
-                answer: Some(SunshineAnswer { responding: true, streaming: false }),
+                answer: Some(MoonshineAnswer { responding: true, streaming: false }),
             },
             qbittorrent: Downloads {
                 wanted: true,
@@ -133,14 +130,14 @@ mod tests {
     fn the_line_has_servers_pys_keys_in_its_order() {
         assert_eq!(
             line(&off()),
-            r#"{"tailscale": {"wanted": false, "running": false}, "jellyfin": {"wanted": false, "running": false, "port": 8096}, "sunshine": {"wanted": false, "running": false, "webPort": 47990}, "qbittorrent": {"wanted": false, "running": false, "responding": false}}"#
+            r#"{"tailscale": {"wanted": false, "running": false}, "jellyfin": {"wanted": false, "running": false, "port": 8096}, "moonshine": {"wanted": false, "running": false, "webPort": 47990}, "qbittorrent": {"wanted": false, "running": false, "responding": false}}"#
         );
         assert_eq!(
             line(&on()),
             concat!(
                 r#"{"tailscale": {"wanted": true, "running": true, "backend": "Running", "name": "desktop.tail1234.ts.net", "address": "100.64.0.1", "peers": 4, "online": 2}, "#,
                 r#""jellyfin": {"wanted": true, "running": true, "port": 8096, "responding": true, "version": "10.11.5", "server": "Caf\u00e9", "clients": 1}, "#,
-                r#""sunshine": {"wanted": true, "running": true, "webPort": 47990, "responding": true, "streaming": false}, "#,
+                r#""moonshine": {"wanted": true, "running": true, "webPort": 47990, "responding": true, "streaming": false}, "#,
                 r#""qbittorrent": {"wanted": true, "running": true, "responding": true, "vpn": "running", "address": "185.107.56.1", "country": "Netherlands", "port": 51820, "qbittorrent": true, "connection": "connected", "downloading": 2, "apps": {"sonarr": true, "radarr": true, "prowlarr": false}}}"#,
             )
         );
@@ -151,10 +148,10 @@ mod tests {
         let mut servers = off();
         servers.jellyfin.unit = Unit { wanted: true, running: true };
         servers.jellyfin.answer = Some(JellyfinAnswer { responding: false, info: None });
-        servers.sunshine.unit = Unit { wanted: true, running: false };
+        servers.moonshine.unit = Unit { wanted: true, running: false };
         let line = line(&servers);
         assert!(line.contains(r#""jellyfin": {"wanted": true, "running": true, "port": 8096, "responding": false}"#));
-        assert!(line.contains(r#""sunshine": {"wanted": true, "running": false, "webPort": 47990}"#));
+        assert!(line.contains(r#""moonshine": {"wanted": true, "running": false, "webPort": 47990}"#));
     }
 
     #[test]
@@ -163,29 +160,5 @@ mod tests {
             python_json(&json!(["é", "😀", "a\"b\\c\n\u{1}", "\u{7f}"])),
             r#"["\u00e9", "\ud83d\ude00", "a\"b\\c\n\u0001", "\u007f"]"#
         );
-    }
-
-    /// The dotfiles' servers.py itself, beside this repository or in the home
-    /// folder, with systemctl answering that nothing runs here: both lines must
-    /// be the same.
-    #[test]
-    #[ignore = "runs the dotfiles' servers.py, which needs python3 and the linux-dotfiles repository"]
-    fn the_line_is_the_one_servers_py_prints_when_nothing_runs() {
-        let beside = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../linux-dotfiles");
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("linux-dotfiles");
-        let script = "home/.local/share/noctalia/plugins/bar-extras/servers.py";
-        let script = [beside, home].into_iter().map(|repo| repo.join(script)).find(|path| path.exists());
-        let script = script.expect("no linux-dotfiles repository beside this one or in the home folder");
-        let folder = tempfile::tempdir().unwrap();
-        fake_server::script(folder.path(), "systemctl", "exit 0");
-        let path = format!("{}:{}", folder.path().display(), std::env::var("PATH").unwrap_or_default());
-        // Nothing may answer on Gluetun's port for the stack to be off.
-        if std::net::TcpStream::connect("127.0.0.1:8000").is_ok() {
-            panic!("something answers on port 8000 here, so the stack would not be off");
-        }
-        let printed = Command::new("python3").arg(script).env("PATH", path).output().unwrap();
-        let printed = String::from_utf8(printed.stdout).unwrap();
-        assert_eq!(printed, format!("{}\n", line(&off())));
-        let _: Value = serde_json::from_str(&printed).unwrap();
     }
 }

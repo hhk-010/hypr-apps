@@ -1,7 +1,8 @@
 //! The commands rServers runs: media-stack's start, stop, restart and check for
-//! the download stack, and Sunshine's user unit through systemctl. Which one a
-//! key means depends on the row it is pressed on. Tailscale and Jellyfin are
-//! system services, which need root, so they are left to a terminal.
+//! the download stack, and Moonshine's unit through systemctl. Which one a
+//! key means depends on the row it is pressed on. Moonshine's is a system
+//! service, so polkit's dialog asks for the password. Tailscale and Jellyfin are
+//! system services too, but stay up: they are left to a terminal.
 
 use std::path::{Path, PathBuf};
 
@@ -47,10 +48,10 @@ pub fn job(verb: Verb, server: Server, config: &Config, home: &Path) -> Result<J
         });
     }
     match server {
-        Server::Sunshine => Ok(Job {
-            label: format!("Sunshine {}", verb.word()),
+        Server::Moonshine => Ok(Job {
+            label: format!("Moonshine {}", verb.word()),
             program: "systemctl".into(),
-            arguments: vec!["--user".into(), verb.word().into(), config.sunshine.unit.clone()],
+            arguments: vec![verb.word().into(), config.moonshine.unit_name()],
         }),
         _ => Err(format!("{} is a system service: sudo systemctl {} it in a terminal", server.name(), verb.word())),
     }
@@ -99,10 +100,10 @@ mod tests {
     }
 
     #[test]
-    fn sunshines_row_runs_its_user_unit() {
-        let job = job(Verb::Stop, Server::Sunshine, &Config::default(), Path::new("/home/me")).unwrap();
+    fn moonshines_row_runs_its_system_unit() {
+        let job = job(Verb::Stop, Server::Moonshine, &Config::default(), Path::new("/home/me")).unwrap();
         assert_eq!(job.program, Path::new("systemctl"));
-        assert_eq!(job.arguments, ["--user", "stop", "app-dev.lizardbyte.app.Sunshine.service"]);
+        assert_eq!(job.arguments, ["stop", &Config::default().moonshine.unit_name()]);
     }
 
     #[test]

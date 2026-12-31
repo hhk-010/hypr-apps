@@ -5,7 +5,7 @@ edition = "2024"
 description = "Asking this PC's servers what is true of them, and the rows that say it: rServers and rRemote."
 
 [dependencies]
-# Sunshine's /serverinfo and Sonarr's and Radarr's config.xml: XML read as
+# Moonshine's /serverinfo and Sonarr's and Radarr's config.xml: XML read as
 # strictly as servers.py's ElementTree reads it. Already in the lockfile, for resvg.
 roxmltree = "0.21.2"
 serde = { version = "1.0.229", features = ["derive"] }

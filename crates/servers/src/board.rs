@@ -13,7 +13,7 @@ use crate::{Queue, Servers, Torrent};
 pub enum Server {
     Tailscale,
     Jellyfin,
-    Sunshine,
+    Moonshine,
     Gluetun,
     Qbittorrent,
     Sonarr,
@@ -26,7 +26,7 @@ impl Server {
         match self {
             Server::Tailscale => "Tailscale",
             Server::Jellyfin => "Jellyfin",
-            Server::Sunshine => "Sunshine",
+            Server::Moonshine => "Moonshine",
             Server::Gluetun => "Gluetun",
             Server::Qbittorrent => "qBittorrent",
             Server::Sonarr => "Sonarr",
@@ -96,7 +96,7 @@ impl Row {
 const ORDER: [Server; 8] = [
     Server::Tailscale,
     Server::Jellyfin,
-    Server::Sunshine,
+    Server::Moonshine,
     Server::Gluetun,
     Server::Qbittorrent,
     Server::Sonarr,
@@ -115,7 +115,7 @@ pub fn rows(servers: Option<&Servers>) -> Vec<Row> {
     let Some(servers) = servers else {
         return ORDER.iter().map(|server| Row::server(*server, State::Asking, "Asking…", Vec::new())).collect();
     };
-    let mut rows = vec![tailscale(servers), jellyfin(servers), sunshine(servers)];
+    let mut rows = vec![tailscale(servers), jellyfin(servers), moonshine(servers)];
     stack(servers, &mut rows);
     rows
 }
@@ -189,17 +189,17 @@ fn jellyfin(servers: &Servers) -> Row {
     }
 }
 
-fn sunshine(servers: &Servers) -> Row {
-    let server = Server::Sunshine;
-    let sunshine = &servers.sunshine;
-    if !sunshine.unit.wanted {
+fn moonshine(servers: &Servers) -> Row {
+    let server = Server::Moonshine;
+    let moonshine = &servers.moonshine;
+    if !moonshine.unit.wanted {
         return Row::server(server, State::Unwanted, UNWANTED, Vec::new());
     }
-    if !sunshine.unit.running {
+    if !moonshine.unit.running {
         return Row::server(server, State::Wrong, STOPPED, Vec::new());
     }
-    let page = vec![format!("https://localhost:{}", sunshine.web_port)];
-    match sunshine.answer {
+    let page = vec![format!("http://localhost:{}", moonshine.web_port)];
+    match moonshine.answer {
         Some(answer) if answer.responding && answer.streaming => Row::server(server, State::Busy, "Streaming", page),
         Some(answer) if answer.responding => Row::server(server, State::On, "Ready", page),
         _ => Row::server(server, State::Wrong, "Not answering", page),
@@ -411,7 +411,7 @@ mod tests {
         Servers {
             tailscale: Tailscale { unit: Unit::default(), answer: None },
             jellyfin: Jellyfin { unit: Unit::default(), port: 8096, answer: None },
-            sunshine: Sunshine { unit: Unit::default(), web_port: 47990, answer: None },
+            moonshine: Moonshine { unit: Unit::default(), web_port: 47990, answer: None },
             qbittorrent: Downloads {
                 wanted: false,
                 running: false,
@@ -483,8 +483,8 @@ mod tests {
     fn a_wanted_server_that_stopped_is_wrong() {
         let mut servers = nothing();
         servers.jellyfin.unit = Unit { wanted: true, running: false };
-        servers.sunshine.unit = RUNNING;
-        servers.sunshine.answer = Some(SunshineAnswer { responding: false, streaming: false });
+        servers.moonshine.unit = RUNNING;
+        servers.moonshine.answer = Some(MoonshineAnswer { responding: false, streaming: false });
         let rows = rows(Some(&servers));
         assert_eq!((rows[1].state, rows[1].status.as_str()), (State::Wrong, STOPPED));
         assert_eq!((rows[2].state, rows[2].status.as_str()), (State::Wrong, "Not answering"));
@@ -508,15 +508,15 @@ mod tests {
     }
 
     #[test]
-    fn jellyfin_with_clients_and_sunshine_streaming_are_busy() {
+    fn jellyfin_with_clients_and_moonshine_streaming_are_busy() {
         let mut servers = nothing();
         servers.jellyfin.unit = RUNNING;
         servers.jellyfin.answer = Some(JellyfinAnswer {
             responding: true,
             info: Some(JellyfinInfo { version: json!("10.11.5"), server: json!("PC"), clients: 2 }),
         });
-        servers.sunshine.unit = RUNNING;
-        servers.sunshine.answer = Some(SunshineAnswer { responding: true, streaming: true });
+        servers.moonshine.unit = RUNNING;
+        servers.moonshine.answer = Some(MoonshineAnswer { responding: true, streaming: true });
         let rows = rows(Some(&servers));
         assert_eq!((rows[1].state, rows[1].status.as_str()), (State::Busy, "Serving 2 clients"));
         assert_eq!(rows[1].facts, ["localhost:8096", "PC", "version 10.11.5"]);

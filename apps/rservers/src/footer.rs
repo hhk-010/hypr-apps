@@ -8,8 +8,8 @@ use viewer::bars::Hint;
 pub enum Context {
     /// A row of the download stack, which media-stack runs.
     Stack,
-    /// Sunshine's row, whose user unit the keys run.
-    Sunshine,
+    /// Moonshine's row, whose system unit the keys run.
+    Moonshine,
     /// Tailscale or Jellyfin: system services, opened but not run from here.
     Other,
     /// Typing after `/`.
@@ -33,7 +33,7 @@ pub fn hints(context: Context, page: bool, running: bool) -> Vec<Hint> {
     ];
     let commands: &[Hint] = match context {
         Context::Stack => &[("s S R", "start, stop, restart the stack")],
-        Context::Sunshine => &[("s S R", "start, stop, restart Sunshine")],
+        Context::Moonshine => &[("s S R", "start, stop, restart Moonshine")],
         Context::Other => &[],
         Context::Searching => {
             return vec![("Enter", "keep the results"), ("Ctrl+j k", "move"), ("Ctrl+u", "clear"), ("Esc", "cancel")];
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn moving_and_opening_come_first() {
-        for context in [Context::Stack, Context::Sunshine, Context::Other] {
+        for context in [Context::Stack, Context::Moonshine, Context::Other] {
             assert_eq!(keys(context)[..2], ["j k", "Enter"], "{context:?}");
         }
     }
@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn the_unit_keys_show_only_where_they_do_something() {
         assert!(keys(Context::Stack).contains(&"s S R"));
-        assert!(keys(Context::Sunshine).contains(&"s S R"));
+        assert!(keys(Context::Moonshine).contains(&"s S R"));
         assert!(!keys(Context::Other).contains(&"s S R"));
     }
 

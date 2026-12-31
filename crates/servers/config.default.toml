@@ -19,9 +19,10 @@ unit = "jellyfin.service"
 # Its public info and its page (/web/) are on this port.
 port = 8096
 
-[sunshine]
-# A user unit, which s, S and R start, stop and restart.
-unit = "app-dev.lizardbyte.app.Sunshine.service"
+[moonshine]
+# A system unit, which s, S and R start, stop and restart; polkit asks for the
+# password. %u is your user name, as in systemd's own files.
+unit = "moonshine@%u.service"
 # The game-stream port, which says whether a stream is running; the web page
 # is one port up.
 port = 47989
