@@ -7,6 +7,9 @@ home screen like an app:
   asked, the ones waiting for you first, and how much of the plan's limits is used.
 - **Servers**: each server with its state, and the downloads and queues under
   qBittorrent, Sonarr and Radarr, the ones that are moving first.
+- **Projects**: every repository rProjects lists, with its branch, its uncommitted
+  and unpushed work, how far it is behind and its last commit, the ones with work
+  first. Nothing is fetched, so this is as the PC last saw the remotes.
 - **Vault**: the Obsidian vault, to read. The notes `todo.md` lists as unread, a
   search over names and text, and every note by folder with working `[[links]]`.
   The library is there as rLibrary shows it: covers by kind, status and sort.
@@ -95,7 +98,8 @@ run and read at each start.
 | `vault.folder` | `"~/projects/hhk-vault"` | The Obsidian vault the page shows. |
 | `agents.state_file` | `""` | rAgents' state file. Empty: where rAgents writes it, `~/.local/state/rAgents/state.json` or in `RAGENTS_HOME`. |
 
-Where each server is comes from rServers' config, read again when it changes.
+Where each server is comes from rServers' config, and where the projects are from
+rProjects', each read again when it changes.
 The phones whose bell is on, and the key their messages are signed with, are in
 `~/.local/state/rRemote/push.json`, readable by you only. Without that file each
 phone subscribes again when it next opens the page.
@@ -110,7 +114,7 @@ listen on another port and tells no real phone.
 | `src/main.rs` | The flags, and the start |
 | `src/access.rs` | Who is let in, by the host and Tailscale's login header, and whether rRemote's own page sent a change |
 | `src/server.rs` | The requests: the door first, then the page's files (built into the program) or a feed |
-| `src/feed.rs` | `/api/now` and `/api/servers`, shaped from `crates/agents` and `crates/servers` |
+| `src/feed.rs` | `/api/now`, `/api/servers` and `/api/projects`, shaped from `crates/agents`, `crates/servers` and `crates/projects` |
 | `src/news.rs` | What is worth a buzz, and what it says |
 | `src/notify.rs` | The thread that looks for news and sends it |
 | `src/push.rs` | Web push: the encryption, the signature, and the push services it may call |

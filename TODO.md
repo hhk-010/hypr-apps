@@ -13,7 +13,7 @@ Now and Servers are in. Each of these is a page or a feature of its own, in this
 - [x] Notifications: the phone buzzes when a session waits for you or a download finishes (web push).
 - [x] Vault (`~/projects/hhk-vault`): search and read the notes with working `[[links]]`, the reading list in
   `todo.md`, and rLibrary's records with their covers. rLibrary's `record.rs`, `frontmatter.rs` and `shelf.rs` go into a crate first.
-- [ ] Projects: every repository's branch, uncommitted and unpushed work. `crates/projects` reads
+- [x] Projects: every repository's branch, uncommitted and unpushed work. `crates/projects` reads
   them, as it does for rProjects and rToday.
 - [ ] PC: a page with this PC's state, and switches for some of it.
   - Read-only: processor, memory, graphics card, disks, temperatures, network and uptime.

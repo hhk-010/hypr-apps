@@ -152,7 +152,7 @@ pub mod tests {
     use super::*;
     use crate::access::Door;
     use crate::devices::Devices;
-    use crate::feed::Servers;
+    use crate::feed::{Projects, Servers};
     use crate::push::tests::phone;
     use crate::vault::Vault;
 
@@ -186,6 +186,7 @@ pub mod tests {
             door: Door::new(tailscale),
             state_file: folder.path().join("state.json"),
             servers: Servers::new(folder.path().join("rServers.toml")),
+            projects: Projects::new(folder.path().join("rProjects.toml")),
             vault: Vault::new(folder.path().join("vault"), folder.path().join("covers")),
             devices: Devices::open(folder.path().join("push.json")).0,
             post: Box::new(recorder.clone()),

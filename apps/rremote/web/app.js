@@ -8,6 +8,7 @@
 const PAGES = {
   now: { title: "Now", address: "/api/now", every: 3000, draw: drawNow },
   servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
+  projects: { title: "Projects", address: "/api/projects", every: 10000, draw: drawProjects },
   vault: VAULT,
 };
 const SHOWN = 4; // downloads listed before "Show all"
@@ -127,6 +128,22 @@ function drawItem(item) {
       make("span", "", item.status),
       item.facts.length ? make("p", "muted", item.facts.join(" · ")) : null),
     item.progress === null ? null : bar(item.progress));
+}
+
+function drawProjects({ now, projects }) {
+  if (!projects.length) return [make("h2", "", "No repositories were found.")];
+  const busy = projects.filter(({ changed, unpushed }) => changed || unpushed).length;
+  const head = busy ? `${busy} of ${projects.length} have work to commit or push` : "Everything is committed and pushed";
+  return [make("h2", "", head), make("ul", "", ...projects.map((project) => {
+    const { name, branch, changed, unpushed, behind, at, subject, problem: broken } = project;
+    const work = [changed && `${changed} changed`, unpushed && `${unpushed} unpushed`].filter(Boolean).join(" · ");
+    return make("li", broken ? "wrong" : work ? "waiting" : "on", make("div", "line",
+      make("span", "dot"),
+      make("strong", "", name),
+      make("span", "", broken ? "Cannot be read" : work || "Clean"),
+      make("p", "muted", broken ?? [branch, behind && `${behind} behind`].filter(Boolean).join(" · ")),
+      subject ? make("div", "commit", prompt(subject), make("span", "muted", ago(now - at))) : null));
+  }))];
 }
 
 function badge(id, count) {

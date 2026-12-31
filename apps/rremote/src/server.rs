@@ -51,6 +51,7 @@ pub struct Remote {
     pub door: Door,
     pub state_file: PathBuf,
     pub servers: feed::Servers,
+    pub projects: feed::Projects,
     pub vault: Vault,
     pub devices: Devices,
     pub post: Box<dyn Post>,
@@ -126,6 +127,7 @@ impl Remote {
             "/api/push" => json(&Push { key: self.devices.signer.public_key() }),
             "/api/now" => json(&feed::now(&self.state_file)),
             "/api/servers" => json(&self.servers.board()),
+            "/api/projects" => json(&self.projects.list()),
             "/api/vault/home" => json(&self.vault.home()),
             "/api/vault/find" => json(&self.vault.search(query.get("q"))),
             "/api/vault/folder" => found(self.vault.folder(query.get("path"))),
@@ -307,8 +309,16 @@ mod tests {
         let (_folder, port) = start();
         let friend = PHONE.replace("me@", "friend@");
         let internet = "Host: pc.tail1.ts.net\r\nX-Forwarded-For: 203.0.113.9\r\n";
-        for path in ["/", "/api/now", "/api/servers", "/api/push", "/api/vault/home", "/api/vault/find?q=a", "/nothing"]
-        {
+        for path in [
+            "/",
+            "/api/now",
+            "/api/servers",
+            "/api/push",
+            "/api/projects",
+            "/api/vault/home",
+            "/api/vault/find?q=a",
+            "/nothing",
+        ] {
             for headers in [
                 friend.as_str(),
                 internet,

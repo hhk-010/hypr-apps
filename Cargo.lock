@@ -5675,6 +5675,7 @@ dependencies = [
  "library",
  "percent-encoding",
  "picture_cache",
+ "projects",
  "pulldown-cmark",
  "ring",
  "rustls",

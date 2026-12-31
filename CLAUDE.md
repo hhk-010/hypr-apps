@@ -339,9 +339,10 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
 
 ## rRemote architecture
 
-A web server, not a window: `server.rs` (tiny_http, a few threads) serves the page in `web/`, compiled in, and two JSON
-feeds. `feed.rs` only shapes what `crates/agents` and `crates/servers` say (`board::rows` are rServers' own rows), so
-the phone never disagrees with the popups; a rule about a server or a session belongs in those crates.
+A web server, not a window: `server.rs` (tiny_http, a few threads) serves the page in `web/`, compiled in, and JSON
+feeds. `feed.rs` only shapes what `crates/agents`, `crates/servers` (`board::rows` are rServers' own rows) and
+`crates/projects` say, so the phone never disagrees with the popups; a rule about a server, a session or a project belongs
+in those crates.
 
 - **`access.rs` is the lock, and every path goes through it.** It listens on 127.0.0.1 and Tailscale Serve sits in front.
   A request passed on needs `Tailscale-User-Login` to be this PC's own account and the host to be its tailnet name; one

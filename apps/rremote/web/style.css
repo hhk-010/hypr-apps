@@ -60,6 +60,8 @@ main > ul > li:last-child { border-bottom: 0; }
 .wrong > .line > span:nth-child(3) { color: var(--problem); }
 .prompt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: .125rem; }
 
+.commit { display: grid; grid-template-columns: 1fr auto; gap: .75rem; align-items: baseline; }
+
 /* Filled while it serves or works, a ring while it is off. */
 .dot { width: .625rem; height: .625rem; border: 2px solid var(--muted); border-radius: 50%; }
 .on > .line > .dot, .done > .line > .dot { border-color: var(--good); background: var(--good); }

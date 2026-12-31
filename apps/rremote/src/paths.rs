@@ -8,6 +8,7 @@ use settings::Home;
 
 const HOME: Home = Home::new("rRemote", "RREMOTE_HOME");
 const SERVERS: Home = Home::new("rServers", "RSERVERS_HOME");
+const PROJECTS: Home = Home::new("rProjects", "RPROJECTS_HOME");
 const LIBRARY: Home = Home::new("rLibrary", "RLIBRARY_HOME");
 const AGENTS: Home = Home::new("rAgents", "RAGENTS_HOME");
 
@@ -22,6 +23,10 @@ pub fn push_file() -> PathBuf {
 
 pub fn servers_config_file() -> PathBuf {
     SERVERS.config_file()
+}
+
+pub fn projects_config_file() -> PathBuf {
+    PROJECTS.config_file()
 }
 
 /// The covers rLibrary has fetched, which is most of them.

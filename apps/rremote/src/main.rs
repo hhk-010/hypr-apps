@@ -68,6 +68,7 @@ fn serve() -> ExitCode {
         door: access::Door::new("tailscale".into()),
         state_file: paths::agents_state_file(&config.agents.state_file),
         servers: feed::Servers::new(paths::servers_config_file()),
+        projects: feed::Projects::new(paths::projects_config_file()),
         vault: vault::Vault::new(settings::expand(&config.vault.folder), paths::covers_folder()),
         devices,
         post: Box::new(notify::Https::default()),

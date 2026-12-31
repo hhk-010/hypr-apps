@@ -1,12 +1,15 @@
 //! What the page asks for, as JSON: the sessions and limits from rAgents'
-//! state file, and rServers' rows. The rules are those two apps' own, through
-//! `crates/agents` and `crates/servers`; only the shape is decided here.
+//! state file, rServers' rows, and the projects rProjects lists. The rules are
+//! those apps' own, through `crates/agents`, `crates/servers` and
+//! `crates/projects`; only the shape is decided here.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use agents::usage::{self, Level};
+use projects::Project;
+use projects::git::GitState;
 use serde::Serialize;
 use servers::board::{self, Kind, Row, State};
 use servers::{Detail, Finished, Places};
@@ -187,6 +190,110 @@ fn group(rows: Vec<Row>) -> Vec<Server> {
     servers
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Repositories {
+    /// Unix milliseconds on this PC when they were read.
+    now: u64,
+    projects: Vec<Repository>,
+    problem: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+struct Repository {
+    name: String,
+    branch: String,
+    /// Uncommitted changes, and commits no remote has.
+    changed: usize,
+    unpushed: usize,
+    behind: usize,
+    /// Unix milliseconds of the last commit, and its subject.
+    at: Option<u64>,
+    subject: Option<String>,
+    /// Why git could not read it.
+    problem: Option<String>,
+}
+
+impl From<(Project, Result<GitState, String>)> for Repository {
+    fn from((project, state): (Project, Result<GitState, String>)) -> Self {
+        let name = project.name;
+        match state {
+            Ok(state) => Self {
+                name,
+                behind: state.behind(),
+                changed: state.changed,
+                unpushed: state.unpushed,
+                branch: state.branch,
+                at: state.last_commit.as_ref().map(|commit| commit.at * 1000),
+                subject: state.last_commit.map(|commit| commit.subject),
+                problem: None,
+            },
+            Err(problem) => Self { name, problem: Some(problem), ..Self::default() },
+        }
+    }
+}
+
+/// The projects, read by whichever request finds the last answer too old, as
+/// the servers are. Nothing is fetched: what is behind and unpushed is as the
+/// PC last saw the remotes.
+pub struct Projects {
+    reading: Mutex<Reading>,
+}
+
+struct Reading {
+    settings: projects::config::Config,
+    problem: Option<String>,
+    config: Watched,
+    last: Option<(Instant, Repositories)>,
+}
+
+impl Projects {
+    /// Where the projects are comes from rProjects' config, read again when it changes.
+    pub fn new(config: PathBuf) -> Self {
+        let (settings, problem) = projects_config(&config);
+        Self { reading: Mutex::new(Reading { settings, problem, config: Watched::new(config), last: None }) }
+    }
+
+    pub fn list(&self) -> Repositories {
+        let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((settings, problem)) = reading.config.read_again(projects_config) {
+            (reading.settings, reading.problem, reading.last) = (settings, problem, None);
+        }
+        if let Some((_, list)) = reading.last.as_ref().filter(|(at, _)| at.elapsed() < KEEP) {
+            return list.clone();
+        }
+        let projects::config::Config { projects: places, git, .. } = &reading.settings;
+        let found = projects::find(&places.root_folders(), places.depth);
+        let timeout = Duration::from_secs(git.read_timeout_seconds.max(1));
+        let read = projects::read_all(found, git.thread_count(), timeout);
+        let list = Repositories {
+            now: unix_milliseconds(),
+            projects: by_work(read.into_iter().map(Repository::from).collect()),
+            problem: reading.problem.clone(),
+        };
+        reading.last = Some((Instant::now(), list.clone()));
+        list
+    }
+}
+
+fn projects_config(config: &Path) -> (projects::config::Config, Option<String>) {
+    let (config, problem) = projects::config::load(config);
+    (config, problem.map(|problem| format!("rProjects' {problem}")))
+}
+
+/// What cannot be read first, then what has work not on a remote, then the
+/// rest, each the most recently committed first.
+fn by_work(mut projects: Vec<Repository>) -> Vec<Repository> {
+    projects.sort_by_key(|project| {
+        let rank = match project {
+            Repository { problem: Some(_), .. } => 0,
+            Repository { changed: 0, unpushed: 0, .. } => 2,
+            _ => 1,
+        };
+        (rank, std::cmp::Reverse(project.at))
+    });
+    projects
+}
+
 pub fn unix_milliseconds() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
@@ -236,6 +343,56 @@ mod tests {
         fs::write(&file, "{").unwrap();
         assert!(seen(&now(&file))["problem"].as_str().unwrap().contains("state file"));
         assert_eq!(seen(&now(&folder.path().join("none")))["problem"], Value::Null);
+    }
+
+    fn repository(name: &str, changed: usize, unpushed: usize, at: u64) -> Repository {
+        Repository { name: name.into(), changed, unpushed, at: Some(at), ..Repository::default() }
+    }
+
+    #[test]
+    fn projects_with_work_come_first() {
+        let broken = Repository { name: "broken".into(), problem: Some("no".into()), ..Repository::default() };
+        let sorted = by_work(vec![
+            repository("clean", 0, 0, 90),
+            repository("cleaner", 0, 0, 95),
+            repository("old work", 3, 0, 10),
+            repository("new work", 0, 1, 20),
+            broken,
+        ]);
+        let names: Vec<&str> = sorted.iter().map(|project| project.name.as_str()).collect();
+        assert_eq!(names, ["broken", "new work", "old work", "cleaner", "clean"]);
+    }
+
+    #[test]
+    fn the_projects_are_the_ones_rprojects_lists() {
+        use projects::git::testing;
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("projects");
+        let (_remote, clone) = testing::cloned(&root, "app");
+        testing::commit(&clone, "new.txt", "Add a thing");
+        fs::write(clone.join("loose.txt"), "x").unwrap();
+        testing::init(&folder.path().join("elsewhere"));
+        let config = folder.path().join("config.toml");
+        fs::write(&config, format!("[projects]\nroots = [{:?}]\n", root)).unwrap();
+        let list = seen(&Projects::new(config).list());
+        let app = list["projects"].as_array().unwrap().iter().find(|project| project["name"] == "app").unwrap();
+        assert_eq!((&app["changed"], &app["unpushed"], &app["subject"]), (&json!(1), &json!(1), &json!("Add a thing")));
+        assert!(app["at"].as_u64().unwrap() > 1_600_000_000_000 && app["branch"] != "");
+        assert!(!list.to_string().contains("elsewhere"));
+        assert_eq!(list["problem"], Value::Null);
+    }
+
+    #[test]
+    fn a_repository_git_cannot_read_says_why() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir_all(folder.path().join("projects/broken/.git")).unwrap();
+        let config = folder.path().join("config.toml");
+        fs::write(&config, format!("[projects]\nroots = [{:?}]\n", folder.path().join("projects"))).unwrap();
+        let list = seen(&Projects::new(config.clone()).list());
+        assert_eq!(list["projects"][0]["name"], "broken");
+        assert!(!list["projects"][0]["problem"].as_str().unwrap().is_empty());
+        fs::write(&config, "[projects]\nroots = 3\n").unwrap();
+        assert!(seen(&Projects::new(config).list())["problem"].as_str().unwrap().starts_with("rProjects' "));
     }
 
     fn row(server: Name, kind: Kind, state: State, title: &str, status: &str) -> Row {
