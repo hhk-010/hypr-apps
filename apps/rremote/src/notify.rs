@@ -183,7 +183,7 @@ pub mod tests {
     /// rRemote with its files in `folder`, sending through `recorder`.
     pub fn remote(folder: &tempfile::TempDir, tailscale: std::path::PathBuf, recorder: &Arc<Recorder>) -> Remote {
         Remote {
-            door: Door::new(tailscale),
+            door: Door::new(tailscale, vec!["wife@example.com".to_owned()]),
             state_file: folder.path().join("state.json"),
             servers: Servers::new(folder.path().join("rServers.toml")),
             projects: Projects::new(folder.path().join("rProjects.toml")),

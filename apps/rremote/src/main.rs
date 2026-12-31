@@ -67,7 +67,7 @@ fn serve() -> ExitCode {
         eprintln!("rRemote: {problem}");
     }
     let remote = Arc::new(server::Remote {
-        door: access::Door::new("tailscale".into()),
+        door: access::Door::new("tailscale".into(), config.guests.logins),
         state_file: paths::agents_state_file(&config.agents.state_file),
         servers: feed::Servers::new(paths::servers_config_file()),
         projects: feed::Projects::new(paths::projects_config_file()),

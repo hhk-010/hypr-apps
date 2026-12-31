@@ -15,6 +15,7 @@ pub struct Config {
     pub agents: Agents,
     pub notify: Notify,
     pub vault: Vault,
+    pub guests: Guests,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -60,6 +61,13 @@ impl Default for Vault {
     fn default() -> Self {
         Self { folder: "~/projects/hhk-vault".to_owned() }
     }
+}
+
+/// Who else may open the page, for the servers and the library only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Guests {
+    pub logins: Vec<String>,
 }
 
 pub fn load(path: &Path) -> (Config, Option<String>) {

@@ -5,13 +5,19 @@
 // The address after the # says what is in view, so the phone's back button
 // works: #servers, or #vault/note?path=… for a page with parts (vault.js).
 
-const PAGES = {
+// Someone the PC is shared with gets two of the pages; the PC refuses them the rest.
+const guest = "guest" in document.documentElement.dataset;
+
+const ALL = {
   now: { title: "Now", address: "/api/now", every: 3000, draw: drawNow },
   servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
   projects: { title: "Projects", address: "/api/projects", every: 10000, draw: drawProjects },
   vault: VAULT,
   pc: { title: "PC", address: "/api/pc", every: 3000, draw: drawPc },
 };
+const { library } = VAULT.parts;
+const PAGES = guest ? { servers: ALL.servers, vault: { parts: { "": library, library } } } : ALL;
+const HOME = Object.keys(PAGES)[0];
 const SHOWN = 4; // downloads listed before "Show all"
 const LONGEST = 15000; // the slowest honest answer: every server timing out
 
@@ -29,10 +35,10 @@ let round = 0;
 function view() {
   const [path, query] = location.hash.slice(1).split("?");
   const [name, part = ""] = path.split("/");
-  const page = PAGES[name] ?? PAGES.now;
+  const page = PAGES[name] ?? PAGES[HOME];
   const asked = new URLSearchParams(query);
   const parts = page.parts && (page.parts[part] ?? page.parts[""]);
-  return { page, name: page === PAGES.now ? "now" : name, part, asked, ...page, ...parts?.(asked) };
+  return { page, name: page === PAGES[HOME] ? HOME : name, part, asked, ...page, ...parts?.(asked) };
 }
 
 function make(tag, className, ...children) {
@@ -149,6 +155,7 @@ function drawProjects({ now, projects }) {
 }
 
 function badge(id, count) {
+  if (!$(id)) return; // on a tab that guests do not have
   $(id).hidden = !count;
   $(id).textContent = count || "";
 }
@@ -168,8 +175,8 @@ function draw() {
   const says = refused ?? problem ?? seen?.data.problem;
   $("trouble").hidden = !says;
   $("trouble").textContent = says ?? "";
-  badge("waiting", last[PAGES.now.address]?.data.sessions.filter((session) => session.state === "waiting").length);
-  badge("wrong", last[PAGES.servers.address]?.data.servers.filter((server) => server.state === "wrong").length);
+  badge("waiting", last[ALL.now.address]?.data.sessions.filter((session) => session.state === "waiting").length);
+  badge("wrong", last[ALL.servers.address]?.data.servers.filter((server) => server.state === "wrong").length);
 }
 
 // One round at a time: a newer one (another tab, back in view) replaces the old.
@@ -301,6 +308,7 @@ async function turnOff(subscription) {
 async function setUpBell() {
   if (!("serviceWorker" in navigator)) return;
   await navigator.serviceWorker.register("/worker.js");
+  if (guest) return;
   const worker = await navigator.serviceWorker.ready;
   if (!worker.pushManager || !("Notification" in window)) return;
   const bell = $("bell");
@@ -341,6 +349,13 @@ async function renew(worker) {
 }
 
 navigator.serviceWorker?.addEventListener("message", ({ data }) => (location.hash = data.page));
+
+if (guest) {
+  for (const link of document.querySelectorAll("nav a")) {
+    if (!(link.hash.slice(1) in PAGES)) link.remove();
+    else if (link.hash === "#vault") link.firstElementChild.textContent = "Library";
+  }
+}
 
 draw();
 ask();

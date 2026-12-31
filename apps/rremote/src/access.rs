@@ -5,6 +5,8 @@
 //! - Through Serve, the login must be the one this PC is signed in with. Other
 //!   people on the tailnet, devices shared with it and tagged devices are
 //!   refused, and so is the internet: Funnel's requests carry no login.
+//!   A guest is one of those people whose login is in the config, and sees only
+//!   what `server` lets guests see.
 //! - Straight from this PC, the host must be localhost. A web page elsewhere
 //!   that points its own name at 127.0.0.1 (DNS rebinding) could otherwise read
 //!   the answers through this PC's browser, and write the login header itself,
@@ -43,18 +45,35 @@ pub struct Owner {
     pub host: String,
 }
 
+/// Whom a request is from, of those let in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Who {
+    Owner,
+    Guest,
+}
+
 pub struct Door {
     tailscale: PathBuf,
+    /// The logins of `[guests]` in the config.
+    guests: Vec<String>,
     owner: Mutex<Option<(Instant, Owner)>>,
 }
 
 impl Door {
-    pub fn new(tailscale: PathBuf) -> Self {
-        Self { tailscale, owner: Mutex::default() }
+    pub fn new(tailscale: PathBuf, guests: Vec<String>) -> Self {
+        Self { tailscale, guests, owner: Mutex::default() }
     }
 
-    pub fn admits(&self, sender: &Sender) -> bool {
-        is_this_pc(sender) || self.owner().is_some_and(|owner| is_owner(sender, &owner))
+    /// `None` for someone to turn away.
+    pub fn who(&self, sender: &Sender) -> Option<Who> {
+        if is_this_pc(sender) {
+            return Some(Who::Owner);
+        }
+        let owner = self.owner()?;
+        if is_from(sender, &owner.host, &owner.login) {
+            return Some(Who::Owner);
+        }
+        self.guests.iter().any(|guest| is_from(sender, &owner.host, guest)).then_some(Who::Guest)
     }
 
     /// Asked again until it is known: Tailscale may be signed in later.
@@ -93,10 +112,11 @@ fn is_this_pc(sender: &Sender) -> bool {
         && matches!(sender.host.as_deref().map(without_port), Some("localhost" | "127.0.0.1"))
 }
 
-fn is_owner(sender: &Sender, owner: &Owner) -> bool {
-    let host = sender.host.as_deref().map(without_port).unwrap_or_default();
-    host.trim_end_matches('.').eq_ignore_ascii_case(&owner.host)
-        && matches!(sender.logins.as_slice(), [login] if login.eq_ignore_ascii_case(&owner.login))
+/// Passed on by Serve, which answers for `host`, from the account `login`.
+fn is_from(sender: &Sender, host: &str, login: &str) -> bool {
+    let asked = sender.host.as_deref().map(without_port).unwrap_or_default();
+    asked.trim_end_matches('.').eq_ignore_ascii_case(host)
+        && matches!(sender.logins.as_slice(), [one] if !one.is_empty() && one.eq_ignore_ascii_case(login))
 }
 
 fn without_port(host: &str) -> &str {
@@ -123,7 +143,21 @@ mod tests {
 
     fn admits(tailscale: &str, sender: &Sender) -> bool {
         let folder = tempfile::tempdir().unwrap();
-        Door::new(script(folder.path(), "tailscale", tailscale)).admits(sender)
+        Door::new(script(folder.path(), "tailscale", tailscale), Vec::new()).who(sender).is_some()
+    }
+
+    #[test]
+    fn a_guest_is_let_in_as_one_and_never_as_me() {
+        let folder = tempfile::tempdir().unwrap();
+        let guests = vec!["wife@example.com".to_owned(), "me@example.com".to_owned(), String::new()];
+        let door = Door::new(script(folder.path(), "tailscale", SIGNED_IN), guests);
+        let who = |host, login| door.who(&sender(host, login));
+        assert_eq!(who("pc.tail1.ts.net:8443", Some("Wife@example.com")), Some(Who::Guest));
+        assert_eq!(who("pc.tail1.ts.net", Some("me@example.com")), Some(Who::Owner));
+        assert_eq!(who("pc.tail1.ts.net", Some("friend@example.com")), None);
+        assert_eq!(who("pc.tail1.ts.net", Some("")), None);
+        assert_eq!(who("evil.example", Some("wife@example.com")), None);
+        assert_eq!(who("localhost", Some("wife@example.com")), None);
     }
 
     #[test]
@@ -188,10 +222,10 @@ mod tests {
     #[test]
     fn signing_in_later_counts_at_once() {
         let folder = tempfile::tempdir().unwrap();
-        let door = Door::new(script(folder.path(), "tailscale", "exit 1"));
+        let door = Door::new(script(folder.path(), "tailscale", "exit 1"), Vec::new());
         let phone = sender("pc.tail1.ts.net", Some("me@example.com"));
-        assert!(!door.admits(&phone));
+        assert_eq!(door.who(&phone), None);
         script(folder.path(), "tailscale", SIGNED_IN);
-        assert!(door.admits(&phone));
+        assert_eq!(door.who(&phone), Some(Who::Owner));
     }
 }

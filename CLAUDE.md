@@ -348,6 +348,8 @@ in those crates.
   A request passed on needs `Tailscale-User-Login` to be this PC's own account and the host to be its tailnet name; one
   straight from this PC needs the host `localhost`, so DNS rebinding fails. Never listen on another address: the login
   header is only true because Serve writes it.
+- **A guest** (`guests.logins`) gets only what `is_for_guests` in `server.rs` lists, so a new feed is the owner's until it is
+  added there. `data-guest` on the page only hides the rest; it guards nothing.
 - **It is read-only but for the bell and the switches.** `/api/push`, `/api/push/off` and `/api/pc/switch` are its only
   POSTs, and `answer` lets none through without `access::is_own_page`: other pages can forge a POST that carries the
   owner's login, and `Origin` says which page sent it. Everything else stays GET-only.

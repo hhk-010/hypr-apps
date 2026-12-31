@@ -1,7 +1,8 @@
 //! The HTTP side: each request through the door (`access`), then the page's
 //! files, which are part of the program, or a feed. What a page can change is
 //! whether its phone gets notifications (`/api/push`) and the switches listed in
-//! `switches`, each a POST that only rRemote's own page may send.
+//! `switches`, each a POST that only rRemote's own page may send. A guest gets
+//! only what `is_for_guests` lists.
 
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use std::thread::{self, JoinHandle};
 
 use tiny_http::{Header, Method, Request, Response, StatusCode};
 
-use crate::access::{self, Door, Sender};
+use crate::access::{self, Door, Sender, Who};
 use crate::devices::Devices;
 use crate::feed;
 use crate::news::Notice;
@@ -101,11 +102,19 @@ pub fn serve(http: Arc<tiny_http::Server>, remote: Arc<Remote>) -> Vec<JoinHandl
 impl Remote {
     fn answer(&self, request: &mut Request) -> Reply {
         let sender = sender(request);
-        if !self.door.admits(&sender) {
+        let Some(who) = self.door.who(&sender) else {
             return text(403, "Only this PC's own Tailscale account can open rRemote.");
-        }
+        };
         let url = request.url().to_owned();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        if who == Who::Guest {
+            if !is_for_guests(request.method(), path) {
+                return text(403, "This is only for the owner of the PC.");
+            }
+            if path == "/" {
+                return reply(200, "text/html; charset=utf-8", "no-cache", guest_page().into_bytes());
+            }
+        }
         match (request.method(), path) {
             (Method::Get | Method::Head, path) => self.show(path, &Query::read(query)),
             (Method::Post, _) if !access::is_own_page(&sender) => {
@@ -165,6 +174,20 @@ impl Remote {
             },
         }
     }
+}
+
+/// All that a guest may ask for. What is not here is refused, so a feed added
+/// later stays the owner's until it is put here.
+fn is_for_guests(method: &Method, path: &str) -> bool {
+    matches!(method, Method::Get | Method::Head)
+        && (FILES.iter().any(|(address, ..)| *address == path)
+            || matches!(path, "/api/servers" | "/api/vault/library" | "/api/vault/cover"))
+}
+
+/// The page with word that a guest has it open, so that it shows only what a
+/// guest gets. The refusing is done here, not there.
+fn guest_page() -> String {
+    include_str!("../web/index.html").replacen("<html ", "<html data-guest ", 1)
 }
 
 /// What stands after the `?`, as a browser's `URLSearchParams` writes it.
@@ -447,6 +470,45 @@ mod tests {
         assert_eq!(log(folder.path()), ["noctalia msg caffeine-enable"]);
         let (status, answer) = ask(port, "GET", "/api/pc", PHONE);
         assert!(status == 200 && answer.contains(r#""do_not_disturb":true"#), "{answer}");
+    }
+
+    #[test]
+    fn a_guest_sees_the_servers_and_the_library_and_nothing_else() {
+        let recorder = Recorder::answering(201);
+        let (folder, port, remote) = start_with(&recorder);
+        let library = folder.path().join("vault/03 Library/Books");
+        fs::create_dir_all(&library).unwrap();
+        fs::write(library.join("Dune.md"), "---\ntype: book\ntitle: Dune\n---\nsecret\n").unwrap();
+        fs::write(folder.path().join("vault/Diary.md"), "secret\n").unwrap();
+        let guest = PHONE.replace("me@", "wife@");
+        for path in ["/", "/app.js", "/style.css", "/api/servers", "/api/vault/library"] {
+            let (status, answer) = ask(port, "GET", path, &guest);
+            assert!(status == 200 && !answer.contains("secret"), "{path}");
+        }
+        assert!(ask(port, "GET", "/", &guest).1.contains("<html data-guest "));
+        assert!(!ask(port, "GET", "/", PHONE).1.contains("data-guest "));
+        for path in [
+            "/api/now",
+            "/api/projects",
+            "/api/pc",
+            "/api/push",
+            "/api/vault/home",
+            "/api/vault/find?q=secret",
+            "/api/vault/folder?path=",
+            "/api/vault/note?path=Diary.md",
+            "/api/vault/note?path=03+Library%2FBooks%2FDune.md",
+            "/api/vault/library/../note?path=Diary.md",
+            "/api/added/later",
+        ] {
+            let (status, answer) = ask(port, "GET", path, &guest);
+            assert!(status == 403 && !answer.contains("secret") && !answer.contains("fix-bar"), "{path}");
+        }
+        // A cover is the library's; a note that is no record has none.
+        assert_eq!(ask(port, "GET", "/api/vault/cover?path=Diary.md", &guest).0, 404);
+        let page = format!("{guest}Origin: https://pc.tail1.ts.net\r\n");
+        assert_eq!(post(port, "/api/pc/switch", &page, r#"{"switch": "caffeine", "to": "on"}"#).0, 403);
+        assert_eq!(post(port, "/api/push", &page, &subscription()).0, 403);
+        assert_eq!((log(folder.path()), remote.devices.phones().len(), recorder.sent()), (Vec::new(), 0, 0));
     }
 
     #[test]

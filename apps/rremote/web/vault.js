@@ -129,11 +129,13 @@ function drawLibrary(all, with_, { records }) {
     select.addEventListener("change", () => location.replace(with_({ [key]: select.value })));
     return select;
   }));
-  const cards = records.map((record) => make("li", "", noteLink(record.note,
+  // A guest gets the covers, and no notes to open behind them.
+  const card = guest ? (_, ...children) => make("div", "", ...children) : noteLink;
+  const cards = records.map((record) => make("li", "", card(record.note,
     make("span", "art", make("span", "", record.title), record.cover ? picture(record.note, "") : null),
     make("strong", "", record.title),
     make("span", "muted", about(record)))));
-  return [crumbs(""), choices, make("p", "muted", `${records.length} ${records.length === 1 ? "record" : "records"}`), make("ul", "covers", ...cards)];
+  return [guest ? "" : crumbs(""), choices, make("p", "muted", `${records.length} ${records.length === 1 ? "record" : "records"}`), make("ul", "covers", ...cards)];
 }
 
 function about({ status, score, progress, total, year }) {

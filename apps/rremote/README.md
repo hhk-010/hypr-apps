@@ -27,11 +27,22 @@ heard, with the time.
 
 rRemote listens on `127.0.0.1` only. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 brings the phone's requests to it over HTTPS and says who sent each one, and
-rRemote answers only the account this PC is signed in with. Everyone else gets
-"403": other people on the tailnet, devices shared with it, tagged devices, and
+rRemote answers only the account this PC is signed in with, and the guests you
+name. Everyone else gets "403": other people on the tailnet, devices shared with it, tagged devices, and
 the internet, should Tailscale Funnel ever be turned on for its port.
 
 A browser on this PC can open <http://localhost:7710> as well.
+
+### Guests
+
+`guests.logins` in the config names people who may open the page too. They get two
+pages, **Servers** and **Library**, and rRemote refuses them everything else: the
+sessions, the projects, the notes behind the covers, the PC page, its switches and
+the bell. They can change nothing.
+
+Each guest needs a Tailscale account and this PC shared with it (admin console →
+Machines → Share). First limit what they reach on the PC under Access controls, as
+Tailscale otherwise lets them at every port that listens to the network.
 
 ## Notifications
 
@@ -111,6 +122,7 @@ run and read at each start.
 | `notify.waiting_after_seconds` | `30` | How long it waits first, so one you answer at the PC stays quiet. |
 | `notify.downloads` | `true` | Whether phones hear of a finished download. |
 | `vault.folder` | `"~/projects/hhk-vault"` | The Obsidian vault the page shows. |
+| `guests.logins` | `[]` | Tailscale logins of people who may see the servers and the library. |
 | `agents.state_file` | `""` | rAgents' state file. Empty: where rAgents writes it, `~/.local/state/rAgents/state.json` or in `RAGENTS_HOME`. |
 
 Where each server is comes from rServers' config, and where the projects are from
@@ -127,7 +139,7 @@ listen on another port and tells no real phone.
 | File | What it holds |
 | --- | --- |
 | `src/main.rs` | The flags, and the start |
-| `src/access.rs` | Who is let in, by the host and Tailscale's login header, and whether rRemote's own page sent a change |
+| `src/access.rs` | Who is let in, as the owner or a guest, by the host and Tailscale's login header, and whether rRemote's own page sent a change |
 | `src/server.rs` | The requests: the door first, then the page's files (built into the program) or a feed |
 | `src/feed.rs` | `/api/now`, `/api/servers` and `/api/projects`, shaped from `crates/agents`, `crates/servers` and `crates/projects` |
 | `src/pc.rs` | What this PC is doing, from `/proc`, `/sys`, `nvidia-smi` and `crates/disks` |
