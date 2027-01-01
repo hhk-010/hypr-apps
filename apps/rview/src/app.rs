@@ -219,7 +219,7 @@ impl Viewer {
         let player = lock(&player);
         let seek = |seconds: i32| player.command(&["seek", &seconds.to_string(), "relative"]);
         let done = match action {
-            Action::Pause => player.command(&["cycle", "pause"]),
+            Action::Pause(_) => player.command(&["cycle", "pause"]),
             Action::Move { right, down } => {
                 if right != 0 {
                     seek(right * SEEK_STEP)
@@ -397,7 +397,7 @@ impl Viewer {
             Action::GoToFile(number) => self.go_to(number.max(1) - 1, ctx),
             Action::FirstFile => self.go_to(0, ctx),
             Action::LastFile => self.go_to(usize::MAX, ctx),
-            Action::Pause if self.current_kind() == Some(Kind::Picture) => self.step(1, ctx),
+            Action::Pause(times) if self.current_kind() == Some(Kind::Picture) => self.step(times, ctx),
             Action::Open => self.ask_for_file(ctx),
             Action::Reload => self.reload(ctx),
             Action::ToggleFullscreen => {
@@ -477,7 +477,7 @@ impl Viewer {
         }
         // A click pauses a video; the two clicks of a double click cancel out.
         if response.clicked() && self.current_kind() == Some(Kind::Video) {
-            self.act_on_video(Action::Pause);
+            self.act_on_video(Action::Pause(1));
         }
         let Some(pixels) = self.shown().map(|shown| shown.size) else { return };
         if response.dragged() {

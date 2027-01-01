@@ -32,8 +32,8 @@ pub enum Action {
     /// The picture's own pixels, one to one with the screen's.
     ActualSize,
     Rotate,
-    /// Space: plays or pauses a video; on a picture it goes to the next file.
-    Pause,
+    /// Space: plays or pauses a video; on a picture it goes this many files on.
+    Pause(i32),
     /// `.` and `,`: a frame on or back in a paused video.
     Frames(i32),
     Mute,
@@ -83,8 +83,9 @@ impl Keys {
             Key::Char('s') => Action::FitWidth,
             Key::Char('z') => Action::ActualSize,
             Key::Char('r') => Action::Rotate,
-            Key::Space => Action::Pause,
-            Key::ShiftSpace => Action::Files(-times),
+            Key::Space => Action::Pause(times),
+            // Back from Space, as in rPDF; on a video too, where Space pauses.
+            Key::Char('b') | Key::ShiftSpace => Action::Files(-times),
             Key::Char('.') => Action::Frames(times),
             Key::Char(',') => Action::Frames(-times),
             Key::Char('m') => Action::Mute,
@@ -159,6 +160,12 @@ mod tests {
     }
 
     #[test]
+    fn space_and_b_step_through_the_pictures_and_a_count_repeats_them() {
+        assert_eq!(typed(&[Key::Char('3'), Key::Space]), [Action::Pause(3)]);
+        assert_eq!(chars("b2b"), [Action::Files(-1), Action::Files(-2)]);
+    }
+
+    #[test]
     fn g_and_capital_g_go_to_the_ends_or_to_a_numbered_file() {
         assert_eq!(chars("gg"), [Action::FirstFile]);
         assert_eq!(chars("G"), [Action::LastFile]);
@@ -183,7 +190,7 @@ mod tests {
 
     #[test]
     fn space_pauses_and_the_video_keys_seek_step_frames_mute_and_show_subtitles() {
-        assert_eq!(typed(&[Key::Space]), [Action::Pause]);
+        assert_eq!(typed(&[Key::Space]), [Action::Pause(1)]);
         assert_eq!(
             chars("HL.,2.mv"),
             [

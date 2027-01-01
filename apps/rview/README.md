@@ -90,6 +90,7 @@ Each file opens fitted and upright.
 | Keys                                         | Action                                  |
 | -------------------------------------------- | --------------------------------------- |
 | `n` `p`, `J` `K`, `Page Down` `Page Up`      | Next or previous file in the folder     |
+| `b` or `Shift + Space`                       | Previous file                           |
 | `gg` or `Home`, `G` or `End`                 | First or last file                      |
 | `12G`, `12gg` or `:12` then `Enter`          | File 12                                 |
 | `r`                                          | Turn a quarter turn clockwise           |
@@ -108,7 +109,7 @@ Each file opens fitted and upright.
 | `a`                        | Fit the whole picture, but never larger than its own pixels |
 | `s`                        | Fill the window's width                                     |
 | `z`                        | The picture's own pixels, one to one with the screen's      |
-| `Space`, `Shift + Space`   | Next or previous file                                       |
+| `Space`                    | Next file, `b` goes back; `3 Space` goes three on           |
 
 ### Videos
 
