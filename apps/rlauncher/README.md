@@ -67,7 +67,7 @@ config to `rLauncher --clipboard` and set that hotkey to `""` in the config.
 | `Esc`                          | Clear the query, then close                 |
 
 Both hotkeys are set in the config. The footer of the window shows what the keys
-do with the selected row. Typing a `/` or `\` searches whole paths, so
+do with the selected row. Typing a `/` searches whole paths, so
 `docs/rep` finds `~/Docs/Report.pdf`.
 
 The launcher also lists its own commands:
