@@ -14,6 +14,7 @@ use super::symbols::Symbol;
 use super::theme::{ROW_HEIGHT, Theme};
 use super::widgets::{self, Picture, Row};
 use crate::clipboard::formats;
+use crate::clipboard::several::Picked;
 use crate::clipboard::store::{ClipContent, ClipEntry, ClipboardStore};
 use crate::{log, paths};
 
@@ -124,6 +125,8 @@ pub struct HistoryView {
     /// Indexes into `rows` of the entries that match the query.
     matching: Vec<usize>,
     selection: Selection,
+    /// The ids of the entries picked to be pasted together, in that order.
+    picks: Vec<u64>,
     /// Preview pictures by entry id; `None` when the file could not be read.
     pictures: HashMap<u64, Option<TextureHandle>>,
     /// Which of the selected entry's files still exist, by its id, so the
@@ -139,6 +142,7 @@ impl HistoryView {
             rows: Vec::new(),
             matching: Vec::new(),
             selection: Selection::default(),
+            picks: Vec::new(),
             pictures: HashMap::new(),
             files_exist: None,
         };
@@ -146,8 +150,10 @@ impl HistoryView {
         view
     }
 
-    /// Back to an empty query and the newest entry, as each time it opens.
+    /// Back to an empty query, the newest entry and nothing picked, as each
+    /// time it opens.
     pub fn reset(&mut self) {
+        self.picks.clear();
         self.query.clear();
         self.query_changed();
     }
@@ -164,6 +170,7 @@ impl HistoryView {
         let kept = self.selected().filter(|_| self.selection.index > 0).map(|entry| entry.id);
         let entries = self.store.lock().unwrap().entries();
         self.pictures.retain(|id, _| entries.iter().any(|entry| entry.id == *id));
+        self.picks.retain(|id| entries.iter().any(|entry| entry.id == *id));
         self.rows = entries.into_iter().map(HistoryRow::new).collect();
         self.filter();
         let position = self.matching.iter().position(|row| Some(self.rows[*row].entry.id) == kept);
@@ -195,16 +202,56 @@ impl HistoryView {
         Some(&self.rows[row].entry)
     }
 
-    /// Where the selected entry's full-size picture is stored.
-    pub fn image_file(&self, id: u64) -> PathBuf {
-        self.store.lock().unwrap().image_file(id)
+    /// Picks the selected entry, or puts it back when it was picked. Picks
+    /// stay while the query changes, so they can come from several searches.
+    pub fn pick_selected(&mut self) {
+        let Some(id) = self.selected().map(|entry| entry.id) else { return };
+        match self.picks.iter().position(|pick| *pick == id) {
+            Some(position) => drop(self.picks.remove(position)),
+            None => self.picks.push(id),
+        }
     }
 
-    pub fn remove_selected(&mut self) {
-        if let Some(id) = self.selected().map(|entry| entry.id) {
-            self.store.lock().unwrap().remove(id);
-            self.reload();
+    /// On to the next row, staying on the last rather than wrapping round.
+    pub fn move_down(&mut self) {
+        if self.selection.index + 1 < self.matching.len() {
+            self.move_selection(1);
         }
+    }
+
+    pub fn has_picks(&self) -> bool {
+        !self.picks.is_empty()
+    }
+
+    pub fn drop_picks(&mut self) {
+        self.picks.clear();
+    }
+
+    /// The picked entries in the order they were picked, those the query
+    /// hides included.
+    pub fn picked(&self) -> Vec<Picked> {
+        let entry = |id: &u64| self.rows.iter().map(|row| &row.entry).find(|entry| entry.id == *id);
+        self.picks.iter().filter_map(entry).map(|entry| self.as_picked(entry)).collect()
+    }
+
+    pub fn selected_as_picked(&self) -> Option<Picked> {
+        self.selected().map(|entry| self.as_picked(entry))
+    }
+
+    fn as_picked(&self, entry: &Arc<ClipEntry>) -> Picked {
+        Picked { entry: Arc::clone(entry), image_file: self.store.lock().unwrap().image_file(entry.id) }
+    }
+
+    /// Deletes the picked entries, or the selected one when none is picked.
+    pub fn remove_selected(&mut self) {
+        let ids = match self.picks.as_slice() {
+            [] => self.selected().map(|entry| entry.id).into_iter().collect(),
+            picks => picks.to_vec(),
+        };
+        for id in ids {
+            self.store.lock().unwrap().remove(id);
+        }
+        self.reload();
     }
 
     pub fn clear(&mut self) {
@@ -242,7 +289,8 @@ impl HistoryView {
             for (position, row) in self.matching.iter().map(|index| &self.rows[*index]).enumerate() {
                 let is_selected = position == self.selection.index;
                 let response = if widgets::next_row_is_visible(ui, ROW_HEIGHT) {
-                    show_entry(ui, theme, icons, row, is_selected, now)
+                    let place = self.picks.iter().position(|pick| *pick == row.entry.id);
+                    show_entry(ui, theme, icons, row, is_selected, place, now)
                 } else {
                     // Out of sight: only its place is taken, with no icon asked for.
                     ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), egui::Sense::click()).1
@@ -299,15 +347,19 @@ fn load_picture(ctx: &egui::Context, id: u64, file: &Path) -> Option<TextureHand
     Some(ctx.load_texture(format!("clip-{id}"), pixels, TextureOptions::LINEAR))
 }
 
+/// `place` is where the entry comes among the picked ones, which its number
+/// shows instead of its age.
 fn show_entry(
     ui: &mut Ui,
     theme: &Theme,
     icons: &mut IconCache,
     row: &HistoryRow,
     selected: bool,
+    place: Option<usize>,
     now: u64,
 ) -> egui::Response {
     let age = age_label(now, row.entry.copied_at);
+    let number: Vec<String> = place.map(|place| (place + 1).to_string()).into_iter().collect();
     let (symbol, icon) = match &row.entry.content {
         ClipContent::Text { .. } => (Symbol::Text, None),
         ClipContent::Image { .. } => (Symbol::Image, None),
@@ -320,7 +372,7 @@ fn show_entry(
         title: &row.label,
         subtitle: "",
         tag: &age,
-        keys: &[],
+        keys: &number,
         selected,
     };
     widgets::row(ui, theme, &row)
@@ -507,6 +559,59 @@ mod tests {
         view.remove_selected();
         assert_eq!(view.selected(), None);
         view.remove_selected();
+    }
+
+    fn picked_texts(view: &HistoryView) -> Vec<String> {
+        let text = |picked: Picked| match &picked.entry.content {
+            ClipContent::Text { text } => text.clone(),
+            other => format!("{other:?}"),
+        };
+        view.picked().into_iter().map(text).collect()
+    }
+
+    #[test]
+    fn entries_are_picked_in_order_across_searches_and_put_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut view = view_with(&folder, &["one", "two", "three"]);
+        for query in ["one", "three"] {
+            view.query = query.to_owned();
+            view.query_changed();
+            view.pick_selected();
+        }
+        assert_eq!(picked_texts(&view), ["one", "three"]);
+        store::record(&view.store, &Captured::Text("one".to_owned())).unwrap();
+        view.reload();
+        assert_eq!(picked_texts(&view), ["one", "three"], "an entry that moved up keeps its place");
+        view.pick_selected();
+        assert_eq!(picked_texts(&view), ["one"]);
+        view.reset();
+        assert!(!view.has_picks());
+    }
+
+    #[test]
+    fn picking_moves_down_and_stops_at_the_last_row() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut view = view_with(&folder, &["one", "two"]);
+        for _ in 0..2 {
+            view.pick_selected();
+            view.move_down();
+        }
+        assert_eq!(picked_texts(&view), ["two", "one"]);
+        assert_eq!(selected_text(&view).unwrap(), "one");
+    }
+
+    #[test]
+    fn deleting_takes_the_picked_entries_and_leaves_the_selected_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut view = view_with(&folder, &["one", "two", "three"]);
+        for _ in 0..2 {
+            view.pick_selected();
+            view.move_down();
+        }
+        view.remove_selected();
+        assert_eq!(selected_text(&view).unwrap(), "one");
+        assert!(!view.has_picks());
+        assert_eq!(view.rows.len(), 1);
     }
 
     #[test]

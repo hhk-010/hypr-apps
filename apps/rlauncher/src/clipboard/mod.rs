@@ -1,6 +1,7 @@
 //! Clipboard history: text, pictures, and files copied in a file manager.
 
 pub mod formats;
+pub mod several;
 pub mod store;
 mod wayland;
 

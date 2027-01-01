@@ -62,9 +62,10 @@ config to `rLauncher --clipboard` and set that hotkey to `""` in the config.
 | `Ctrl + Enter`                 | Show a file in its folder, or copy an entry |
 | `Shift + Enter`                | Copy a login's code, or add a typed task    |
 | `Alt + Enter`                  | Search the web for what you typed           |
-| `Ctrl + D` or `Ctrl + Delete`  | Delete the selected clipboard entry         |
+| `Ctrl + Space`                 | Pick a clipboard entry, or put it back      |
+| `Ctrl + D` or `Ctrl + Delete`  | Delete the clipboard entry, or the picked   |
 | `Backspace` in an empty query  | Leave the keyword in use                    |
-| `Esc`                          | Clear the query, then close                 |
+| `Esc`                          | Drop the picks, clear the query, then close |
 
 Both hotkeys are set in the config. The footer of the window shows what the keys
 do with the selected row. Typing a `/` searches whole paths, so
@@ -338,6 +339,23 @@ paths, not copies.
 `Enter` puts the entry back on the clipboard and pastes it into the window you
 came from.
 
+`Ctrl + Space` picks several entries, from different searches too, and each
+shows its number. `Enter` then pastes them all in that order, `Ctrl + Enter`
+copies them and `Ctrl + D` deletes them; a click picks one more. A clipboard
+holds one copy, so how they go depends on what they are:
+
+| Picked                      | `Enter`                                          | `Ctrl + Enter`             |
+| --------------------------- | ------------------------------------------------ | -------------------------- |
+| Only text                   | One paste, each on a line of its own             | The same text              |
+| Only files and pictures     | One paste of files, a picture as its stored file | The same files             |
+| Text with files or pictures | One paste after another                          | Text, with the files' paths |
+
+Between two pastes rLauncher waits until the program has read the first, at most
+two seconds, and it stops if another window takes the keyboard. What a program
+does with each is up to it: a plain text editor gets a picture's path. Kitty asks
+before a paste of several lines into a program that does not mark pastes, such as
+`cat`, and the pastes after the first are lost to that question.
+
 - History is stored unencrypted in `~/.local/share/rLauncher/clipboard`. Set
   `enabled = false` under `[clipboard]` to record nothing.
 - Copies that a password manager marks as private are skipped.
@@ -419,7 +437,7 @@ named after the file that uses it: `apps.rs` holds the part that is pure, and
 | `src/startup.rs`       | Starting at sign-in                                   |
 | `src/system_theme.rs`  | The system's colours, light or dark, and its accent   |
 | `noctalia/`            | The template Noctalia fills in with its palette       |
-| `src/clipboard/`       | Reading, storing and writing clipboard entries        |
+| `src/clipboard/`       | Reading, storing, joining and writing entries          |
 | `src/hotkey.rs`        | Global hotkeys and messages from a second process     |
 | `src/events.rs`        | The messages every thread sends the window            |
 | `src/log.rs`           | The log file, and panics written to it                |

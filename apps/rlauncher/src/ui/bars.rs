@@ -54,10 +54,11 @@ pub const UNLOCK_HINTS: &[Hint] = &[UNLOCK];
 const PASTE: Hint = Hint { label: "Paste", keys: &["Enter"] };
 const COPY: Hint = Hint { label: "Copy", keys: &["Ctrl", "Enter"] };
 const DELETE: Hint = Hint { label: "Delete", keys: &["Ctrl", "D"] };
+const SELECT: Hint = Hint { label: "Select", keys: &["Ctrl", "Space"] };
 
-/// What the keys do with a clipboard entry. Like every list of hints, the
+/// What the keys do with a clipboard entry, or with all the picked ones. Like every list of hints, the
 /// main one is last, because it is drawn at the window's right edge.
-pub const ENTRY_HINTS: &[Hint] = &[DELETE, COPY, PASTE];
+pub const ENTRY_HINTS: &[Hint] = &[DELETE, SELECT, COPY, PASTE];
 
 /// What the keys do with a launcher row of this kind.
 pub fn item_hints(kind: ItemKind) -> &'static [Hint] {

@@ -20,6 +20,7 @@ use super::list;
 use super::theme::{self, FOOTER_HEIGHT, ROW_HEIGHT, SEARCH_BAR_HEIGHT, Theme};
 use super::widgets;
 use crate::accounts::{Accounts, Reply as AccountReply, Request as AccountRequest};
+use crate::clipboard::several::{self, Picked};
 use crate::clipboard::store::{ClipboardStore, Limits};
 use crate::clipboard::{self, watcher};
 use crate::command_files::CommandFiles;
@@ -450,6 +451,14 @@ impl RLauncherApp {
         } else if pressed(ctx, Modifiers::NONE, Key::Enter) {
             self.activate(ctx, Action::Primary);
         }
+        if self.mode == Mode::Clipboard {
+            // Two quick presses can come in one frame, and each picks a row.
+            for _ in 0..ctx.input_mut(|input| input.count_and_consume_key(Modifiers::CTRL, Key::Space)) {
+                self.clear_notice();
+                self.history.pick_selected();
+                self.history.move_down();
+            }
+        }
         if self.mode == Mode::Clipboard && delete_pressed(ctx) {
             self.history.remove_selected();
         }
@@ -463,9 +472,12 @@ impl RLauncherApp {
         }
     }
 
-    /// Escape empties the query and leaves a keyword first, and closes the
-    /// window second.
+    /// Escape lets go of the picked entries first, then empties the query and
+    /// leaves a keyword, and closes the window last.
     fn clear_query_or_hide(&mut self, ctx: &egui::Context) {
+        if self.mode == Mode::Clipboard && self.history.has_picks() {
+            return self.history.drop_picks();
+        }
         let query_is_empty = match self.mode {
             Mode::Launcher => self.launcher.is_blank(),
             Mode::Clipboard => self.history.query.is_empty(),
@@ -757,13 +769,37 @@ impl RLauncherApp {
     }
 
     /// Puts the selected entry back on the clipboard and, on Enter, pastes it
-    /// into the window rLauncher was opened from.
+    /// into the window rLauncher was opened from. Picked entries go instead
+    /// of it, when there are any.
     fn paste_selected(&mut self, ctx: &egui::Context, action: Action) {
-        let Some(entry) = self.history.selected().cloned() else { return };
-        let image_file = self.history.image_file(entry.id);
+        let pastes = action == Action::Primary && self.config.clipboard.paste_on_select;
+        let picked = self.history.picked();
+        if picked.len() > 1 {
+            return self.paste_picked(ctx, &picked, pastes);
+        }
+        let Some(Picked { entry, image_file }) =
+            picked.into_iter().next().or_else(|| self.history.selected_as_picked())
+        else {
+            return;
+        };
         let copied = self.close_if_done(ctx, clipboard::copy_to_clipboard(&entry, &image_file));
-        if copied && action == Action::Primary && self.config.clipboard.paste_on_select {
-            window::paste_into(self.window.previous);
+        if copied && pastes {
+            window::paste_into(self.window.previous, Vec::new());
+        }
+    }
+
+    /// Every copy is made ready first, so a file that is gone is told here
+    /// and not found halfway through the pasting.
+    fn paste_picked(&mut self, ctx: &egui::Context, picked: &[Picked], pastes: bool) {
+        let copies =
+            if pastes { several::copies_to_paste(picked) } else { several::one_copy(picked).map(|one| vec![one]) };
+        let mut more = Vec::new();
+        let written = copies.and_then(|mut copies| {
+            more = copies.split_off(1);
+            clipboard::system::write(&copies[0])
+        });
+        if self.close_if_done(ctx, written) && pastes {
+            window::paste_into(self.window.previous, more);
         }
     }
 
@@ -807,7 +843,10 @@ impl RLauncherApp {
         let footer = plain_bar(Panel::bottom("footer")).exact_size(FOOTER_HEIGHT);
         footer.show(ui, |ui| bars::footer(ui, &theme, mode, hints));
         let clicked = CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.show_view(ui)).inner;
-        if clicked {
+        if clicked && self.mode == Mode::Clipboard && self.history.has_picks() {
+            // A click meant for one more entry must not paste the others.
+            self.history.pick_selected();
+        } else if clicked {
             self.activate(ui.ctx(), Action::Primary);
         }
     }
@@ -822,7 +861,7 @@ impl RLauncherApp {
             Mode::Launcher if self.launcher.is_locked() => bars::UNLOCK_HINTS,
             Mode::Launcher if self.launcher.has_query() => self.selected_item_hints(),
             Mode::Launcher => bars::without_web_search(self.selected_item_hints()),
-            Mode::Clipboard if self.history.selected().is_some() => bars::ENTRY_HINTS,
+            Mode::Clipboard if self.history.has_picks() || self.history.selected().is_some() => bars::ENTRY_HINTS,
             Mode::Clipboard => &[],
         }
     }

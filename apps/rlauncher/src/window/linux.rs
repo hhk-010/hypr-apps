@@ -17,6 +17,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
 use super::{APP_ID, Area, Heights, Shape, placement};
+use crate::clipboard::system::{self, Block};
 use crate::log;
 use hyprland::{self, Hyprland, lua_string, window_selector};
 
@@ -24,6 +25,9 @@ use hyprland::{self, Hyprland, lua_string, window_selector};
 const HIDING_PLACE: &str = "special:rlauncher";
 /// Long enough for the previous window to take focus before the keystroke.
 const PASTE_DELAY: Duration = Duration::from_millis(90);
+/// How long the next paste of several waits for a window that does not read
+/// the one before, having no use for it or being busy.
+const READ_WAIT: Duration = Duration::from_secs(2);
 /// How often to look for the window until Hyprland has mapped it.
 const FIND_INTERVAL: Duration = Duration::from_millis(50);
 const FIND_FOR: Duration = Duration::from_secs(30);
@@ -273,22 +277,24 @@ fn format_address(address: isize) -> String {
     format!("0x{:x}", address as u64)
 }
 
-/// Gives focus back to `previous` and presses the paste keys there. Runs on
-/// its own thread so the launcher can finish hiding first.
-pub fn paste_into(previous: isize) {
+/// Gives focus back to `previous` and presses the paste keys there, then
+/// does the same with each of `more` once the one before it has been read.
+/// Runs on its own thread so the launcher can finish hiding first.
+pub fn paste_into(previous: isize, more: Vec<Vec<Block>>) {
     if previous == 0 {
         return;
     }
     thread::spawn(move || {
-        if let Err(problem) = paste(&format_address(previous)) {
+        if let Err(problem) = paste(previous, &more) {
             log::warn(format!("paste: {problem:#}"));
         }
     });
 }
 
-fn paste(address: &str) -> Result<()> {
+fn paste(previous: isize, more: &[Vec<Block>]) -> Result<()> {
+    let address = format_address(previous);
     let hyprland = Hyprland::connect()?;
-    let window = window_selector(address);
+    let window = window_selector(&address);
     hyprland.dispatch(&format!("hl.dsp.focus({{ window = {window} }})"))?;
     thread::sleep(PASTE_DELAY);
     let clients = hyprland.json("clients")?;
@@ -297,7 +303,19 @@ fn paste(address: &str) -> Result<()> {
         client["class"].as_str().map(str::to_owned)
     });
     let mods = if class.as_deref().is_some_and(is_terminal) { "CTRL SHIFT" } else { "CTRL" };
-    hyprland.dispatch(&format!("hl.dsp.send_shortcut({{ mods = '{mods}', key = 'V', window = {window} }})"))
+    let press = format!("hl.dsp.send_shortcut({{ mods = '{mods}', key = 'V', window = {window} }})");
+    let mut pressed_at = Instant::now();
+    hyprland.dispatch(&press)?;
+    for copy in more {
+        system::wait_until_read(pressed_at, READ_WAIT);
+        // Only the window with the keyboard is told of a new copy.
+        ensure!(foreground_window() == previous, "another window took the keyboard, so the rest was not pasted");
+        system::write(copy)?;
+        thread::sleep(PASTE_DELAY);
+        pressed_at = Instant::now();
+        hyprland.dispatch(&press)?;
+    }
+    Ok(())
 }
 
 /// Whether wtype, which types a login, is installed.

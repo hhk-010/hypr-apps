@@ -6,9 +6,9 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use wayland_client::globals::GlobalListContents;
@@ -65,6 +65,51 @@ pub fn history_entry_block(id: u64) -> Block {
 /// Makes `blocks` the clipboard. Text is offered under each of its names.
 pub fn write(blocks: &[Block]) -> Result<()> {
     offer(owner()?, blocks).map(|_| ())
+}
+
+/// How other programs are getting on with reading rLauncher's copies.
+#[derive(Debug, Default, Clone, Copy)]
+struct Reads {
+    going: usize,
+    last_ended: Option<Instant>,
+}
+
+static READS: Mutex<Reads> = Mutex::new(Reads { going: 0, last_ended: None });
+static READS_CHANGED: Condvar = Condvar::new();
+
+/// A program may read a copy as several types, one after another; once it
+/// has asked for nothing this long, it has what it wants.
+const READS_SETTLE: Duration = Duration::from_millis(150);
+
+impl Reads {
+    /// How much longer to wait for a copy pasted at `since` to have been
+    /// read; `None` once it has been.
+    fn left(&self, since: Instant, now: Instant) -> Option<Duration> {
+        match self.last_ended.filter(|ended| self.going == 0 && *ended >= since) {
+            Some(ended) => READS_SETTLE.checked_sub(now - ended).filter(|left| !left.is_zero()),
+            None => Some(Duration::MAX),
+        }
+    }
+}
+
+fn reads() -> MutexGuard<'static, Reads> {
+    READS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Blocks until a program has read the clipboard since `since`, or for
+/// `at_most`: one that has no use for what is on it never does.
+pub fn wait_until_read(since: Instant, at_most: Duration) {
+    let deadline = since + at_most;
+    let mut current = reads();
+    loop {
+        let now = Instant::now();
+        let Some(left) = current.left(since, now) else { return };
+        let left = left.min(deadline.saturating_duration_since(now));
+        if left.is_zero() {
+            return;
+        }
+        current = READS_CHANGED.wait_timeout(current, left).unwrap_or_else(PoisonError::into_inner).0;
+    }
 }
 
 /// The secret copy still on the clipboard, until another copy takes its
@@ -164,8 +209,13 @@ impl Dispatch<ZwlrDataControlSourceV1, Offers> for OwnerState {
             zwlr_data_control_source_v1::Event::Send { mime_type, fd } => {
                 let Some((_, bytes)) = offers.iter().find(|(mime, _)| *mime == mime_type) else { return };
                 let bytes = Arc::clone(bytes);
+                reads().going += 1;
                 thread::spawn(move || {
                     let _ = File::from(fd).write_all(&bytes);
+                    let mut reads = reads();
+                    reads.going -= 1;
+                    reads.last_ended = Some(Instant::now());
+                    READS_CHANGED.notify_all();
                 });
             }
             // Another copy took over; the data goes with the source.
@@ -261,6 +311,18 @@ mod tests {
         assert_eq!(text(GNOME_FILES), "copy\nfile:///tmp/a%20b.txt\nfile:///tmp/c");
         assert_eq!(text(URI_LIST), "file:///tmp/a%20b.txt\r\nfile:///tmp/c\r\n");
         assert_eq!(text(TEXT_TYPES[0]), "/tmp/a b.txt\n/tmp/c");
+    }
+
+    #[test]
+    fn a_copy_is_read_once_nothing_has_been_asked_for_in_a_while() {
+        let pasted = Instant::now();
+        let after = |millis| pasted + Duration::from_millis(millis);
+        let reads = |going, last_ended| Reads { going, last_ended };
+        assert_eq!(reads(0, None).left(pasted, after(500)), Some(Duration::MAX));
+        assert_eq!(reads(1, Some(after(10))).left(pasted, after(500)), Some(Duration::MAX), "one is still going");
+        assert_eq!(reads(0, Some(after(10))).left(after(20), after(500)), Some(Duration::MAX), "that was before");
+        assert_eq!(reads(0, Some(after(10))).left(pasted, after(60)), Some(Duration::from_millis(100)));
+        assert_eq!(reads(0, Some(after(10))).left(pasted, after(160)), None);
     }
 
     #[test]
