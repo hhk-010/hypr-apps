@@ -16,9 +16,13 @@ use std::thread;
 
 use image::DynamicImage;
 
+use crate::pairs;
+
 /// Thumbnails are shrunk to this many pixels wide: a tile on a screen scaled
 /// twice, and Wallhaven's own are smaller.
 pub const WIDTH: u32 = 480;
+/// A joined pair's tile is twice as wide.
+const PAIR_WIDTH: u32 = 960;
 const THREADS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +31,8 @@ pub enum Source {
     File { path: PathBuf, version: String },
     /// A thumbnail on Wallhaven.
     Web(String),
+    /// Two of the folder's pictures joined for a monitor of this size.
+    Pair { left: (PathBuf, String), right: (PathBuf, String), size: (u32, u32) },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,24 +137,17 @@ fn work(shared: &Shared, outbox: &Sender<Reply>, wake: &(dyn Fn() + Send + Sync)
 }
 
 fn make(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<Thumbnail, String> {
-    let from = match source {
-        Source::File { version, .. } => version.as_str(),
-        Source::Web(address) => address.as_str(),
-    };
-    if let Some(picture) = picture_cache::read(cache, from) {
-        return Ok(to_bgra(shrink(picture)));
-    }
-    let (picture, kept) = match source {
-        Source::Web(address) => {
-            let mut response = agent.get(address).call().map_err(|error| format!("Could not fetch: {error}"))?;
-            if response.status() != 200 {
-                return Err(format!("Wallhaven answered {}", response.status().as_u16()));
-            }
-            let bytes = response.body_mut().read_to_vec().map_err(|error| format!("Could not fetch: {error}"))?;
-            let picture = image::load_from_memory(&bytes).map_err(|error| format!("Not a picture: {error}"))?;
-            (shrink(picture), bytes)
-        }
-        Source::File { path, .. } => {
+    small(agent, cache, source).map(to_bgra)
+}
+
+/// The thumbnail of a picture in the wallpaper folder, for comparing it.
+pub fn small_file(agent: &ureq::Agent, cache: &Path, path: &Path, version: String) -> Option<DynamicImage> {
+    small(agent, cache, &Source::File { path: path.to_owned(), version }).ok()
+}
+
+fn small(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<DynamicImage, String> {
+    match source {
+        Source::File { path, version } => kept(cache, version, || {
             let picture = image::ImageReader::open(path)
                 .and_then(|reader| reader.with_guessed_format())
                 .map_err(|error| format!("Could not read: {error}"))?
@@ -160,11 +159,41 @@ fn make(agent: &ureq::Agent, cache: &Path, source: &Source) -> Result<Thumbnail,
             DynamicImage::ImageRgb8(picture.to_rgb8())
                 .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
                 .map_err(|error| format!("Could not keep the thumbnail: {error}"))?;
-            (picture, bytes)
+            Ok((picture, bytes))
+        }),
+        Source::Web(address) => kept(cache, address, || {
+            let mut response = agent.get(address).call().map_err(|error| format!("Could not fetch: {error}"))?;
+            if response.status() != 200 {
+                return Err(format!("Wallhaven answered {}", response.status().as_u16()));
+            }
+            let bytes = response.body_mut().read_to_vec().map_err(|error| format!("Could not fetch: {error}"))?;
+            let picture = image::load_from_memory(&bytes).map_err(|error| format!("Not a picture: {error}"))?;
+            Ok((shrink(picture), bytes))
+        }),
+        // Made from its two halves' thumbnails, which are kept: quick enough to make again each time.
+        Source::Pair { left, right, size } => {
+            let half = |(path, version): &(PathBuf, String)| {
+                small(agent, cache, &Source::File { path: path.clone(), version: version.clone() })
+            };
+            let height = (u64::from(PAIR_WIDTH) * u64::from(size.1) / u64::from(size.0)).max(1) as u32;
+            Ok(DynamicImage::ImageRgb8(pairs::join(&half(left)?, &half(right)?, (PAIR_WIDTH, height))))
         }
-    };
-    picture_cache::keep(cache, from, &kept);
-    Ok(to_bgra(picture))
+    }
+}
+
+/// The thumbnail kept in the cache under `from`, or the one `bring` makes,
+/// which is kept there as the bytes it gives.
+fn kept(
+    cache: &Path,
+    from: &str,
+    bring: impl FnOnce() -> Result<(DynamicImage, Vec<u8>), String>,
+) -> Result<DynamicImage, String> {
+    if let Some(picture) = picture_cache::read(cache, from) {
+        return Ok(shrink(picture));
+    }
+    let (picture, bytes) = bring()?;
+    picture_cache::keep(cache, from, &bytes);
+    Ok(picture)
 }
 
 fn shrink(picture: DynamicImage) -> DynamicImage {

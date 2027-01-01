@@ -21,8 +21,8 @@ pub enum Action {
     Last,
     /// The wallpaper with this number, counted from one (`12G`).
     GoTo(usize),
-    /// Tab: between the wallpaper folder and Wallhaven.
-    SwitchTab,
+    /// Tab and Shift+Tab: the next tab, or the one before when negative.
+    SwitchTab(isize),
     /// `/`: a line to search Wallhaven.
     Search,
     /// Enter: crop to the focused monitor and set it.
@@ -40,6 +40,9 @@ pub enum Action {
     Sorting(i32),
     /// `o`: ascending or descending.
     Order,
+    /// `m`: this is the left half of a joined wallpaper, or the right one
+    /// when the left is picked already.
+    Join,
     Reload,
     /// `Esc`: clears the message under the grid, or quits when there is none.
     Back,
@@ -59,6 +62,8 @@ pub enum PreviewAction {
     ToggleFit,
     /// The next wallpaper, or the one before.
     Step(isize),
+    /// `x`: the halves of a joined wallpaper the other way round.
+    Swap,
     Close,
 }
 
@@ -102,6 +107,7 @@ impl Keys {
             Key::Char('s') => Action::Sorting(1),
             Key::Char('S') => Action::Sorting(-1),
             Key::Char('o') => Action::Order,
+            Key::Char('m') => Action::Join,
             Key::Char('r') => Action::Reload,
             Key::Escape => Action::Back,
             Key::Char('q') => Action::Quit,
@@ -133,6 +139,7 @@ pub fn preview_press(key: Key) -> Option<PreviewAction> {
         Key::Char('-') => PreviewAction::Resize(-1),
         Key::Char('r') => PreviewAction::ResetCrop,
         Key::Char('f') => PreviewAction::ToggleFit,
+        Key::Char('x') => PreviewAction::Swap,
         Key::Char('n') | Key::Char(']') => PreviewAction::Step(1),
         Key::Char('N') | Key::Char('[') => PreviewAction::Step(-1),
         Key::Char('q') | Key::Escape | Key::Space | Key::Backspace => PreviewAction::Close,
@@ -161,7 +168,7 @@ mod tests {
     #[test]
     fn the_plugins_other_keys_still_work() {
         assert_eq!(
-            actions("/nN:cCsSorpq"),
+            actions("/nN:cCsSomrpq"),
             [
                 Action::Search,
                 Action::Page(1),
@@ -172,6 +179,7 @@ mod tests {
                 Action::Sorting(1),
                 Action::Sorting(-1),
                 Action::Order,
+                Action::Join,
                 Action::Reload,
                 Action::Preview,
                 Action::Quit,
@@ -198,6 +206,7 @@ mod tests {
         assert_eq!(preview_press(Key::Char('=')), Some(PreviewAction::Resize(1)));
         assert_eq!(preview_press(Key::Char('-')), Some(PreviewAction::Resize(-1)));
         assert_eq!(preview_press(Key::Char('f')), Some(PreviewAction::ToggleFit));
+        assert_eq!(preview_press(Key::Char('x')), Some(PreviewAction::Swap));
         assert_eq!(preview_press(Key::Escape), Some(PreviewAction::Close));
         assert_eq!(preview_press(Key::Enter), Some(PreviewAction::Apply));
     }

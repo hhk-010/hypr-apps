@@ -12,6 +12,7 @@ mod keys;
 mod local;
 mod monitor;
 mod noctalia;
+mod pairs;
 mod paths;
 #[cfg(test)]
 mod testing;
@@ -58,6 +59,8 @@ fn setup(config: &config::Config) -> worker::Setup {
         address: config.wallhaven.address.clone(),
         api_key: config.wallhaven.api_key.trim().to_owned(),
         wallhaven: folder.join(config.folders.wallhaven.trim()),
+        joined: folder.join(config.folders.joined.trim()),
+        thumbnails: paths::thumbnails(&paths::cache_folder()),
         folder,
         full: paths::full_pictures(&paths::cache_folder()),
         noctalia: noctalia::Noctalia::default(),

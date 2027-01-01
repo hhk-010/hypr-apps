@@ -327,7 +327,9 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   its `Subject`, since sessions come and go by themselves. `rProjects --status` is `repos.py`'s JSON. One copy per home. Tests make real repositories with a bare remote.
 - **rWalls** (`apps/rwalls`): the wallpaper folder with the folders in it (`local.rs`) and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rLibrary's covers, cached by FNV-1a
-  hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
+  hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `pairs.rs` joins two pictures for
+  an ultrawide and finds those that go together (the dotfiles' old `wall-pair`), and a pair is a `Picked` like a file or a
+  Wallhaven wallpaper, so preview and apply take it; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
 
 ## rRemote architecture

@@ -1,5 +1,6 @@
-//! The window: a tab for the wallpaper folder and one for Wallhaven, each a
-//! grid of thumbnails, the preview with the crop on it, and the viewers'
+//! The window: a tab for the wallpaper folder, one for Wallhaven and, on an
+//! ultrawide monitor, one for the pairs that go together, each a grid of
+//! thumbnails, the preview with the crop on it, and the viewers'
 //! status line and key hints along the bottom, drawn with GPUI. It owns all
 //! state; the worker's threads and the thumbnail threads do everything slow
 //! and wake the window through a channel it awaits.
@@ -23,15 +24,16 @@ use viewer::keys::{Key, LineOutcome};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::config::Config;
-use crate::crop::{self, Area, Crop};
+use crate::crop::{self, Area, Crop, Size};
 use crate::footer::{self, Context as Hints};
 use crate::grid;
 use crate::keys::{Action, Input, Keys, PreviewAction, input_of, preview_press};
 use crate::local::{self, Picture};
 use crate::monitor::Monitor;
+use crate::pairs::{self, Suggestion};
 use crate::thumbs::{self, Thumbnail, Thumbnails, Wanted};
 use crate::wallhaven::{self, Order, Page, Search, Sorting, Wallpaper};
-use crate::worker::{Job, Picked, Reply, Request};
+use crate::worker::{Job, Pair, Picked, Reply, Request};
 
 const HEADER_HEIGHT: f32 = 46.0;
 /// A tile's picture is this shape, between Wallhaven's thumbnails (3:2) and a screen (16:9).
@@ -45,15 +47,25 @@ const TILE_RADIUS: f32 = 10.0;
 pub enum Tab {
     Local,
     Wallhaven,
+    Pairs,
 }
 
 impl Tab {
+    /// The tab `step` on, round through those there are: Pairs is only for a
+    /// monitor wide enough to take two.
+    fn next(self, step: isize, pairs: bool) -> Tab {
+        let tabs: &[Tab] =
+            if pairs { &[Tab::Local, Tab::Wallhaven, Tab::Pairs] } else { &[Tab::Local, Tab::Wallhaven] };
+        let at = tabs.iter().position(|tab| *tab == self).unwrap_or(0) as isize;
+        tabs[(at + step).rem_euclid(tabs.len() as isize) as usize]
+    }
+
     /// What a later start sends the running copy: show the window and, for
     /// `--wallhaven`, turn to that tab. A plain start leaves the tab as it
     /// was left, as showing the window with the popup key does.
     pub fn word(self) -> &'static [u8] {
         match self {
-            Tab::Local => b"show",
+            Tab::Local | Tab::Pairs => b"show",
             Tab::Wallhaven => b"show wallhaven",
         }
     }
@@ -119,6 +131,13 @@ fn failed_label(problem: &str) -> &'static str {
 /// they come back quickly from the cache on disk.
 const THUMBS_AROUND: usize = 96;
 
+/// The left half picked with `m`, waiting for its right one.
+struct Mark {
+    picked: Picked,
+    /// Its tile's key, which the tile is known by.
+    key: String,
+}
+
 /// The preview: one picture large, and the crop on it.
 struct Preview {
     tab: Tab,
@@ -171,7 +190,18 @@ pub struct WallWindow {
     pages: u32,
     searching: bool,
     search_generation: u64,
-    cursors: [usize; 2],
+    /// The pairs last found, the best first, and the monitor's size they are for.
+    suggestions: Option<(Size, Vec<Suggestion>)>,
+    /// The theme Pairs shows, or all of them.
+    shown_theme: Option<String>,
+    /// The folder has changed since the pairs were last asked for.
+    pairs_stale: bool,
+    finding_pairs: bool,
+    pairs_generation: u64,
+    mark: Option<Mark>,
+    /// `x` turned the joined picture in the preview round.
+    swapped: bool,
+    cursors: [usize; 3],
     thumbs: HashMap<String, Thumb>,
     /// The thumbnails last asked for, so the same list is not sent each frame.
     asked: Vec<String>,
@@ -238,8 +268,8 @@ impl WallWindow {
                         this.send(Request::Screens);
                         this.send(Request::ListLocal);
                         // A preview stays as it was: its picture may be half set.
-                        if this.preview.is_none() && asked.is_some_and(|tab| tab != this.tab) {
-                            this.switch_tab();
+                        if let (None, Some(tab)) = (&this.preview, asked) {
+                            this.go_to_tab(tab);
                         }
                         cx.notify();
                     });
@@ -268,7 +298,14 @@ impl WallWindow {
             pages: 1,
             searching: false,
             search_generation: 0,
-            cursors: [0, 0],
+            suggestions: None,
+            shown_theme: None,
+            pairs_stale: true,
+            finding_pairs: false,
+            pairs_generation: 0,
+            mark: None,
+            swapped: false,
+            cursors: [0; 3],
             thumbs: HashMap::new(),
             asked: Vec::new(),
             kept: 0..0,
@@ -298,13 +335,47 @@ impl WallWindow {
         this
     }
 
-    fn switch_tab(&mut self) {
-        self.tab = if self.tab == Tab::Local { Tab::Wallhaven } else { Tab::Local };
+    fn go_to_tab(&mut self, tab: Tab) {
+        if tab == self.tab {
+            return;
+        }
+        self.tab = tab;
         self.scroll_to_cursor = true;
         self.asked.clear();
-        if self.tab == Tab::Wallhaven && self.page.is_none() && !self.searching {
-            self.run_search();
+        match tab {
+            Tab::Local => {}
+            Tab::Wallhaven if self.page.is_none() && !self.searching => self.run_search(),
+            Tab::Wallhaven => {}
+            Tab::Pairs => self.find_pairs(),
         }
+    }
+
+    /// The focused monitor's size, when it is wide enough for two pictures.
+    fn wide(&self) -> Option<Size> {
+        self.monitors.first().map(|monitor| (monitor.width, monitor.height)).filter(|size| pairs::wide_enough(*size))
+    }
+
+    /// Asks which pictures go together, once Pairs is looked at and the folder
+    /// and the monitor are known, and again only when either has changed.
+    fn find_pairs(&mut self) {
+        let Some(size) = self.wide() else { return };
+        let known = self.suggestions.as_ref().is_some_and(|(found_for, _)| *found_for == size);
+        if self.tab != Tab::Pairs || self.local.is_none() || self.finding_pairs || (known && !self.pairs_stale) {
+            return;
+        }
+        self.pairs_stale = false;
+        self.finding_pairs = true;
+        self.pairs_generation += 1;
+        self.send(Request::Pairs { generation: self.pairs_generation, pictures: self.listed.clone(), size });
+    }
+
+    /// The pairs Pairs shows.
+    fn pairs(&self) -> impl Iterator<Item = (Size, &Suggestion)> {
+        let shown = self.shown_theme.as_deref();
+        self.suggestions
+            .iter()
+            .flat_map(|(size, pairs)| pairs.iter().map(|pair| (*size, pair)))
+            .filter(move |(_, pair)| shown.is_none_or(|shown| pair.theme == shown))
     }
 
     fn send(&self, request: Request) {
@@ -350,12 +421,14 @@ impl WallWindow {
                     Err(_) => {}
                 }
                 self.showing = showing;
+                self.find_pairs();
             }
             Reply::Local(pictures) => {
                 let keys: HashSet<String> = pictures.iter().flatten().map(|picture| picture.version()).collect();
-                self.forget_thumbs(|key, _| !key.starts_with("wh:") && !keys.contains(key), window, cx);
+                self.forget_thumbs(|key, _| of_folder(key) && !keys.contains(key), window, cx);
                 match pictures {
                     Ok(pictures) => {
+                        self.pairs_stale |= pictures != self.listed;
                         self.listed = pictures;
                         // Its last picture may have gone, and the folder with it.
                         let folders = local::folders(&self.listed);
@@ -374,6 +447,20 @@ impl WallWindow {
                 {
                     self.preview.as_mut().expect("a preview is open").index = index;
                 }
+                self.find_pairs();
+            }
+            Reply::Pairs { generation, size, suggestions } => {
+                if generation != self.pairs_generation {
+                    return;
+                }
+                self.finding_pairs = false;
+                let keys: HashSet<String> = suggestions.iter().map(pair_key).collect();
+                self.forget_thumbs(|key, _| key.starts_with("pair:") && !keys.contains(key), window, cx);
+                let themes = pairs::themes(&suggestions);
+                self.shown_theme = self.shown_theme.take().filter(|shown| themes.contains(&shown.as_str()));
+                self.suggestions = Some((size, suggestions));
+                // Changed again while these were being found.
+                self.find_pairs();
             }
             Reply::Found { generation, page } => {
                 if generation != self.search_generation {
@@ -449,7 +536,8 @@ impl WallWindow {
                         }
                         // A preview opened since, after Esc, stays open.
                         if self.preview.as_ref().map(|open| open.generation) == applying_from {
-                            self.close_preview(window, cx);
+                            self.close_preview(None, window, cx);
+                            self.mark = None;
                         }
                         self.send(Request::ListLocal);
                     }
@@ -516,7 +604,7 @@ impl WallWindow {
             .take(kept.len())
             .map(|picture| picture.version())
             .collect();
-        self.drop_thumbs(|key, _| !key.starts_with("wh:") && !near.contains(key), Some(window), cx);
+        self.drop_thumbs(|key, _| of_folder(key) && !near.contains(key), Some(window), cx);
     }
 
     // ── What is on screen ────────────────────────────────────────────────
@@ -525,6 +613,7 @@ impl WallWindow {
         match tab {
             Tab::Local => self.local.iter().flatten().map(Vec::len).sum(),
             Tab::Wallhaven => self.page.iter().flatten().map(|page| page.wallpapers.len()).sum(),
+            Tab::Pairs => self.pairs().count(),
         }
     }
 
@@ -547,6 +636,7 @@ impl WallWindow {
                 .flat_map(|page| &page.wallpapers)
                 .nth(index)
                 .map(|wallpaper| wallhaven_tile(wallpaper, self.showing.as_ref())),
+            Tab::Pairs => self.pairs().nth(index).map(|(size, pair)| pair_tile(pair, size)),
         }
     }
 
@@ -595,9 +685,9 @@ impl WallWindow {
             }
         } else {
             let keys: Vec<Key> = match input {
-                Input::Key(Key::Tab | Key::ShiftTab) => {
+                Input::Key(key @ (Key::Tab | Key::ShiftTab)) => {
                     self.keys.forget();
-                    self.act(Action::SwitchTab, window, cx);
+                    self.act(Action::SwitchTab(if key == Key::Tab { 1 } else { -1 }), window, cx);
                     Vec::new()
                 }
                 Input::Key(key) => vec![key],
@@ -655,12 +745,15 @@ impl WallWindow {
             Action::First => self.set_cursor(0),
             Action::Last => self.set_cursor(count.saturating_sub(1)),
             Action::GoTo(wallpaper) => self.set_cursor(wallpaper.saturating_sub(1).min(count.saturating_sub(1))),
-            Action::SwitchTab => self.switch_tab(),
+            Action::SwitchTab(step) => self.go_to_tab(self.tab.next(step, self.wide().is_some())),
             Action::Search => {
                 self.message = None;
                 self.line = Some(viewer::keys::TypedLine { kind: LineKind::Search, text: self.search.words.clone() });
             }
+            // With the left half picked, Enter picks the right one.
+            Action::Apply if self.mark.is_some() && self.tab != Tab::Pairs => self.join_selected(window, cx),
             Action::Apply => self.apply_selected(),
+            Action::Join => self.join_selected(window, cx),
             Action::Preview => self.open_preview(cursor, window, cx),
             Action::Page(step) => {
                 let wanted = self.search.page.saturating_add_signed(step).clamp(1, self.pages());
@@ -687,15 +780,26 @@ impl WallWindow {
                     }
                 }
                 Tab::Wallhaven => self.change_search(|search| search.cycle_categories(step)),
+                Tab::Pairs => {
+                    let themes = self.suggestions.as_ref().map(|(_, pairs)| pairs::themes(pairs)).unwrap_or_default();
+                    self.shown_theme = local::next_folder(&themes, self.shown_theme.as_deref(), step);
+                    self.asked.clear();
+                    self.set_cursor(0);
+                }
             },
             Action::Sorting(step) => self.change_search(|search| search.cycle_sorting(step)),
             Action::Order => self.change_search(Search::flip_order),
             Action::Reload => match self.tab {
                 Tab::Local => self.send(Request::ListLocal),
                 Tab::Wallhaven => self.run_search(),
+                Tab::Pairs => {
+                    self.pairs_stale = true;
+                    self.find_pairs();
+                }
             },
             // Esc clears a note or a problem first, as the other popups clear before they close.
             Action::Back if self.message.is_some() => self.message = None,
+            Action::Back if self.mark.is_some() => self.mark = None,
             // Closing ends the program, and with it a wallpaper half set.
             Action::Quit | Action::Back if self.applying.is_some() && !self.quitting => self.quitting = true,
             Action::Quit | Action::Back => window.remove_window(),
@@ -741,17 +845,55 @@ impl WallWindow {
         self.give(Job::Apply { picked, fit, monitors });
     }
 
+    /// `m`: picks the left half, lets go of it again on the same picture, or
+    /// shows it joined with the picture under the cursor.
+    fn join_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tab == Tab::Pairs {
+            return;
+        }
+        if self.wide().is_none() {
+            self.message = Some(Message::Problem("Joining two needs a monitor of 21:9 or wider".to_owned()));
+            return;
+        }
+        let Some(tile) = self.tile_at(self.tab, self.cursor()) else { return };
+        self.message = None;
+        match &self.mark {
+            None => self.mark = Some(Mark { picked: tile.picked, key: tile.key }),
+            Some(mark) if mark.key == tile.key => self.mark = None,
+            Some(_) => {
+                self.swapped = false;
+                self.open_joined(self.cursor(), window, cx);
+            }
+        }
+    }
+
+    /// The tile at `index` joined with the half picked, large.
+    fn open_joined(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(mark), Some(size), Some(tile)) = (&self.mark, self.wide(), self.tile_at(self.tab, index)) else {
+            return;
+        };
+        let (left, right) = (mark.picked.clone(), tile.picked);
+        let (left, right) = if self.swapped { (right, left) } else { (left, right) };
+        self.show_preview(index, Picked::Pair(Box::new(Pair { left, right, size })), window, cx);
+    }
+
     fn open_preview(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tile) = self.tile_at(self.tab, index) else { return };
-        self.close_preview(window, cx);
+        self.show_preview(index, tile.picked, window, cx);
+    }
+
+    fn show_preview(&mut self, index: usize, picked: Picked, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_preview(Some(&picked), window, cx);
+        // Its own line says what Enter does, which an older note would hide.
+        self.message = None;
         self.preview_generation += 1;
         self.progress = None;
-        self.give(Job::Preview { generation: self.preview_generation, picked: tile.picked.clone() });
+        self.give(Job::Preview { generation: self.preview_generation, picked: picked.clone() });
         self.preview = Some(Preview {
             tab: self.tab,
             index,
-            name: tile.name,
-            picked: tile.picked,
+            name: name_of(&picked),
+            picked,
             generation: self.preview_generation,
             picture: None,
             problem: None,
@@ -761,13 +903,18 @@ impl WallWindow {
         });
     }
 
-    fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Closes the preview, and lets go of what it fetched from Wallhaven
+    /// unless `next`, the one opened in its place, needs it too.
+    fn close_preview(&mut self, next: Option<&Picked>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.preview.take() else { return };
         if let Some((image, _)) = open.picture {
             cx.drop_image(image, Some(window));
         }
-        if let Picked::Wallhaven(wallpaper) = &open.picked {
-            self.give(Job::Discard(wallpaper.id.clone()));
+        let needed: Vec<&Wallpaper> = next.map(Picked::wallhavens).unwrap_or_default();
+        for wallpaper in open.picked.wallhavens() {
+            if !needed.contains(&wallpaper) {
+                self.give(Job::Discard(wallpaper.id.clone()));
+            }
         }
     }
 
@@ -784,7 +931,9 @@ impl WallWindow {
             return;
         }
         let size = open.picture.as_ref().map(|(_, size)| *size);
-        let fitting = open.fit && screen.is_some() && size.is_some();
+        // Two are joined at the monitor's own size, so there is nothing to crop.
+        let joined = matches!(open.picked, Picked::Pair(_));
+        let fitting = open.fit && screen.is_some() && size.is_some() && !joined;
         match action {
             PreviewAction::Apply => {
                 if open.picture.is_none() || self.applying.is_some() {
@@ -807,24 +956,50 @@ impl WallWindow {
                     open.crop.clamp(size, screen);
                 }
             }
-            PreviewAction::ToggleFit => open.fit = !open.fit,
+            PreviewAction::ToggleFit if !joined => open.fit = !open.fit,
+            PreviewAction::Swap => {
+                if let (Picked::Pair(pair), None) = (&open.picked, &self.applying) {
+                    let Pair { left, right, size } = (**pair).clone();
+                    let index = open.index;
+                    self.swapped = !self.swapped;
+                    let turned = Pair { left: right, right: left, size };
+                    self.show_preview(index, Picked::Pair(Box::new(turned)), window, cx);
+                }
+            }
             PreviewAction::Step(step) => {
                 let (tab, index) = (open.tab, open.index);
                 let count = self.tile_count(tab);
-                let next = grid::step(index, step, count);
-                if next != index && self.applying.is_none() {
+                // Stepping through right halves, the left one's own tile is passed over.
+                let with_mark = joined && tab != Tab::Pairs;
+                let is_mark = |at: usize| {
+                    with_mark
+                        && self.mark.as_ref().map(|mark| &mark.key)
+                            == self.tile_at(tab, at).map(|tile| tile.key).as_ref()
+                };
+                let mut next = grid::step(index, step, count);
+                if is_mark(next) {
+                    next = grid::step(next, step, count);
+                }
+                if next != index && !is_mark(next) && self.applying.is_none() {
                     self.tab = tab;
                     self.set_cursor(next);
-                    self.open_preview(next, window, cx);
+                    if with_mark {
+                        self.open_joined(next, window, cx);
+                    } else {
+                        self.open_preview(next, window, cx);
+                    }
                 }
             }
             PreviewAction::Close => {
                 let index = open.index;
-                self.close_preview(window, cx);
+                self.close_preview(None, window, cx);
                 self.set_cursor(index);
                 self.progress = None;
             }
-            PreviewAction::MoveCrop(..) | PreviewAction::Resize(_) | PreviewAction::ResetCrop => {}
+            PreviewAction::MoveCrop(..)
+            | PreviewAction::Resize(_)
+            | PreviewAction::ResetCrop
+            | PreviewAction::ToggleFit => {}
         }
     }
 
@@ -874,6 +1049,9 @@ impl WallWindow {
                 .collect();
             chips =
                 chips.child(chip(if purity.is_empty() { "SFW".to_owned() } else { purity.join(" + ") }, MUTED.get()));
+        } else if self.tab == Tab::Pairs {
+            chips =
+                chips.child(chip(self.shown_theme.clone().unwrap_or_else(|| "All themes".to_owned()), ACCENT.get()));
         } else {
             chips = chips.child(
                 div()
@@ -903,6 +1081,7 @@ impl WallWindow {
             .border_color(rgb(EDGE.get()))
             .child(tab("Local", Tab::Local))
             .child(tab("Wallhaven", Tab::Wallhaven))
+            .children(self.wide().map(|_| tab("Pairs", Tab::Pairs)))
             .child(div().w(px(14.0)))
             .child(chips)
     }
@@ -934,9 +1113,17 @@ impl WallWindow {
         .into_any_element()
     }
 
+    /// The shape of this tab's tiles: a pair's is the monitor's.
+    fn tile_shape(&self) -> f32 {
+        match (self.tab, self.wide()) {
+            (Tab::Pairs, Some((width, height))) => height as f32 / width as f32,
+            _ => TILE_SHAPE,
+        }
+    }
+
     fn tile(&self, index: usize, tile: &Tile, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let selected = index == self.cursor();
-        let height = (width * TILE_SHAPE).round();
+        let height = (width * self.tile_shape()).round();
         let picture: AnyElement = match self.thumbs.get(&tile.key) {
             Some(Thumb::Shown(image)) => img(ImageSource::Render(image.clone()))
                 .w(px(width))
@@ -985,7 +1172,11 @@ impl WallWindow {
         }
         let mut frame =
             div().relative().w(px(width)).h(px(height)).rounded(px(TILE_RADIUS - 2.0)).overflow_hidden().child(picture);
-        if tile.showing {
+        let badge = match &self.mark {
+            Some(mark) if mark.key == tile.key => Some("left half"),
+            _ => tile.showing.then_some("on screen"),
+        };
+        if let Some(badge) = badge {
             frame = frame.child(
                 div()
                     .absolute()
@@ -997,7 +1188,7 @@ impl WallWindow {
                     .bg(faded(BACKGROUND.get(), 0.85))
                     .text_size(px(11.0))
                     .text_color(rgb(ACCENT.get()))
-                    .child("on screen"),
+                    .child(badge),
             );
         }
         let body = div()
@@ -1018,7 +1209,7 @@ impl WallWindow {
         if selected {
             // The selection eases in where the cursor lands.
             body.with_animation(
-                ElementId::NamedInteger("picked".into(), (index as u64) << 1 | self.tab as u64),
+                ElementId::NamedInteger("picked".into(), (index as u64) << 2 | self.tab as u64),
                 Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()),
                 |body, delta| body.bg(faded(SELECTED.get(), delta)).border_color(faded(ACCENT.get(), delta)),
             )
@@ -1036,11 +1227,11 @@ impl WallWindow {
             (None, None) => {
                 let text = match &self.progress {
                     Some((id, share))
-                        if *share < 1.0
-                            && matches!(&open.picked, Picked::Wallhaven(wallpaper) if wallpaper.id == *id) =>
+                        if *share < 1.0 && open.picked.wallhavens().iter().any(|wallpaper| wallpaper.id == *id) =>
                     {
                         format!("Downloading… {:.0}%", share * 100.0)
                     }
+                    _ if matches!(open.picked, Picked::Pair(_)) => "Joining…".to_owned(),
                     _ => "Opening…".to_owned(),
                 };
                 let share = self.progress.as_ref().map_or(0.0, |(_, share)| *share);
@@ -1076,7 +1267,8 @@ impl WallWindow {
             at(shown).child(img(ImageSource::Render(picture)).size_full().rounded(px(6.0)).object_fit(ObjectFit::Fill)),
         );
         let screen = self.monitors.first();
-        if let (true, Some(screen)) = (open.fit, screen) {
+        let crops = open.fit && !matches!(open.picked, Picked::Pair(_));
+        if let (true, Some(screen)) = (crops, screen) {
             let monitor = (screen.width, screen.height);
             let cut = open.crop.on_screen(shown, size, monitor);
             let shade = faded(0x000000, 0.55);
@@ -1154,13 +1346,22 @@ impl WallWindow {
         }
         if let Some(open) = &self.preview {
             let left = match (open.fit, self.monitors.first()) {
+                (_, Some(monitor)) if matches!(open.picked, Picked::Pair(_)) => {
+                    format!("Joined for {}: Enter saves it in {} and sets it there", monitor.name, self.joined_folder())
+                }
                 (true, Some(monitor)) => format!("Fit to {}: Enter crops and sets it there", monitor.name),
                 (true, None) => "No monitor from Hyprland to fit to".to_owned(),
                 (false, _) => "The whole picture, on every monitor".to_owned(),
             };
             return (left, MUTED.get(), false, right);
         }
+        if let Some(mark) = self.mark.as_ref().filter(|_| self.tab != Tab::Pairs) {
+            let left = format!("Left half: {}. Pick the right one{}", name_of(&mark.picked), self.keys.waiting());
+            return (left, ACCENT.get(), false, right);
+        }
         let left = match self.tab {
+            Tab::Pairs if self.finding_pairs => "Comparing the pictures…".to_owned(),
+            Tab::Pairs => format!("{count} pairs whose edges match, the best first"),
             Tab::Local => match &self.local {
                 Some(Ok(pictures)) => {
                     let folder =
@@ -1186,12 +1387,20 @@ impl WallWindow {
             None => {}
         }
         match (&self.preview, self.tab) {
+            (Some(open), _) if matches!(open.picked, Picked::Pair(_)) => Hints::Joined,
             (Some(open), _) if open.fit => Hints::Fitting,
             (Some(_), _) => Hints::Whole,
             (None, _) if count == 0 => Hints::Empty,
+            (None, Tab::Pairs) => Hints::Pairs,
+            (None, _) if self.mark.is_some() => Hints::Joining,
             (None, Tab::Local) => Hints::Local,
             (None, Tab::Wallhaven) => Hints::Wallhaven,
         }
+    }
+
+    /// The folder joined pictures go in, as the config writes it.
+    fn joined_folder(&self) -> String {
+        shown_path(&self.folder.join(self.config.folders.joined.trim()))
     }
 
     fn empty_note(&self) -> AnyElement {
@@ -1209,6 +1418,14 @@ impl WallWindow {
                 Some(Err(problem)) => note(problem.clone(), PROBLEM.get()),
                 _ => note("Nothing found: / searches again, c and s change what is asked", MUTED.get()),
             },
+            Tab::Pairs if self.wide().is_none() => note("Pairs need a monitor of 21:9 or wider", MUTED.get()),
+            Tab::Pairs if self.finding_pairs || self.suggestions.is_none() => {
+                note("Comparing the pictures…", MUTED.get())
+            }
+            Tab::Pairs => note(
+                "No new pairs among the pictures named <theme>-<number>-<name>: m joins any two you pick",
+                MUTED.get(),
+            ),
         }
     }
 }
@@ -1223,9 +1440,10 @@ impl Render for WallWindow {
             f64::from((width - 2.0 * PREVIEW_MARGIN).max(1.0)),
             f64::from((view_height - 2.0 * PREVIEW_MARGIN).max(1.0)),
         );
-        self.columns = grid::columns(width);
+        // A pair is two pictures wide.
+        self.columns = if self.tab == Tab::Pairs { (grid::columns(width) / 2).max(1) } else { grid::columns(width) };
         let tile_width = grid::tile_width(width, self.columns) - 8.0;
-        let row_height = tile_width * TILE_SHAPE + LABEL_HEIGHT + 8.0 + grid::GAP;
+        let row_height = tile_width * self.tile_shape() + LABEL_HEIGHT + 8.0 + grid::GAP;
         self.rows_on_screen = (view_height / row_height).floor().max(1.0) as usize;
         let count = self.tile_count(self.tab);
         self.cursors[self.tab as usize] = self.cursor().min(count.saturating_sub(1));
@@ -1240,7 +1458,10 @@ impl Render for WallWindow {
             None => self.grid(rows, tile_width, cx),
         };
         let status = self.status(count);
-        let hints = footer::hints(self.hints(count));
+        let mut hints = footer::hints(self.hints(count));
+        if self.wide().is_none() {
+            hints.retain(|(key, _)| *key != "m");
+        }
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
@@ -1256,6 +1477,40 @@ impl Render for WallWindow {
                 Status { left, colour, typing, right }
             }))
             .child(hint_row(&hints, window))
+    }
+}
+
+/// Whether a thumbnail is of a picture in the folder, kept under its version,
+/// rather than one of Wallhaven's or a pair's.
+fn of_folder(key: &str) -> bool {
+    !key.starts_with("wh:") && !key.starts_with("pair:")
+}
+
+/// What a picture is called in the header and the status line.
+fn name_of(picked: &Picked) -> String {
+    match picked {
+        Picked::File(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+        Picked::Wallhaven(wallpaper) => wallpaper.id.clone(),
+        Picked::Pair(pair) => format!("{} + {}", pair.left.stem(), pair.right.stem()),
+    }
+}
+
+fn pair_key(pair: &Suggestion) -> String {
+    format!("pair:{}\n{}", pair.left.version(), pair.right.version())
+}
+
+fn pair_tile(pair: &Suggestion, size: Size) -> Tile {
+    let source = |picture: &Picture| (picture.path.clone(), picture.version());
+    let (left, right) = (Picked::File(pair.left.path.clone()), Picked::File(pair.right.path.clone()));
+    let picked = Picked::Pair(Box::new(Pair { left, right, size }));
+    Tile {
+        key: pair_key(pair),
+        name: name_of(&picked),
+        detail: String::new(),
+        mark: None,
+        picked,
+        source: Some(thumbs::Source::Pair { left: source(&pair.left), right: source(&pair.right), size }),
+        showing: false,
     }
 }
 
@@ -1336,6 +1591,34 @@ mod tests {
         assert_eq!(Tab::asked(Tab::Wallhaven.word()), Some(Some(Tab::Wallhaven)));
         assert_eq!(Tab::asked(b"show\n"), Some(None));
         assert_eq!(Tab::asked(b"quit"), None);
+    }
+
+    #[test]
+    fn the_tabs_go_round_with_pairs_only_on_an_ultrawide_monitor() {
+        assert_eq!(Tab::Local.next(1, true), Tab::Wallhaven);
+        assert_eq!(Tab::Wallhaven.next(1, true), Tab::Pairs);
+        assert_eq!(Tab::Pairs.next(1, true), Tab::Local);
+        assert_eq!(Tab::Local.next(-1, true), Tab::Pairs);
+        assert_eq!(Tab::Wallhaven.next(1, false), Tab::Local);
+        assert_eq!(Tab::Local.next(-1, false), Tab::Wallhaven);
+        assert_eq!(Tab::Pairs.next(1, false), Tab::Wallhaven, "left behind by a move to a narrow monitor");
+    }
+
+    #[test]
+    fn a_pairs_tile_joins_the_two_files_for_the_monitor() {
+        let picture = |name: &str| Picture {
+            path: PathBuf::from("/w").join(name),
+            name: name.to_owned(),
+            folder: String::new(),
+            modified: std::time::SystemTime::UNIX_EPOCH,
+            bytes: 1,
+        };
+        let (left, right) = (picture("nord-1-a.jpg"), picture("nord-2-b.jpg"));
+        let tile = pair_tile(&Suggestion { left, right, theme: "nord".to_owned(), score: 0.1 }, (7680, 2160));
+        assert_eq!(tile.name, "nord-1-a + nord-2-b");
+        assert!(!of_folder(&tile.key) && of_folder(&picture("a.jpg").version()));
+        let Picked::Pair(pair) = tile.picked else { panic!("not a pair") };
+        assert_eq!((pair.left, pair.size), (Picked::File(PathBuf::from("/w/nord-1-a.jpg")), (7680, 2160)));
     }
 
     #[test]

@@ -4,7 +4,9 @@ The wallpaper picker, for Linux under Hyprland with the Noctalia shell. One tab
 shows the pictures in the wallpaper folder, the other Wallhaven's search, both
 as a grid of thumbnails with Vim keys. `Enter` crops the picture to the focused
 monitor's size and has Noctalia show it there; `Space` opens it large first,
-with the crop drawn on it to move and size. It replaces the forked `wallhaven`
+with the crop drawn on it to move and size. On an ultrawide monitor it also
+joins two 16:9 pictures into one, and a third tab shows which ones go together.
+It replaces the forked `wallhaven`
 Noctalia plugin and its `crop_stream.py`, which drew the crop by streaming
 frames from a Python process into the panel, and needed ImageMagick to cut it.
 
@@ -18,6 +20,29 @@ wallpaper folder for a file from elsewhere given to `--set`) as `<name>-fit-<W>x
 Noctalia always loads the new one; older fitted copies of the same picture go,
 unless another monitor still shows one. A picture already the monitor's size is
 set as it is.
+
+## Two pictures as one
+
+An ultrawide monitor (21:9 or wider) is about two 16:9 pictures side by side.
+`m` picks the picture under the cursor as the left half, marked **left half**;
+`m` or `Enter` on another, in either tab, shows the two joined, large. There `x`
+swaps them, `n` and `N` try the next picture as the other half, `Enter` saves
+and sets the result, and `Esc` goes back with the left half still picked (`Esc`
+again forgets it). Each picture fills its half, cut about its middle, and the
+two fade into each other over a third of the height.
+
+The **Pairs** tab finds them for you: pictures in one folder and of one theme
+(named `<theme>-<number>-<name>`, as the dotfiles' install names Omarchy's)
+whose edges match, the best first, each as it would look. `Enter` joins and
+sets one, `Space` shows it large first, and `c` shows one theme. A picture is
+in two pairs at most, and a pair joined already is left out. Only the strips
+that would be blended are compared: whether two scenes make sense side by side
+is yours to judge.
+
+A joined picture is saved at the monitor's size in `ultrawide/` as
+`pair-<left>+<right>.jpg`, and shows under Local like any other. One that is
+there from before, such as the `wall-pair` script's `.webp`, is set as it is.
+This replaces that script, which needed ImageMagick.
 
 `rWalls --set <file>` does what `Enter` does, for one file and with no window.
 
@@ -78,18 +103,19 @@ In the grid. A number before a move repeats it (`3l`).
 | `j` `k`, `Down` `Up`, `Ctrl + j` `Ctrl + k`  | A row down or up (`Ctrl + n` `Ctrl + p` too) |
 | `Ctrl + d` `Ctrl + u`, `Page Down` `Page Up` | Half a screen down or up |
 | `gg` or `Home`, `G` or `End`                 | First or last; `12G` or `12gg` the twelfth |
-| `Tab`                                        | The wallpaper folder or Wallhaven |
+| `Tab`, `Shift + Tab`                         | The next tab or the one before: the wallpaper folder, Wallhaven and, on an ultrawide, Pairs |
 | `Enter`                                      | Fetch it if it is Wallhaven's, crop it for the focused monitor and set it there |
 | `Space` or `p`                               | The picture large, with the crop |
+| `m`                                          | Join two: the left half, then the right one (`Enter` picks the right one too) |
 | `/`                                          | Search Wallhaven (`Enter` searches, `Esc` leaves the line) |
 | `n` `N`                                      | Wallhaven's next or previous page |
 | `:`                                          | Go to a page of Wallhaven's results: type its number, `Enter` |
-| `c` `C`                                      | Local: the next or previous folder, or all of them. Wallhaven: next or previous categories: Anime, General, People, all three |
+| `c` `C`                                      | Local: the next or previous folder, or all of them. Wallhaven: next or previous categories: Anime, General, People, all three. Pairs: the next or previous theme, or all of them |
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
-| `r`                                          | Read the folder again, or search again |
+| `r`                                          | Read the folder again, search again, or compare the pictures again |
 | `q`                                          | Quit; while a wallpaper is being set, once it is set, or not if it fails (pressed again, at once) |
-| `Esc`                                        | Clear the message under the grid, or quit as `q` does when there is none (after a count or `g`, only drop it) |
+| `Esc`                                        | Clear the message under the grid, then forget the left half, or quit as `q` does when there is none (after a count or `g`, only drop it) |
 
 In the preview:
 
@@ -100,7 +126,8 @@ In the preview:
 | `+` or `=`, `-`                  | Grow or shrink the crop, about its middle |
 | `r`                              | The crop back as it started |
 | `f`                              | Fit to the monitor, or the whole picture on every monitor (Noctalia scales it) |
-| `n` `N`, `]` `[`                 | Next or previous wallpaper |
+| `n` `N`, `]` `[`                 | Next or previous wallpaper, pair, or other half |
+| `x`                              | Joined: swap the halves (the crop's keys and `f` do nothing there) |
 | `Esc`, `q`, `Space`, `Backspace` | Back to the grid |
 
 A key held down repeats, so the crop glides. Crop keys and `Enter` pressed
@@ -140,6 +167,7 @@ shuffles again.
 | ----------------------- | ------------------------------- | ------------ |
 | `folders.wallpapers`    | `"~/Pictures/Wallpapers"`       | The folder listed, with the folders in it: Noctalia's `[wallpaper] directory`, so its own picker shows them too |
 | `folders.wallhaven`     | `"wallhaven"`                   | The folder in it where those picked from Wallhaven are saved; `""` for the wallpaper folder itself |
+| `folders.joined`        | `"ultrawide"`                   | The folder in it where two joined into one are saved |
 | `wallhaven.address`     | `"https://wallhaven.cc/api/v1"` | Wallhaven's API; only a test or a mirror needs another |
 | `wallhaven.api_key`     | `""`                            | A Wallhaven API key, sent as `X-API-Key`; needed only for NSFW results |
 | `wallhaven.categories`  | `["anime"]`                     | What a search starts with: `"general"`, `"anime"`, `"people"` |
@@ -165,11 +193,12 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | File | What it holds |
 | ---- | ------------- |
 | `src/main.rs` | The flags: the window, or `--set` with no window; one running copy per home, through `crates/resident`'s `popup` |
-| `src/app.rs` | The window, drawn with GPUI: the two grids, the preview with its crop, the status line and hints; it owns all state |
-| `src/worker.rs` | The two threads: one asks Hyprland, Noctalia and Wallhaven and lists the folder; the other fetches, previews, crops and sets |
+| `src/app.rs` | The window, drawn with GPUI: the three grids, the preview with its crop, the status line and hints; it owns all state |
+| `src/worker.rs` | The two threads: one asks Hyprland, Noctalia and Wallhaven and lists the folder; the other fetches, previews, crops, joins and sets; a third compares the pictures for Pairs when asked |
 | `src/wallhaven.rs` | Wallhaven's search: the address, the answer read into a page, the call |
 | `src/thumbs.rs` | The thumbnail threads; their cache on disk is `crates/picture-cache`, shared with rLibrary's covers |
 | `src/crop.rs` | Pure: the crop box, moved and sized as the plugin's, and the cut scaled to the monitor |
+| `src/pairs.rs` | Two pictures joined into one, and which go together by comparing their edges |
 | `src/grid.rs` | Pure: tiles across, cursor moves, which thumbnails to fetch first and which to keep |
 | `src/local.rs` | The wallpaper folder's pictures and those of the folders in it, newest first, and the round of folders |
 | `src/monitor.rs` | The monitors, from Hyprland's `j/monitors` |
@@ -193,7 +222,8 @@ what it was asked. The tests cover the search's address (categories, purity
 and the key, words, pages, the monitor's ratio and size), reading a page and
 Wallhaven's refusals, the crop's arithmetic against the plugin's (the default
 box, a smaller picture, clamping, moving and sizing by screen steps), the cut
-scaled to the monitor on small made-up pictures, fetching, cropping, naming,
+scaled to the monitor on small made-up pictures, joining two and finding
+those whose edges match, fetching, cropping, naming,
 setting and sweeping older crops, thumbnails and their cache, the folder's
 order, the monitors Hyprland reports, the keys and the hints.
 

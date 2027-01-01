@@ -2,8 +2,9 @@
 //! asks Hyprland, Noctalia and Wallhaven and lists the wallpaper folder; the
 //! other fetches full pictures, decodes them for a preview, and crops and sets
 //! the wallpaper. A search waiting in its queue is never stuck behind a
-//! picture being cropped. Both answer through one `Reply` channel and wake the
-//! window after each.
+//! picture being cropped. Finding pairs reads every picture's thumbnail, so it
+//! gets a thread of its own each time. All answer through one `Reply` channel
+//! and wake the window after each.
 //!
 //! As rPDF's document thread does, searches and previews carry a generation,
 //! and the window drops a reply older than what it last asked for; a preview
@@ -21,11 +22,12 @@ use image::DynamicImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 
-use crate::crop::{self, Crop};
+use crate::crop::{self, Crop, Size};
 use crate::local::{self, Picture};
 use crate::monitor::Monitor;
 use crate::noctalia::{self, Noctalia};
-use crate::thumbs::{Thumbnail, to_bgra};
+use crate::pairs::{self, Suggestion};
+use crate::thumbs::{self, Thumbnail, to_bgra};
 use crate::wallhaven::{self, Page, Search, Wallpaper};
 
 /// A preview is shrunk to fit in this, enough for a large window on a scaled screen.
@@ -42,8 +44,12 @@ pub struct Setup {
     pub folder: PathBuf,
     /// Where those picked from Wallhaven are saved, a folder in it.
     pub wallhaven: PathBuf,
+    /// Where two joined into one are saved, another folder in it.
+    pub joined: PathBuf,
     /// Where full pictures wait while previewed.
     pub full: PathBuf,
+    /// The thumbnails' cache, whose small copies pairs are found with.
+    pub thumbnails: PathBuf,
     pub noctalia: Noctalia,
     pub monitors: ReadMonitors,
 }
@@ -57,13 +63,49 @@ pub enum Request {
         generation: u64,
         search: Search,
     },
+    /// Which of these pictures go together on a monitor of this size.
+    Pairs {
+        generation: u64,
+        pictures: Vec<Picture>,
+        size: Size,
+    },
 }
 
-/// What a job is about: a picture in the folder, or one on Wallhaven.
+/// What a job is about: a picture in the folder, one on Wallhaven, or two of
+/// either to join into one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Picked {
     File(PathBuf),
     Wallhaven(Wallpaper),
+    Pair(Box<Pair>),
+}
+
+impl Picked {
+    /// The Wallhaven wallpapers it needs fetched.
+    pub fn wallhavens(&self) -> Vec<&Wallpaper> {
+        match self {
+            Picked::File(_) => Vec::new(),
+            Picked::Wallhaven(wallpaper) => vec![wallpaper],
+            Picked::Pair(pair) => [&pair.left, &pair.right].into_iter().flat_map(Picked::wallhavens).collect(),
+        }
+    }
+
+    /// Its file's name without the extension, which its fitted copy and its pairs are named after.
+    pub fn stem(&self) -> String {
+        match self {
+            Picked::File(path) => path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
+            Picked::Wallhaven(wallpaper) => wallpaper.file_stem(),
+            Picked::Pair(pair) => pairs::stem_of(&pair.left.stem(), &pair.right.stem()),
+        }
+    }
+}
+
+/// Two pictures, neither a pair itself, to join for a monitor of `size`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pair {
+    pub left: Picked,
+    pub right: Picked,
+    pub size: Size,
 }
 
 /// For the second thread.
@@ -107,6 +149,11 @@ pub enum Reply {
         generation: u64,
         page: Result<Page, String>,
     },
+    Pairs {
+        generation: u64,
+        size: Size,
+        suggestions: Vec<Suggestion>,
+    },
     /// How much of a Wallhaven picture has come, by its id.
     Progress {
         id: String,
@@ -130,15 +177,17 @@ pub fn spawn(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> Worker {
     let (jobs, job_inbox) = channel();
     let (outbox, replies) = channel();
     let wake = Arc::new(wake);
-    let Setup { address, api_key, folder, wallhaven, full, noctalia, monitors } = setup;
+    let Setup { address, api_key, folder, wallhaven, joined, full, thumbnails, noctalia, monitors } = setup;
     let pictures = Pictures {
         agent: wallhaven::picture_agent(),
         folder: folder.clone(),
         wallhaven,
+        joined,
         full,
         noctalia: noctalia.clone(),
     };
-    let first = Asker { agent: wallhaven::agent(), address, api_key, folder, noctalia, monitors, known: None };
+    let first =
+        Asker { agent: wallhaven::agent(), address, api_key, folder, thumbnails, noctalia, monitors, known: None };
     let answer = {
         let (outbox, wake) = (outbox.clone(), wake.clone());
         move |reply| {
@@ -163,6 +212,7 @@ struct Asker {
     address: String,
     api_key: String,
     folder: PathBuf,
+    thumbnails: PathBuf,
     noctalia: Noctalia,
     monitors: ReadMonitors,
     /// The focused monitor last read, for a search by the monitor's size.
@@ -170,7 +220,7 @@ struct Asker {
 }
 
 impl Asker {
-    fn serve(mut self, inbox: &Receiver<Request>, answer: impl Fn(Reply) -> bool) {
+    fn serve(mut self, inbox: &Receiver<Request>, answer: impl Fn(Reply) -> bool + Clone + Send + 'static) {
         let mut waiting = Vec::new();
         loop {
             if waiting.is_empty() {
@@ -197,6 +247,15 @@ impl Asker {
                         wallhaven::fetch(&self.agent, &self.address, &self.api_key, &search, self.known.as_ref());
                     Reply::Found { generation, page }
                 }
+                Request::Pairs { generation, pictures, size } => {
+                    let (agent, cache, answer) = (self.agent.clone(), self.thumbnails.clone(), answer.clone());
+                    thread::spawn(move || {
+                        let small =
+                            |picture: &Picture| thumbs::small_file(&agent, &cache, &picture.path, picture.version());
+                        answer(Reply::Pairs { generation, size, suggestions: pairs::suggest(&pictures, size, &small) });
+                    });
+                    continue;
+                }
             };
             if !answer(reply) {
                 return;
@@ -219,6 +278,7 @@ fn collapse(waiting: &mut Vec<Request>) {
             Request::Search { .. } => Some(at - 1) == last_search,
             Request::Screens => !std::mem::replace(&mut screens, true),
             Request::ListLocal => !std::mem::replace(&mut listing, true),
+            Request::Pairs { .. } => true,
         }
     });
 }
@@ -228,6 +288,7 @@ pub struct Pictures {
     agent: ureq::Agent,
     folder: PathBuf,
     wallhaven: PathBuf,
+    joined: PathBuf,
     full: PathBuf,
     noctalia: Noctalia,
 }
@@ -284,7 +345,7 @@ impl Pictures {
         self.full.join(format!("{}.{}", wallpaper.id, wallpaper.extension()))
     }
 
-    /// The picture's file, fetched first if it is on Wallhaven.
+    /// The file of one picture, fetched first if it is on Wallhaven.
     fn file_of(
         &self,
         picked: &Picked,
@@ -301,7 +362,53 @@ impl Pictures {
                 }
                 Ok(path)
             }
+            Picked::Pair(_) => Err("A joined pair has no file before it is saved".to_owned()),
         }
+    }
+
+    /// The two joined into one of `size`, each fetched first if it is on Wallhaven.
+    fn join(
+        &self,
+        pair: &Pair,
+        size: Size,
+        progress: &dyn Fn(&str, f32),
+        stop: &dyn Fn() -> bool,
+    ) -> Result<DynamicImage, String> {
+        let left = self.file_of(&pair.left, progress, stop)?;
+        let right = self.file_of(&pair.right, progress, stop)?;
+        let (left, right) = thread::scope(|scope| {
+            let left = scope.spawn(|| decode(&left));
+            let right = decode(&right);
+            (left.join().expect("the left half's thread panicked"), right)
+        });
+        Ok(DynamicImage::ImageRgb8(pairs::join(&left?, &right?, size)))
+    }
+
+    /// Saves the two as one picture of the monitor's size in the joined ones'
+    /// folder, unless that is there from before, and sets it on `monitor`.
+    fn apply_pair(
+        &self,
+        picked: &Picked,
+        pair: &Pair,
+        monitor: &Monitor,
+        progress: &dyn Fn(&str, f32),
+    ) -> Result<Applied, String> {
+        let stem = picked.stem();
+        let saved = local::EXTENSIONS
+            .iter()
+            .map(|extension| self.joined.join(format!("{stem}.{extension}")))
+            .find(|path| image::image_dimensions(path).is_ok_and(|size| size == pair.size));
+        let path = match saved {
+            Some(path) => path,
+            None => {
+                let joined = self.join(pair, pair.size, progress, &|| false)?;
+                let path = self.joined.join(format!("{stem}.jpg"));
+                save_whole(&joined, &path, "jpg")?;
+                path
+            }
+        };
+        self.noctalia.set(Some(&monitor.name), &path)?;
+        Ok(Applied { path, on: Some(monitor.name.clone()) })
     }
 
     pub fn preview(
@@ -310,10 +417,16 @@ impl Pictures {
         progress: &dyn Fn(&str, f32),
         stop: &dyn Fn() -> bool,
     ) -> Result<Preview, String> {
+        let (largest_width, largest_height) = PREVIEW_LARGEST;
+        if let Picked::Pair(pair) = picked {
+            // Joined at the size it is shown, which is much quicker than at the monitor's.
+            let shrink = (f64::from(largest_width) / f64::from(pair.size.0)).min(1.0);
+            let shown = (pair.size.0.min(largest_width), (f64::from(pair.size.1) * shrink).round().max(1.0) as u32);
+            return Ok(Preview { size: pair.size, picture: to_bgra(self.join(pair, shown, progress, stop)?) });
+        }
         let file = self.file_of(picked, progress, stop)?;
         let picture = decode(&file)?;
         let size = (picture.width(), picture.height());
-        let (largest_width, largest_height) = PREVIEW_LARGEST;
         let picture = if size.0 > largest_width || size.1 > largest_height {
             picture.resize(largest_width, largest_height, FilterType::Triangle)
         } else {
@@ -329,12 +442,16 @@ impl Pictures {
         monitors: &[String],
         progress: &dyn Fn(&str, f32),
     ) -> Result<Applied, String> {
+        if let Picked::Pair(pair) = picked {
+            let Some((_, monitor)) = &fit else { return Err("A joined pair is for one monitor".to_owned()) };
+            return self.apply_pair(picked, pair, monitor, progress);
+        }
         // A wallpaper being set is never given up on.
         let file = self.file_of(picked, progress, &|| false)?;
         let Some((mut crop, monitor)) = fit else {
             let path = match picked {
-                Picked::File(path) => path.clone(),
                 Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
+                _ => file,
             };
             self.noctalia.set(None, &path)?;
             return Ok(Applied { path, on: None });
@@ -348,37 +465,26 @@ impl Pictures {
         // A picture already the monitor's size and shape, such as one fitted before, is set as it is.
         let path = if whole && size == screen {
             match picked {
-                Picked::File(_) => file.clone(),
                 Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
+                _ => file,
             }
         } else {
-            let (stem, extension) = match picked {
-                Picked::File(path) => {
-                    let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-                    let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase());
-                    let extension = match extension.as_deref() {
+            let stem = picked.stem();
+            let extension = match picked {
+                Picked::Wallhaven(wallpaper) => wallpaper.extension(),
+                _ => {
+                    let extension = file.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+                    match extension.as_deref() {
                         Some("png" | "webp") => "png",
                         Some("jpeg") => "jpeg",
                         _ => "jpg",
-                    };
-                    (stem, extension)
+                    }
                 }
-                Picked::Wallhaven(wallpaper) => (wallpaper.file_stem(), wallpaper.extension()),
             };
             let fitted = crop::fitted(&picture, rect, screen);
             let folder = self.fitted_folder(picked);
             let path = folder.join(crop::fitted_name(&stem, rect, screen, extension));
-            // Written beside the wallpaper and renamed into place, so neither a
-            // failed crop nor Noctalia's picker watching the folder ever sees
-            // half a file; the name is this process's, so `--set` and an open
-            // window cropping the same picture never write into one file.
-            fs::create_dir_all(folder).map_err(|error| format!("Could not make the folder: {error}"))?;
-            let beside = part_beside(&path);
-            write_picture(&fitted, &beside, extension)?;
-            fs::rename(&beside, &path).map_err(|error| {
-                let _ = fs::remove_file(&beside);
-                format!("Could not save {}: {error}", path.display())
-            })?;
+            save_whole(&fitted, &path, extension)?;
             self.noctalia.set(Some(&monitor.name), &path)?;
             if let Picked::Wallhaven(_) = picked {
                 let _ = fs::remove_file(&file);
@@ -398,6 +504,7 @@ impl Pictures {
     fn fitted_folder<'a>(&'a self, picked: &'a Picked) -> &'a Path {
         match picked {
             Picked::Wallhaven(_) => &self.wallhaven,
+            Picked::Pair(_) => &self.joined,
             Picked::File(path) => {
                 // `--set` gives the real path, and the wallpaper folder may be a link.
                 let real = fs::canonicalize(&self.folder).unwrap_or_else(|_| self.folder.clone());
@@ -432,6 +539,22 @@ fn decode(path: &Path) -> Result<DynamicImage, String> {
         .map_err(|error| format!("Could not read {}: {error}", path.display()))?
         .decode()
         .map_err(|error| format!("Could not decode {}: {error}", path.display()))
+}
+
+/// Writes a picture to `path`, whose folder is made first. It is written beside
+/// it and renamed into place, so neither a failed write nor Noctalia's picker
+/// watching the folder ever sees half a file; the name is this process's, so
+/// `--set` and an open window cropping the same picture never write into one file.
+fn save_whole(picture: &DynamicImage, path: &Path, extension: &str) -> Result<(), String> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|error| format!("Could not make the folder: {error}"))?;
+    }
+    let beside = part_beside(path);
+    write_picture(picture, &beside, extension)?;
+    fs::rename(&beside, path).map_err(|error| {
+        let _ = fs::remove_file(&beside);
+        format!("Could not save {}: {error}", path.display())
+    })
 }
 
 fn write_picture(picture: &DynamicImage, path: &Path, extension: &str) -> Result<(), String> {
@@ -592,6 +715,7 @@ mod tests {
             agent: wallhaven::agent(),
             folder: root.join("Wallpapers"),
             wallhaven: root.join("Wallpapers/wallhaven"),
+            joined: root.join("Wallpapers/ultrawide"),
             full: root.join("cache/full"),
             noctalia,
         };
@@ -689,6 +813,7 @@ mod tests {
                 Request::Screens => "screens".to_owned(),
                 Request::ListLocal => "folder".to_owned(),
                 Request::Search { generation, .. } => format!("search {generation}"),
+                Request::Pairs { .. } => "pairs".to_owned(),
             })
             .collect();
         assert_eq!(left, ["screens", "folder", "search 3"]);
@@ -731,6 +856,70 @@ mod tests {
         assert_eq!(applied, Applied { path: place.root.join("Wallpapers/wallhaven/wallhaven-94x38z.jpg"), on: None });
         assert_eq!(fs::read(&applied.path).unwrap(), jpeg(64, 48));
         assert_eq!(fs::read_to_string(&place.log).unwrap(), format!("msg wallpaper-set {}\n", applied.path.display()));
+    }
+
+    fn pair(left: Picked, right: Picked, size: Size) -> Picked {
+        Picked::Pair(Box::new(Pair { left, right, size }))
+    }
+
+    #[test]
+    fn two_pictures_are_joined_saved_in_their_folder_and_set_on_the_focused_monitor() {
+        let place = place("");
+        let (left, right) = (place.root.join("nord-1-a.png"), place.root.join("nord-2-b.jpg"));
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(32, 18, Rgb([250, 0, 0]))).save(&left).unwrap();
+        fs::write(&right, jpeg(64, 36)).unwrap();
+        let picked = pair(Picked::File(left), Picked::File(right), (64, 18));
+        let (_, progress) = recorder();
+        let fit = || Some((Crop::default(), screen(64, 18)));
+        let applied = place.pictures.apply(&picked, fit(), &[], &progress).unwrap();
+        let folder = place.root.join("Wallpapers/ultrawide");
+        assert_eq!(applied, Applied { path: folder.join("pair-nord-1-a+nord-2-b.jpg"), on: Some("DP-1".to_owned()) });
+        assert_eq!(image::image_dimensions(&applied.path).unwrap(), (64, 18));
+        let joined = image::open(&applied.path).unwrap().to_rgb8();
+        assert!(joined.get_pixel(2, 9)[0] > 200 && joined.get_pixel(61, 9)[2] > 150, "red left, blue right");
+        assert_eq!(files_in(&folder), ["pair-nord-1-a+nord-2-b.jpg"], "nothing half written is left");
+        // Set again, the one saved is used.
+        let when = fs::metadata(&applied.path).unwrap().modified().unwrap();
+        assert_eq!(place.pictures.apply(&picked, fit(), &[], &progress).unwrap().path, applied.path);
+        assert_eq!(fs::metadata(&applied.path).unwrap().modified().unwrap(), when);
+        assert!(place.pictures.apply(&picked, None, &[], &progress).is_err(), "never on every monitor");
+    }
+
+    #[test]
+    fn a_pair_wall_pair_saved_is_set_as_it_is_unless_it_was_for_another_monitor() {
+        let place = place("");
+        let paths = ["a.jpg", "b.jpg"].map(|name| place.root.join(name));
+        for path in &paths {
+            fs::write(path, jpeg(32, 18)).unwrap();
+        }
+        let folder = place.root.join("Wallpapers/ultrawide");
+        fs::create_dir_all(&folder).unwrap();
+        let old = folder.join("pair-a+b.webp");
+        RgbImage::from_pixel(64, 18, Rgb([1, 2, 3])).save(&old).unwrap();
+        let [left, right] = paths.map(Picked::File);
+        let (_, progress) = recorder();
+        let set = |size: Size| {
+            let picked = pair(left.clone(), right.clone(), size);
+            place.pictures.apply(&picked, Some((Crop::default(), screen(size.0, size.1))), &[], &progress).unwrap().path
+        };
+        assert_eq!(set((64, 18)), old);
+        assert_eq!(set((48, 18)), folder.join("pair-a+b.jpg"));
+    }
+
+    #[test]
+    fn a_pair_is_previewed_smaller_than_the_monitor_and_fetches_what_is_on_wallhaven() {
+        let place = place("");
+        let server = PictureServer::start(jpeg(64, 36));
+        let path = place.root.join("a.jpg");
+        fs::write(&path, jpeg(64, 36)).unwrap();
+        let picked = pair(Picked::File(path), Picked::Wallhaven(wallpaper(&server.address)), (7680, 2160));
+        assert_eq!(picked.stem(), "pair-a+wallhaven-94x38z");
+        assert_eq!(picked.wallhavens().len(), 1);
+        let (shares, progress) = recorder();
+        let preview = place.pictures.preview(&picked, &progress, &|| false).unwrap();
+        assert_eq!((preview.size, preview.picture.size), ((7680, 2160), (3200, 900)));
+        assert_eq!((server.served(), shares.lock().unwrap().last().copied()), (1, Some(1.0)));
+        assert_eq!(files_in(&place.root.join("Wallpapers")), Vec::<String>::new(), "a preview saves nothing");
     }
 
     #[test]
@@ -814,12 +1003,25 @@ mod tests {
         let wallpapers = folder.path().join("Wallpapers");
         fs::create_dir_all(&wallpapers).unwrap();
         fs::write(wallpapers.join("a.jpg"), jpeg(8, 8)).unwrap();
+        let named = |name: &str| {
+            fs::write(folder.path().join(name), jpeg(64, 36)).unwrap();
+            Picture {
+                path: folder.path().join(name),
+                name: name.to_owned(),
+                folder: String::new(),
+                modified: std::time::SystemTime::UNIX_EPOCH,
+                bytes: 1,
+            }
+        };
+        let two = vec![named("nord-1-a.jpg"), named("nord-2-b.jpg")];
         let setup = Setup {
             address: server.address(),
             api_key: String::new(),
             wallhaven: wallpapers.join("wallhaven"),
+            joined: wallpapers.join("ultrawide"),
             folder: wallpapers,
             full: folder.path().join("full"),
+            thumbnails: folder.path().join("thumbnails"),
             noctalia,
             monitors: Box::new(|| Ok(vec![Monitor { name: "DP-1".to_owned(), width: 2560, height: 1440 }])),
         };
@@ -837,5 +1039,9 @@ mod tests {
         let Reply::Found { generation, page } = wait() else { panic!("not the search") };
         assert_eq!((generation, page.unwrap().pages), (7, 3));
         assert!(server.requests()[0].target.ends_with("&ratios=16x9"), "the focused monitor's ratio");
+        worker.requests.send(Request::Pairs { generation: 3, pictures: two, size: (320, 90) }).unwrap();
+        let Reply::Pairs { generation, suggestions, .. } = wait() else { panic!("not the pairs") };
+        assert_eq!((generation, suggestions.len()), (3, 1));
+        assert_eq!(files_in(&folder.path().join("thumbnails")).len(), 2, "compared by the thumbnails the grid keeps");
     }
 }

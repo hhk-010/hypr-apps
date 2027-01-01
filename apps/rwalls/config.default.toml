@@ -9,6 +9,9 @@ wallpapers = "~/Pictures/Wallpapers"
 # The folder in it where those picked from Wallhaven are saved; "" for the
 # wallpaper folder itself.
 wallhaven = "wallhaven"
+# The folder in it where two wallpapers joined into one for an ultrawide
+# monitor are saved.
+joined = "ultrawide"
 
 [wallhaven]
 # Wallhaven's API. Only a test or a mirror needs another address.

@@ -22,11 +22,16 @@ pub struct Config {
 pub struct Folders {
     pub wallpapers: String,
     pub wallhaven: String,
+    pub joined: String,
 }
 
 impl Default for Folders {
     fn default() -> Self {
-        Self { wallpapers: "~/Pictures/Wallpapers".to_owned(), wallhaven: "wallhaven".to_owned() }
+        Self {
+            wallpapers: "~/Pictures/Wallpapers".to_owned(),
+            wallhaven: "wallhaven".to_owned(),
+            joined: "ultrawide".to_owned(),
+        }
     }
 }
 
