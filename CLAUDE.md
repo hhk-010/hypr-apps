@@ -298,7 +298,9 @@ The parts that span several files:
   keymap: without it the compositor hands the program the keymap only with the first key, which is then lost. A
   30 ms pause before the first key covers a seat that had no keyboard (headless sway): the program sets its own up
   only once the virtual one appears, and lost a first letter in two of ten typings without it.
-- **whisper.cpp is built from source** by whisper-rs-sys, which needs CMake and libclang. `get-model.sh` fetches
+- **whisper.cpp is built from source** by whisper-rs-sys, which needs CMake, libclang, shaderc and the Vulkan and SPIR-V
+  headers. It always has Vulkan in it, and `model.gpu` (off by default) decides whether the card is used. The crate comes
+  from `vendor/`, with one line changed; `vendor/README.md` says when it can go. `get-model.sh` fetches
   `ggml-base.en.bin` with its hash, the one the dotfiles' install.sh used to fetch.
 - **Testing the real thing**: the typing under a headless sway with foot running `cat > file` (`--type`); the
   microphone through PipeWire, with WirePlumber and a `pw-loopback` virtual source fed by `pw-play`, for the

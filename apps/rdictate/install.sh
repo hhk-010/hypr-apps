@@ -48,6 +48,11 @@ else
             exit 1
         fi
     done
+    if ! command -v glslc >/dev/null || [ ! -e /usr/include/vulkan/vulkan.h ] || [ ! -d /usr/include/spirv ]; then
+        echo "whisper.cpp's part for the graphics card needs more to build:" >&2
+        echo "pacman -S --needed shaderc vulkan-headers spirv-headers vulkan-icd-loader" >&2
+        exit 1
+    fi
     if ! "$cargo" build --release --manifest-path "$here/Cargo.toml"; then
         echo "The build failed, so the installed copy was left as it was." >&2
         exit 1

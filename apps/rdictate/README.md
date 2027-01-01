@@ -19,8 +19,9 @@ From this folder:
 ./install.sh --download   # or install the newest build from GitHub
 ```
 
-It builds the release (whisper.cpp is built from source, so it needs `cmake`
-and `clang`), copies `rDictate` to `~/.local/lib/rDictate`, links it as
+It builds the release (whisper.cpp is built from source, so it needs `cmake`,
+`clang`, `shaderc`, `vulkan-headers` and `spirv-headers`; the program itself
+needs only `vulkan-icd-loader`, graphics card or not), copies `rDictate` to `~/.local/lib/rDictate`, links it as
 `~/.local/bin/rDictate`, and runs `get-model.sh`, which downloads Whisper's
 `base.en` model (148 MB) into `~/.local/share/whisper` and checks its hash. A
 model the old script left there is used as it is. Run `install.sh` again after
@@ -102,6 +103,7 @@ wrong.
 | Setting                      | Default                                   |
 | ---------------------------- | ----------------------------------------- |
 | `model.file`                 | `~/.local/share/whisper/ggml-base.en.bin` |
+| `model.gpu`                  | `false`: the processor does it            |
 | `model.threads`              | `0`, every core                           |
 | `model.prompt`               | A sentence of medical terms               |
 | `recording.shortest_seconds` | `0.4`                                     |
@@ -115,6 +117,31 @@ there. Whisper reads only the last 224 or so tokens of it (about 150 words), so
 it cannot hold a dictionary: the default is a sentence of terms from the
 medical dictionary Neovim spells with (hunspell-en-med-glut), in its spelling.
 Put the words it gets wrong there.
+
+### On the graphics card
+
+With `model.gpu = true` Whisper runs on the graphics card through Vulkan, which
+makes a larger model quick enough. `large-v3-turbo` (1.6 GB) is the one to try:
+
+```sh
+cd ~/.local/share/whisper
+curl -LO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+```
+
+```toml
+[model]
+file = "~/.local/share/whisper/ggml-large-v3-turbo.bin"
+gpu = true
+prompt = ""
+```
+
+On an RTX 4080 it takes about 0.2 s for 9 seconds of speech and 0.4 s for 21,
+where `base.en` on the processor takes 0.7 s and 1 s, and the running copy holds
+1.6 GB of the card's memory for as long as it runs. The default prompt was
+written for `base.en`; turbo misspelt "cholecystectomy" with it and not without.
+The very first start takes some seconds more, while the driver builds its
+shaders. With no usable card Whisper falls back to the processor, where turbo
+takes 7 s or more.
 
 `RDICTATE_HOME` moves the config and the socket into one folder, so a
 development copy has its own running copy and never takes the real one's
@@ -133,7 +160,7 @@ RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle
 | `microphone.rs` | Recording with cpal, and asking `wpctl` whether the microphone is muted        |
 | `players.rs`    | Pausing music and video while recording                                        |
 | `audio.rs`      | Pure: one channel, 16 kHz, and whether a recording is a tap, silence or speech |
-| `transcribe.rs` | Whisper, loaded once                                                           |
+| `transcribe.rs` | Whisper, loaded once, on the processor or the graphics card                    |
 | `text.rs`       | Pure: Whisper's text made fit to type                                          |
 | `keymap.rs`     | Pure: a keymap with a key for each character, and the layout's name            |
 | `keyboard.rs`   | The Wayland virtual keyboard that types                                        |

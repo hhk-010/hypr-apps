@@ -117,7 +117,7 @@ fn transcribe_file(file: &str) -> ExitCode {
     };
     let samples = audio::resample(&audio::mono(&wav.samples, wav.channels), wav.rate);
     let heard =
-        transcribe::Whisper::load(&config.model.path()).and_then(|whisper| whisper.transcribe(&samples, &config.model));
+        transcribe::Whisper::load(&config.model).and_then(|whisper| whisper.transcribe(&samples, &config.model));
     match heard {
         Ok(text) => {
             println!("{text}");

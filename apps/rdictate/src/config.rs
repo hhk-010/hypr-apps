@@ -22,6 +22,7 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Model {
     pub file: String,
+    pub gpu: bool,
     pub threads: u32,
     pub prompt: String,
 }
@@ -45,6 +46,7 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             file: "~/.local/share/whisper/ggml-base.en.bin".to_owned(),
+            gpu: false,
             threads: 0,
             prompt: concat!(
                 "Medical thesis dictation. Pathophysiology, aetiology, histopathology and comorbidity; ",
@@ -131,6 +133,14 @@ mod tests {
         let prompt = Config::default().model.prompt;
         assert!(prompt.len() < 224 * 3, "{} characters", prompt.len());
         assert!(!prompt.contains("  ") && !prompt.contains('\n'));
+    }
+
+    #[test]
+    fn the_graphics_card_is_used_only_when_asked_for() {
+        assert!(!Config::default().model.gpu);
+        let config: Config = settings::parse("[model]\ngpu = true\n").unwrap();
+        assert!(config.model.gpu);
+        assert_eq!(config.model.file, Model::default().file);
     }
 
     #[test]

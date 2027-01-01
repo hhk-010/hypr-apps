@@ -7,6 +7,10 @@
 # whisper.cpp's model, loaded once when the running copy starts. get-model.sh
 # fetches base.en here, the one the old dictate script used.
 file = "~/.local/share/whisper/ggml-base.en.bin"
+# Run the model on the graphics card, through Vulkan. A large model such as
+# large-v3-turbo is then quick, but the running copy holds it in the card's
+# memory. Off, the processor does it, which suits base.en.
+gpu = false
 # Threads for a transcription; 0 uses every core.
 threads = 0
 # Words Whisper should expect, which it then spells as written here. Whisper

@@ -34,7 +34,7 @@ jobs:
       cancel-in-progress: true
     steps:
       - name: Install what the build and the tests need
-        run: pacman -Syu --noconfirm --needed git rust cmake clang curl tmux mpv dav1d alsa-lib wayland libxkbcommon ttf-dejavu
+        run: pacman -Syu --noconfirm --needed git rust cmake clang curl tmux mpv dav1d alsa-lib wayland libxkbcommon shaderc vulkan-headers spirv-headers vulkan-icd-loader ttf-dejavu
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: ./apps/rpdf/get-pdfium.sh
@@ -65,7 +65,7 @@ jobs:
       cancel-in-progress: true
     steps:
       - name: Install what the build needs
-        run: pacman -Syu --noconfirm --needed git rust cmake clang mpv dav1d alsa-lib wayland libxkbcommon
+        run: pacman -Syu --noconfirm --needed git rust cmake clang mpv dav1d alsa-lib wayland libxkbcommon shaderc vulkan-headers spirv-headers vulkan-icd-loader
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

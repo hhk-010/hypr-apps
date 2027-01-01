@@ -3,7 +3,12 @@
 # only from the workspace root.
 [workspace]
 members = ["apps/*", "crates/*"]
+exclude = ["vendor"]
 resolver = "3"
+
+# Its Vulkan shaders do not build with a newer shaderc; vendor/README.md says what is changed.
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }
 
 [profile.release]
 codegen-units = 1

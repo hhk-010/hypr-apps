@@ -1,7 +1,7 @@
 //! Whisper, through whisper-rs (whisper.cpp), with the model loaded once: the
 //! old script loaded it again for every press, which was most of its wait.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
@@ -16,22 +16,38 @@ const SHORTEST: usize = audio::RATE as usize * 11 / 10;
 pub struct Whisper {
     context: WhisperContext,
     path: PathBuf,
+    gpu: bool,
 }
 
 impl Whisper {
-    pub fn load(path: &Path) -> Result<Whisper, String> {
+    pub fn load(model: &config::Model) -> Result<Whisper, String> {
+        let path = model.path();
         whisper_rs::install_logging_hooks();
         if !path.is_file() {
             return Err(format!("No speech model at {} (run get-model.sh)", path.display()));
         }
         let file = path.to_str().ok_or("the model's path is not UTF-8")?;
-        let context = WhisperContext::new_with_params(file, WhisperContextParameters::default())
+        // Said either way: built with Vulkan, whisper-rs would use the card by
+        // default. Flash attention is whisper-cli's default, and off in whisper-rs.
+        let mut parameters = WhisperContextParameters::default();
+        parameters.use_gpu(model.gpu).flash_attn(model.gpu);
+        let context = WhisperContext::new_with_params(file, parameters)
             .map_err(|error| format!("Could not load {}: {error}", path.display()))?;
-        Ok(Whisper { context, path: path.to_owned() })
+        Ok(Whisper { context, path, gpu: model.gpu })
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Whether this is the model `model` asks for, where it asks for it.
+    pub fn is(&self, model: &config::Model) -> bool {
+        self.path == model.path() && self.gpu == model.gpu
+    }
+
+    /// Hears a moment of silence, so the card's driver builds its shaders now
+    /// and not at the first dictation: seconds on the first run ever, about
+    /// one on each later start. The processor has nothing to prepare.
+    pub fn warm_up(&self, model: &config::Model) {
+        if self.gpu {
+            let _ = self.transcribe(&[], model);
+        }
     }
 
     /// The words in `samples` (16 kHz mono), cleaned for typing.

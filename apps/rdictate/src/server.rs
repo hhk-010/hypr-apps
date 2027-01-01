@@ -216,8 +216,8 @@ impl<S: System> Dictation<S> {
 
 /// The transcribing side, apart for the tests.
 pub trait Scribe {
-    /// The model in `path`, loading it if it is not the one held.
-    fn ready(&mut self, path: &Path) -> Result<(), String>;
+    /// The model the settings name, loading it if it is not the one held.
+    fn ready(&mut self, model: &config::Model) -> Result<(), String>;
     fn transcribe(&mut self, samples: &[f32], model: &config::Model) -> Result<String, String>;
     fn type_text(&mut self, text: &str) -> Result<(), String>;
     fn cue(&mut self, cue: Cue);
@@ -225,7 +225,7 @@ pub trait Scribe {
 
 /// One recording through to typed text.
 pub fn work(job: &Job, scribe: &mut impl Scribe) {
-    if let Err(problem) = scribe.ready(&job.model.path()) {
+    if let Err(problem) = scribe.ready(&job.model) {
         return say(scribe, job.show, Cue::Problem(problem));
     }
     say(scribe, job.show, Cue::Transcribing);
@@ -288,10 +288,12 @@ pub struct Desk {
 }
 
 impl Scribe for Desk {
-    fn ready(&mut self, path: &Path) -> Result<(), String> {
-        if self.whisper.as_ref().is_none_or(|whisper| whisper.path() != path) {
+    fn ready(&mut self, model: &config::Model) -> Result<(), String> {
+        if self.whisper.as_ref().is_none_or(|whisper| !whisper.is(model)) {
             self.whisper = None;
-            self.whisper = Some(Whisper::load(path)?);
+            let whisper = Whisper::load(model)?;
+            whisper.warm_up(model);
+            self.whisper = Some(whisper);
         }
         Ok(())
     }
@@ -317,7 +319,7 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
     let mut dictation = Dictation::new(Machine { recording: None, players: Players::new(Session) }, config_file);
 
     let (jobs, queue) = mpsc::channel::<Job>();
-    let first_model = dictation.config().model.path();
+    let first_model = dictation.config().model.clone();
     let scribe = thread::spawn(move || transcribe_all(&first_model, &queue));
 
     loop {
@@ -345,7 +347,7 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn transcribe_all(first_model: &Path, queue: &Receiver<Job>) {
+fn transcribe_all(first_model: &config::Model, queue: &Receiver<Job>) {
     let mut desk = Desk::default();
     // Loaded now, before the first press needs it; a failure is said then.
     let _ = desk.ready(first_model);
@@ -579,8 +581,8 @@ mod tests {
     }
 
     impl Scribe for FakeScribe {
-        fn ready(&mut self, path: &Path) -> Result<(), String> {
-            if self.missing { Err(format!("No speech model at {}", path.display())) } else { Ok(()) }
+        fn ready(&mut self, model: &config::Model) -> Result<(), String> {
+            if self.missing { Err(format!("No speech model at {}", model.path().display())) } else { Ok(()) }
         }
 
         fn transcribe(&mut self, _: &[f32], _: &config::Model) -> Result<String, String> {

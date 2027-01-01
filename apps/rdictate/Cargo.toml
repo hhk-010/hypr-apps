@@ -20,7 +20,9 @@ settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
 wayland-client = "0.31"
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
-whisper-rs = "0.16.0"
+# Vulkan rather than CUDA: one build then runs on any card, and on a PC with
+# none, where `model.gpu` stays off.
+whisper-rs = { version = "0.16.0", features = ["vulkan"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
