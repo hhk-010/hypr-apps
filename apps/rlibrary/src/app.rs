@@ -595,7 +595,7 @@ impl Library {
                     .unwrap_or_default(),
             ),
         };
-        let mut right = vec![(self.shelf.sort_words(), MUTED.get())];
+        let mut right = Vec::new();
         if !self.shelf.query.is_empty() && !matches!(self.line, Some(TypedLine { kind: Line::Search, .. })) {
             right.push((format!("/{}", self.shelf.query), ACCENT.get()));
         }
@@ -610,7 +610,8 @@ impl Library {
         }
         let place = if self.shown.is_empty() { 0 } else { self.selected + 1 };
         right.push((format!("{place} / {}", self.shown.len()), TEXT.get()));
-        status::paint(ui, bar, &StatusLine { page: self.shelf.kind, filter: self.shelf.status, left, right });
+        let sort = self.shelf.sort_words();
+        status::paint(ui, bar, &StatusLine { page: self.shelf.kind, filter: self.shelf.status, sort, left, right });
     }
 
     fn footer_context(&self) -> footer::Context {
@@ -620,7 +621,11 @@ impl Library {
             Some(Line::Command) => footer::Context::Command,
             None if self.records.is_empty() => footer::Context::Empty,
             None => match self.selected_record() {
-                Some(record) => footer::Context::Grid { kind: record.kind, plays: play_address(record).is_some() },
+                Some(record) => footer::Context::Grid {
+                    kind: record.kind,
+                    plays: play_address(record).is_some(),
+                    filtered: self.shelf.status.is_some(),
+                },
                 None => footer::Context::Nothing,
             },
         }

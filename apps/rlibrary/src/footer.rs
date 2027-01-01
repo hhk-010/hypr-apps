@@ -10,10 +10,12 @@ pub enum Context {
     Empty,
     /// The search or the filters leave no card.
     Nothing,
-    /// A record is selected: its kind, and whether Steam can start it.
+    /// A record is selected: its kind, whether Steam can start it, and whether
+    /// the grid shows one status only.
     Grid {
         kind: Kind,
         plays: bool,
+        filtered: bool,
     },
     Searching,
     Scoring,
@@ -31,8 +33,12 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("S", "sync"),
             ("q", "quit"),
         ],
-        Context::Grid { kind, plays } => {
+        Context::Grid { kind, plays, filtered } => {
             let mut hints = vec![("h j k l", "move"), ("/", "search")];
+            // Early, so a narrow window keeps the way back from a filter.
+            if filtered {
+                hints.push(("ff", "every status"));
+            }
             hints.extend(counted(kind).map(|unit| ("+ -", unit)));
             if plays {
                 hints.push(("p", "play"));
@@ -75,8 +81,10 @@ mod tests {
 
     #[test]
     fn the_grid_starts_with_moving_and_names_quit_before_the_rarer_keys() {
-        let keys: Vec<&str> =
-            hints(Context::Grid { kind: Kind::Anime, plays: false }).into_iter().map(|(key, _)| key).collect();
+        let keys: Vec<&str> = hints(Context::Grid { kind: Kind::Anime, plays: false, filtered: false })
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
         let quit = keys.iter().position(|key| *key == "q").unwrap();
         assert_eq!(keys[0], "h j k l");
         assert!(["R", ":", "Esc"].iter().all(|key| keys[quit..].contains(key)));
@@ -85,12 +93,19 @@ mod tests {
     #[test]
     fn only_keys_that_do_something_to_the_record_are_shown() {
         for kind in Kind::ALL {
-            let hints = hints(Context::Grid { kind, plays: false });
+            let hints = hints(Context::Grid { kind, plays: false, filtered: false });
             assert_eq!(hints.iter().any(|(key, _)| *key == "+ -"), kind.total_field().is_some(), "{kind:?}");
             assert!(!hints.iter().any(|(key, _)| *key == "p"), "{kind:?}");
         }
-        assert!(hints(Context::Grid { kind: Kind::Game, plays: true }).contains(&("p", "play")));
-        assert!(hints(Context::Grid { kind: Kind::Book, plays: false }).contains(&("+ -", "page")));
+        assert!(hints(Context::Grid { kind: Kind::Game, plays: true, filtered: false }).contains(&("p", "play")));
+        assert!(hints(Context::Grid { kind: Kind::Book, plays: false, filtered: false }).contains(&("+ -", "page")));
+    }
+
+    #[test]
+    fn a_filtered_grid_says_how_to_show_every_status() {
+        let back = ("ff", "every status");
+        assert!(hints(Context::Grid { kind: Kind::Game, plays: true, filtered: true })[..3].contains(&back));
+        assert!(!hints(Context::Grid { kind: Kind::Game, plays: true, filtered: false }).contains(&back));
     }
 
     #[test]

@@ -72,11 +72,11 @@ key itself with the dotfiles' `desktop-secret`.
 | `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
 | `q`                       | Quit                                                    |
 
-The status line starts with the page that is open (Games, Books, Everything) and the
-status it is filtered on, then says what the selected record's kind has: hours for a
+The status line starts with the page that is open (Games, Books, Everything), the
+status it is filtered on and the sort, then says what the selected record's kind has: hours for a
 game, the author and page for a book, episodes for an anime. The hints under it show
 only keys that do something to that record: `+` `-` where there is something to
-count, `p` for a Steam game.
+count, `p` for a Steam game, `ff` while one status is shown.
 
 The notes are also read again whenever the window comes back into focus, so a
 change made in Obsidian shows up; only the notes whose time changed are read.

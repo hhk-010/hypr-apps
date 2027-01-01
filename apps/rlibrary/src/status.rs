@@ -1,7 +1,7 @@
 //! The status line: the page that is open (Games, Books, everything) as a
-//! block at its left end, the status it is filtered on beside it, then the
-//! selected record, and at the right the sort, the search and the place in
-//! the page. A message or a line being typed takes the record's place, so the
+//! block at its left end, the status it is filtered on and the sort as blocks
+//! beside it, then the selected record, and at the right the search and the
+//! place in the page. A message or a line being typed takes the record's place, so the
 //! page stays in view.
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
@@ -17,6 +17,8 @@ pub type Span = (String, Color32);
 const GAP: f32 = 16.0;
 /// The record's least room: the words at the right give way until it has it.
 const LEAST_LEFT: f32 = 260.0;
+/// Between the filter's block and the sort's, which have the same fill.
+const BLOCK_GAP: f32 = 2.0;
 
 pub enum Left {
     Typed(String),
@@ -27,6 +29,8 @@ pub enum Left {
 pub struct StatusLine {
     pub page: Option<Kind>,
     pub filter: Option<Status>,
+    /// The sort in words; a narrow window leaves it out.
+    pub sort: String,
     pub left: Left,
     /// The least needed first, as a narrow window drops them from the front.
     pub right: Vec<Span>,
@@ -96,6 +100,11 @@ fn joined(spans: &[Span], between: &str, font: &FontId, width: f32) -> LayoutJob
     job
 }
 
+/// How wide `paint_block` draws `text`.
+fn block_width(painter: &Painter, text: &str) -> f32 {
+    painter.layout_no_wrap(text.to_owned(), FontId::proportional(13.5), TEXT.get()).size().x + 2.0 * PADDING
+}
+
 /// A filled block from `left`, as high as the bar; where it ends.
 fn paint_block(painter: &Painter, bar: Rect, left: f32, text: &str, colour: Color32, fill: Color32) -> f32 {
     let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(13.5), colour);
@@ -119,6 +128,11 @@ pub fn paint(ui: &Ui, bar: Rect, line: &StatusLine) {
     let lay_out = |spans: &[Span], between: &str, width: f32| painter.layout_job(joined(spans, between, &font, width));
     let widths: Vec<f32> =
         line.right.iter().map(|span| lay_out(std::slice::from_ref(span), "", f32::INFINITY).size().x + GAP).collect();
+    let place = widths.last().copied().unwrap_or_default();
+    let after_sort = left + BLOCK_GAP + block_width(&painter, &line.sort);
+    if right_edge - after_sort - PADDING - place >= LEAST_LEFT {
+        left = paint_block(&painter, bar, left + BLOCK_GAP, &line.sort, TEXT.get(), SELECTED.get());
+    }
     let right = &line.right[dropped(&widths, right_edge - left - PADDING)..];
     let right = lay_out(right, between, f32::INFINITY);
     let right_start = right_edge - right.size().x;
