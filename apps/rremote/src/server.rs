@@ -175,9 +175,8 @@ impl Remote {
     fn show(&self, path: &str, query: &Query) -> Reply {
         match path {
             "/api/push" => json(&Push { key: self.devices.signer.public_key() }),
-            "/api/now" => json(&feed::now(&self.state_file)),
             "/api/servers" => json(&self.servers.board()),
-            "/api/projects" => json(&self.projects.list()),
+            "/api/projects" => json(&self.projects.work(&self.state_file)),
             "/api/pc" => json(&Here { pc: self.pc.look(), switches: self.switches.state() }),
             "/api/vault/home" => json(&self.vault.home()),
             "/api/vault/find" => json(&self.vault.search(query.get("q"))),
@@ -374,10 +373,10 @@ mod tests {
         assert!(
             page.contains("<title>rRemote</title>") && page.contains("Content-Security-Policy: default-src 'self'")
         );
-        let (status, now) = ask(port, "GET", "/api/now?x=1", PHONE);
+        let (status, work) = ask(port, "GET", "/api/projects?x=1", PHONE);
         assert_eq!(status, 200);
-        assert!(now.contains(r#""name":"fix-bar","project":"bar","state":"working""#), "{now}");
-        assert!(now.contains("Cache-Control: no-store"));
+        assert!(work.contains(r#""name":"fix-bar","state":"working""#), "{work}");
+        assert!(work.contains("Cache-Control: no-store"));
     }
 
     #[test]
@@ -387,7 +386,6 @@ mod tests {
         let internet = "Host: pc.tail1.ts.net\r\nX-Forwarded-For: 203.0.113.9\r\n";
         for path in [
             "/",
-            "/api/now",
             "/api/servers",
             "/api/push",
             "/api/projects",
@@ -478,7 +476,7 @@ mod tests {
     #[test]
     fn everything_else_only_shows_things() {
         let (_folder, port) = start();
-        assert_eq!(post(port, "/api/now", &format!("{HERE}Origin: http://localhost\r\n"), "").0, 405);
+        assert_eq!(post(port, "/api/projects", &format!("{HERE}Origin: http://localhost\r\n"), "").0, 405);
         assert_eq!(ask(port, "DELETE", "/api/push", HERE).0, 405);
         assert_eq!(ask(port, "GET", "/../config.toml", HERE).0, 404);
     }
@@ -545,7 +543,6 @@ mod tests {
         assert!(ask(port, "GET", "/", &guest).1.contains("<html data-guest "));
         assert!(!ask(port, "GET", "/", PHONE).1.contains("data-guest "));
         for path in [
-            "/api/now",
             "/api/projects",
             "/api/pc",
             "/api/push",

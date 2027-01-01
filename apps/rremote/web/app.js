@@ -9,11 +9,10 @@
 const guest = "guest" in document.documentElement.dataset;
 
 const ALL = {
-  now: { title: "Now", address: "/api/now", every: 3000, draw: drawNow },
-  servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
-  projects: { title: "Projects", address: "/api/projects", every: 10000, draw: drawProjects },
   today: TODAY,
   vault: VAULT,
+  servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
+  projects: { title: "Projects", address: "/api/projects", every: 3000, draw: drawProjects },
   pc: { title: "PC", address: "/api/pc", every: 3000, draw: drawPc },
 };
 const { library } = VAULT.parts;
@@ -171,32 +170,6 @@ function prompt(text) {
   return element;
 }
 
-const STATES = { waiting: "Waiting for you", working: "Working", done: "Done", idle: "Idle" };
-
-function drawNow({ now, sessions, limits }) {
-  const drawn = [];
-  if (limits.length) {
-    drawn.push(make("section", "limits", ...limits.map((limit) =>
-      make("div", `limit ${limit.level}`,
-        make("p", "", make("span", "", limit.name === "5h" ? "5 hours" : limit.name), make("strong", "", `${limit.percent}%`)),
-        bar(limit.percent / 100),
-        make("p", "muted", `Resets ${limit.resets}`)))));
-  }
-  for (const [state, heading] of Object.entries(STATES)) {
-    const some = sessions.filter((session) => session.state === state);
-    if (!some.length) continue;
-    drawn.push(make("h2", "", heading), make("ul", "", ...some.map((session) =>
-      make("li", state, make("div", "line",
-        make("span", "dot"),
-        make("strong", "", session.name),
-        make("span", "", session.at ? ago(now - session.at) : ""),
-        session.name.startsWith(session.project) ? null : make("p", "muted", session.project),
-        session.prompt && prompt(session.prompt))))));
-  }
-  if (!sessions.length) drawn.push(make("h2", "", "No Claude Code session is running."));
-  return drawn;
-}
-
 function drawServers({ servers }) {
   const here = servers.filter((server) => server.state !== "unwanted");
   const list = make("ul", "", ...here.map((server) => {
@@ -240,21 +213,51 @@ function drawItem(item) {
     item.progress === null ? null : bar(item.progress));
 }
 
-function drawProjects({ now, projects }) {
-  if (!projects.length) return [make("h2", "", "No repositories were found.")];
+const STATES = { waiting: "Waiting", working: "Working", done: "Done", idle: "Idle" };
+
+function drawLimits(limits) {
+  if (!limits.length) return null;
+  return make("section", "limits", ...limits.map((limit) =>
+    make("div", `limit ${limit.level}`,
+      make("p", "", make("span", "", limit.name === "5h" ? "5 hours" : limit.name), make("strong", "", `${limit.percent}%`)),
+      bar(limit.percent / 100),
+      make("p", "muted", `Resets ${limit.resets}`))));
+}
+
+// Claude Code's sessions. The dots are theirs alone, so one tells at a glance.
+function drawSessions(now, sessions, className) {
+  if (!sessions.length) return null;
+  return make("ul", className, ...sessions.map(({ name, state, at, prompt: asked }) =>
+    make("li", state, make("div", "line",
+      make("span", "dot"),
+      make("strong", "", name),
+      make("span", "", [STATES[state], at ? ago(now - at) : ""].filter(Boolean).join(" ")),
+      asked && prompt(asked)))));
+}
+
+function drawProjects({ now, limits, projects, elsewhere }) {
+  const loose = elsewhere.length ? [make("h2", "", "Sessions in no project"), drawSessions(now, elsewhere, "")] : [];
   const busy = projects.filter(({ changed, unpushed }) => changed || unpushed).length;
   const head = busy ? `${busy} of ${projects.length} have work to commit or push` : "Everything is committed and pushed";
-  return [make("h2", "", head), make("ul", "", ...projects.map((project) => {
-    const { name, branch, changed, unpushed, behind, at, subject, problem: broken } = project;
+  const list = make("ul", "", ...projects.map((project) => {
+    const { name, branch, changed, unpushed, behind, at, subject, problem: broken, sessions } = project;
     const work = [changed && `${changed} changed`, unpushed && `${unpushed} unpushed`].filter(Boolean).join(" · ");
-    return make("li", broken ? "wrong" : work ? "waiting" : "on", make("div", "line",
-      make("span", "dot"),
+    return make("li", broken ? "project wrong" : work ? "project unsaved" : "project", make("div", "line",
       make("strong", "", name),
       make("span", "", broken ? "Cannot be read" : work || "Clean"),
       make("p", "muted", broken ?? [branch, behind && `${behind} behind`].filter(Boolean).join(" · ")),
-      subject ? make("div", "commit", prompt(subject), make("span", "muted", ago(now - at))) : null));
-  }))];
+      subject ? make("div", "commit", prompt(subject), make("span", "muted", ago(now - at))) : null),
+    drawSessions(now, sessions, "sessions"));
+  }));
+  const all = [make("h2", "", projects.length ? head : "No repositories were found."), list];
+  // One that waits for an answer is not left under every project.
+  const asks = elsewhere.some(({ state }) => state === "waiting");
+  return [drawLimits(limits), ...(asks ? [...loose, ...all] : [...all, ...loose])].filter(Boolean);
 }
+
+// Sessions that wait for an answer, in a project or not.
+const waiting = ({ projects, elsewhere }) =>
+  [...projects.flatMap(({ sessions }) => sessions), ...elsewhere].filter(({ state }) => state === "waiting").length;
 
 function badge(id, count) {
   if (!$(id)) return; // on a tab that guests do not have
@@ -278,7 +281,8 @@ function draw() {
   const says = refused ?? problem ?? seen?.data.problem;
   $("trouble").hidden = !says;
   $("trouble").textContent = says ?? "";
-  badge("waiting", last[ALL.now.address]?.data.sessions.filter((session) => session.state === "waiting").length);
+  const work = last[ALL.projects.address]?.data;
+  badge("waiting", work && waiting(work));
   badge("wrong", last[ALL.servers.address]?.data.servers.filter((server) => server.state === "wrong").length);
 }
 

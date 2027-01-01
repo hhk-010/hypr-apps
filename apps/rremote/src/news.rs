@@ -30,7 +30,7 @@ impl Notice {
         Self {
             title: "Notifications are on".into(),
             body: "This is how your PC reaches this phone.".into(),
-            page: "now",
+            page: "projects",
             tag: "hello".into(),
         }
     }
@@ -69,7 +69,7 @@ impl Waits {
                 news.push(Notice {
                     title: format!("{} waits for you", short(&session.name)),
                     body: short(session.prompt.as_deref().unwrap_or_default()),
-                    page: "now",
+                    page: "projects",
                     tag: format!("session {}", session.key),
                 });
             }

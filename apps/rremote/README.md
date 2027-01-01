@@ -3,18 +3,19 @@
 This PC on your phone. rRemote serves one page, which the phone keeps on its
 home screen like an app:
 
-- **Now**: every Claude Code session with what it is doing and what it was last
-  asked, the ones waiting for you first, and how much of the plan's limits is used.
-- **Servers**: each server with its state, and the downloads and queues under
-  qBittorrent, Sonarr and Radarr, the ones that are moving first.
-- **Projects**: every repository rProjects lists, with its branch, its uncommitted
-  and unpushed work, how far it is behind and its last commit, the ones with work
-  first. Nothing is fetched, so this is as the PC last saw the remotes.
 - **Today**: [habits](#habits-and-money) to tick, an expense to add, what this month
   has cost, and the ways to the savings, the dashboards and the recipes.
 - **Vault**: the Obsidian vault, to read. The notes `todo.md` lists as unread, a
   search over names and text, and every note by folder with working `[[links]]`.
   The library is there as rLibrary shows it: covers by kind, status and sort.
+- **Servers**: each server with its state, and the downloads and queues under
+  qBittorrent, Sonarr and Radarr, the ones that are moving first.
+- **Projects**: every repository rProjects lists, with its branch, its uncommitted
+  and unpushed work, how far it is behind and its last commit. Under each are its
+  Claude Code sessions, with what each is doing and was last asked, and on top how much
+  of the plan's limits is used. A project whose session waits for you comes first, then
+  the others with sessions, then the ones with work. Nothing is fetched, so this is as
+  the PC last saw the remotes.
 - **PC**: how busy the processor and the NVIDIA graphics card are, memory, disks,
   temperatures, network speed and uptime, under a few [switches](#the-switches).
 
@@ -173,7 +174,7 @@ listen on another port and tells no real phone.
 | `src/main.rs` | The flags, and the start |
 | `src/access.rs` | Who is let in, as the owner or a guest, by the host and Tailscale's login header, and whether rRemote's own page sent a change |
 | `src/server.rs` | The requests: the door first, then the page's files (built into the program) or a feed |
-| `src/feed.rs` | `/api/now`, `/api/servers` and `/api/projects`, shaped from `crates/agents`, `crates/servers` and `crates/projects` |
+| `src/feed.rs` | `/api/servers` and `/api/projects` with its sessions, shaped from `crates/agents`, `crates/servers` and `crates/projects` |
 | `src/pc.rs` | What this PC is doing, from `/proc`, `/sys`, `nvidia-smi` and `crates/disks` |
 | `src/switches.rs` | The switches the page may turn, how each is read and how it is set |
 | `src/news.rs` | What is worth a buzz, and what it says |

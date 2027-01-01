@@ -19,19 +19,13 @@ use settings::Watched;
 /// seconds, so two phones, or a phone and a browser, cost one round.
 const KEEP: Duration = Duration::from_secs(4);
 
-#[derive(Debug, Serialize)]
-pub struct Now {
-    /// Unix milliseconds on this PC, which `at` in each session is measured by.
-    now: u64,
-    sessions: Vec<Session>,
-    limits: Vec<Limit>,
-    problem: Option<String>,
-}
+/// The same for the projects, longer as git reads every one of them: the page
+/// asks more often than that, for the sessions.
+const KEEP_PROJECTS: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Serialize)]
 struct Session {
     name: String,
-    project: String,
     state: &'static str,
     at: u64,
     prompt: Option<String>,
@@ -45,34 +39,29 @@ struct Limit {
     resets: String,
 }
 
-/// Claude Code's sessions, most urgent first as rAgents sorts them.
-pub fn now(state_file: &Path) -> Now {
-    let (agents, unread) = match agents::read(state_file) {
-        Ok(agents) => (agents, None),
-        Err(problem) => (agents::Agents::default(), Some(problem)),
-    };
-    let sessions = agents.rows.into_iter().map(|session| Session {
-        project: Path::new(&session.folder).file_name().unwrap_or_default().to_string_lossy().into_owned(),
-        name: session.name,
-        state: session.state.name(),
-        at: session.at,
-        prompt: session.prompt.filter(|prompt| !prompt.trim().is_empty()),
-    });
-    let limits = usage::meters(&agents.usage, &chrono::Local::now()).into_iter().map(|meter| Limit {
-        name: meter.name,
-        percent: meter.percent,
-        level: match meter.level {
-            Level::Calm => "calm",
-            Level::High => "high",
-            Level::Full => "full",
-        },
-        resets: meter.resets,
-    });
-    Now {
-        now: unix_milliseconds(),
-        sessions: sessions.collect(),
-        limits: limits.collect(),
-        problem: unread.or(agents.problem),
+impl From<agents::Session> for Session {
+    fn from(session: agents::Session) -> Self {
+        Self {
+            name: session.name,
+            state: session.state.name(),
+            at: session.at,
+            prompt: session.prompt.filter(|prompt| !prompt.trim().is_empty()),
+        }
+    }
+}
+
+impl From<usage::Meter> for Limit {
+    fn from(meter: usage::Meter) -> Self {
+        Self {
+            name: meter.name,
+            percent: meter.percent,
+            level: match meter.level {
+                Level::Calm => "calm",
+                Level::High => "high",
+                Level::Full => "full",
+            },
+            resets: meter.resets,
+        }
     }
 }
 
@@ -190,16 +179,30 @@ fn group(rows: Vec<Row>) -> Vec<Server> {
     servers
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Repositories {
-    /// Unix milliseconds on this PC when they were read.
+/// The plan's limits, and the projects with Claude Code's sessions in them.
+#[derive(Debug, Serialize)]
+pub struct Work {
+    /// Unix milliseconds on this PC, which every `at` is measured by.
     now: u64,
-    projects: Vec<Repository>,
+    limits: Vec<Limit>,
+    projects: Vec<Place>,
+    /// The sessions in no project.
+    elsewhere: Vec<Session>,
     problem: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Place {
+    #[serde(flatten)]
+    repository: Repository,
+    /// Most urgent first, as rAgents sorts them.
+    sessions: Vec<Session>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
 struct Repository {
+    #[serde(skip)]
+    folder: PathBuf,
     name: String,
     branch: String,
     /// Uncommitted changes, and commits no remote has.
@@ -215,9 +218,10 @@ struct Repository {
 
 impl From<(Project, Result<GitState, String>)> for Repository {
     fn from((project, state): (Project, Result<GitState, String>)) -> Self {
-        let name = project.name;
+        let Project { name, folder, .. } = project;
         match state {
             Ok(state) => Self {
+                folder,
                 name,
                 behind: state.behind(),
                 changed: state.changed,
@@ -227,7 +231,7 @@ impl From<(Project, Result<GitState, String>)> for Repository {
                 subject: state.last_commit.map(|commit| commit.subject),
                 problem: None,
             },
-            Err(problem) => Self { name, problem: Some(problem), ..Self::default() },
+            Err(problem) => Self { folder, name, problem: Some(problem), ..Self::default() },
         }
     }
 }
@@ -243,7 +247,7 @@ struct Reading {
     settings: projects::config::Config,
     problem: Option<String>,
     config: Watched,
-    last: Option<(Instant, Repositories)>,
+    last: Option<(Instant, Vec<Repository>)>,
 }
 
 impl Projects {
@@ -253,26 +257,59 @@ impl Projects {
         Self { reading: Mutex::new(Reading { settings, problem, config: Watched::new(config), last: None }) }
     }
 
-    pub fn list(&self) -> Repositories {
+    /// The projects with the sessions `state_file` has, which is read each time.
+    pub fn work(&self, state_file: &Path) -> Work {
+        let (repositories, unread) = self.read();
+        let (agents, missing) = match agents::read(state_file) {
+            Ok(agents) => (agents, None),
+            Err(problem) => (agents::Agents::default(), Some(problem)),
+        };
+        let limits = usage::meters(&agents.usage, &chrono::Local::now()).into_iter().map(Limit::from).collect();
+        let (projects, elsewhere) = place(repositories, agents.rows);
+        Work { now: unix_milliseconds(), limits, projects, elsewhere, problem: missing.or(agents.problem).or(unread) }
+    }
+
+    /// What git says of each project, and what is wrong with rProjects' config.
+    fn read(&self) -> (Vec<Repository>, Option<String>) {
         let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((settings, problem)) = reading.config.read_again(projects_config) {
             (reading.settings, reading.problem, reading.last) = (settings, problem, None);
         }
-        if let Some((_, list)) = reading.last.as_ref().filter(|(at, _)| at.elapsed() < KEEP) {
-            return list.clone();
+        if let Some((_, list)) = reading.last.as_ref().filter(|(at, _)| at.elapsed() < KEEP_PROJECTS) {
+            return (list.clone(), reading.problem.clone());
         }
         let projects::config::Config { projects: places, git, .. } = &reading.settings;
         let found = projects::find(&places.root_folders(), places.depth);
         let timeout = Duration::from_secs(git.read_timeout_seconds.max(1));
         let read = projects::read_all(found, git.thread_count(), timeout);
-        let list = Repositories {
-            now: unix_milliseconds(),
-            projects: by_work(read.into_iter().map(Repository::from).collect()),
-            problem: reading.problem.clone(),
-        };
+        let list = by_work(read.into_iter().map(Repository::from).collect());
         reading.last = Some((Instant::now(), list.clone()));
-        list
+        (list, reading.problem.clone())
     }
+}
+
+/// Each session under its project, as rProjects places them, and those in
+/// none. The project with the most urgent session comes first; the ones with
+/// no session keep their order after them.
+fn place(repositories: Vec<Repository>, sessions: Vec<agents::Session>) -> (Vec<Place>, Vec<Session>) {
+    let folders: Vec<PathBuf> = repositories.iter().map(|repository| repository.folder.clone()).collect();
+    let folders: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
+    let mut first = vec![usize::MAX; folders.len()];
+    let mut places: Vec<Place> =
+        repositories.into_iter().map(|repository| Place { repository, sessions: Vec::new() }).collect();
+    let mut elsewhere = Vec::new();
+    for (at, session) in sessions.into_iter().enumerate() {
+        match agents::owner(&folders, &session.folder) {
+            Some(index) => {
+                first[index] = first[index].min(at);
+                places[index].sessions.push(session.into());
+            }
+            None => elsewhere.push(session.into()),
+        }
+    }
+    let mut placed: Vec<(usize, Place)> = first.into_iter().zip(places).collect();
+    placed.sort_by_key(|(first, _)| *first);
+    (placed.into_iter().map(|(_, place)| place).collect(), elsewhere)
 }
 
 fn projects_config(config: &Path) -> (projects::config::Config, Option<String>) {
@@ -311,38 +348,66 @@ mod tests {
         serde_json::to_value(value).unwrap()
     }
 
-    #[test]
-    fn a_session_is_named_with_its_project_and_what_it_was_asked() {
+    /// What the page gets with no projects and this in rAgents' state file.
+    fn work_of(state: &str) -> Value {
         let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("state.json");
+        let (config, file) = (folder.path().join("config.toml"), folder.path().join("state.json"));
+        fs::write(&config, format!("[projects]\nroots = [{:?}]\n", folder.path().join("projects"))).unwrap();
+        if !state.is_empty() {
+            fs::write(&file, state).unwrap();
+        }
+        seen(&Projects::new(config).work(&file))
+    }
+
+    #[test]
+    fn a_session_in_no_project_is_told_with_what_it_was_asked_and_the_limits() {
         let resets = unix_milliseconds() / 1000 + 3600;
-        let state = json!({
-            "rows": [
-                {"key": "a", "name": "fix-bar", "folder": "/p/dotfiles", "state": "waiting", "at": 5, "prompt": "Fix the bar"},
-                {"key": "b", "name": "b", "folder": "/p/app", "state": "done", "at": 4, "prompt": " "},
-            ],
-            "usage": {"five_hour": {"used_percentage": 72.0, "resets_at": resets}},
-        });
-        fs::write(&file, state.to_string()).unwrap();
-        let now = seen(&now(&file));
+        let work = work_of(
+            &json!({
+                "rows": [
+                    {"key": "a", "name": "fix-bar", "folder": "/p/dotfiles", "state": "waiting", "at": 5, "prompt": "Fix the bar"},
+                    {"key": "b", "name": "b", "folder": "/p/app", "state": "done", "at": 4, "prompt": " "},
+                ],
+                "usage": {"five_hour": {"used_percentage": 72.0, "resets_at": resets}},
+            })
+            .to_string(),
+        );
         assert_eq!(
-            now["sessions"],
+            work["elsewhere"],
             json!([
-                {"name": "fix-bar", "project": "dotfiles", "state": "waiting", "at": 5, "prompt": "Fix the bar"},
-                {"name": "b", "project": "app", "state": "done", "at": 4, "prompt": null},
+                {"name": "fix-bar", "state": "waiting", "at": 5, "prompt": "Fix the bar"},
+                {"name": "b", "state": "done", "at": 4, "prompt": null},
             ])
         );
-        assert_eq!((&now["limits"][0]["percent"], &now["limits"][0]["level"]), (&json!(72), &json!("high")));
-        assert_eq!(now["problem"], Value::Null);
+        assert_eq!((&work["limits"][0]["percent"], &work["limits"][0]["level"]), (&json!(72), &json!("high")));
+        assert_eq!(work["problem"], Value::Null);
     }
 
     #[test]
     fn a_state_file_that_cannot_be_read_says_so_instead_of_nothing_running() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("state.json");
-        fs::write(&file, "{").unwrap();
-        assert!(seen(&now(&file))["problem"].as_str().unwrap().contains("state file"));
-        assert_eq!(seen(&now(&folder.path().join("none")))["problem"], Value::Null);
+        assert!(work_of("{")["problem"].as_str().unwrap().contains("state file"));
+        assert_eq!(work_of("")["problem"], Value::Null);
+    }
+
+    #[test]
+    fn the_project_with_the_most_urgent_session_comes_first() {
+        let at = |name: &str| Repository { folder: format!("/p/{name}").into(), ..repository(name, 0, 0, 1) };
+        let session = |name: &str, folder: &str, state: &str| {
+            serde_json::from_value(json!({"key": name, "name": name, "folder": folder, "state": state})).unwrap()
+        };
+        let (places, elsewhere) = place(
+            vec![at("quiet"), at("busy"), at("asks"), at("still")],
+            vec![
+                session("asks-1", "/p/asks/src", "waiting"),
+                session("loose", "/tmp", "working"),
+                session("busy-1", "/p/busy", "working"),
+                session("asks-2", "/p/asks", "idle"),
+            ],
+        );
+        let names: Vec<(&str, usize)> =
+            places.iter().map(|place| (place.repository.name.as_str(), place.sessions.len())).collect();
+        assert_eq!(names, [("asks", 2), ("busy", 1), ("quiet", 0), ("still", 0)]);
+        assert_eq!((elsewhere.len(), elsewhere[0].name.as_str()), (1, "loose"));
     }
 
     fn repository(name: &str, changed: usize, unpushed: usize, at: u64) -> Repository {
@@ -371,14 +436,14 @@ mod tests {
         let (_remote, clone) = testing::cloned(&root, "app");
         testing::commit(&clone, "new.txt", "Add a thing");
         fs::write(clone.join("loose.txt"), "x").unwrap();
-        testing::init(&folder.path().join("elsewhere"));
+        testing::init(&folder.path().join("unlisted"));
         let config = folder.path().join("config.toml");
         fs::write(&config, format!("[projects]\nroots = [{:?}]\n", root)).unwrap();
-        let list = seen(&Projects::new(config).list());
+        let list = seen(&Projects::new(config).work(&folder.path().join("none")));
         let app = list["projects"].as_array().unwrap().iter().find(|project| project["name"] == "app").unwrap();
         assert_eq!((&app["changed"], &app["unpushed"], &app["subject"]), (&json!(1), &json!(1), &json!("Add a thing")));
         assert!(app["at"].as_u64().unwrap() > 1_600_000_000_000 && app["branch"] != "");
-        assert!(!list.to_string().contains("elsewhere"));
+        assert!(!list.to_string().contains("unlisted"));
         assert_eq!(list["problem"], Value::Null);
     }
 
@@ -388,11 +453,16 @@ mod tests {
         fs::create_dir_all(folder.path().join("projects/broken/.git")).unwrap();
         let config = folder.path().join("config.toml");
         fs::write(&config, format!("[projects]\nroots = [{:?}]\n", folder.path().join("projects"))).unwrap();
-        let list = seen(&Projects::new(config.clone()).list());
+        let list = seen(&Projects::new(config.clone()).work(&folder.path().join("none")));
         assert_eq!(list["projects"][0]["name"], "broken");
         assert!(!list["projects"][0]["problem"].as_str().unwrap().is_empty());
         fs::write(&config, "[projects]\nroots = 3\n").unwrap();
-        assert!(seen(&Projects::new(config).list())["problem"].as_str().unwrap().starts_with("rProjects' "));
+        assert!(
+            seen(&Projects::new(config).work(&folder.path().join("none")))["problem"]
+                .as_str()
+                .unwrap()
+                .starts_with("rProjects' ")
+        );
     }
 
     fn row(server: Name, kind: Kind, state: State, title: &str, status: &str) -> Row {

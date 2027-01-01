@@ -60,6 +60,17 @@ main > ul > li:last-child { border-bottom: 0; }
 .wrong > .line > span:nth-child(3) { color: var(--problem); }
 .prompt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: .125rem; }
 
+/* A project has no dot of its own: under it are its sessions, which do. */
+.project > .line { grid-template-columns: 1fr auto; }
+.project > .line > :nth-child(n) { grid-column: auto; }
+.project > .line > :nth-child(n + 3) { grid-column: 1 / -1; }
+.project > .line > span { color: var(--muted); font-size: .875rem; text-align: right; }
+.unsaved > .line > span { color: var(--warm); }
+.project > .line > :nth-child(3) { text-align: start; color: var(--muted); }
+.wrong.project > .line > span { color: var(--problem); }
+.sessions { margin-top: .5rem; padding-left: .75rem; border-left: 2px solid var(--edge); }
+.sessions li { padding-block: .375rem; }
+
 .commit { display: grid; grid-template-columns: 1fr auto; gap: .75rem; align-items: baseline; }
 
 /* Filled while it serves or works, a ring while it is off. */
@@ -284,7 +295,7 @@ summary { padding-block: .75rem; color: var(--accent); }
 .bars p { display: flex; justify-content: space-between; gap: 1rem; font-size: .9375rem; }
 .bars strong { font-weight: 600; }
 
-/* Six tabs on a narrow phone. */
+/* Five tabs on a narrow phone. */
 @media (max-width: 30rem) {
   nav a { flex: 1 1 auto; gap: .25rem; font-size: .8125rem; }
 }
