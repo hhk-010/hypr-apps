@@ -39,7 +39,7 @@ pub enum ClipContent {
         height: u32,
         hash: u64,
     },
-    /// Files copied in Explorer: PDFs, documents, anything. Only the paths
+    /// Files copied in a file manager: PDFs, documents, anything. Only the paths
     /// are kept, never a copy of the files.
     Files {
         paths: Vec<PathBuf>,

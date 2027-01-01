@@ -460,7 +460,7 @@ fn symbol(item: &Item) -> Symbol {
         ItemKind::Folder => Symbol::Folder,
         ItemKind::File => Symbol::File,
         ItemKind::Command(command) if command.is_power() => Symbol::Power,
-        ItemKind::Command(Command::EmptyRecycleBin) => Symbol::Bin,
+        ItemKind::Command(Command::EmptyTrash) => Symbol::Bin,
         ItemKind::Command(_) | ItemKind::External | ItemKind::Hand => Symbol::Command,
         ItemKind::Web => Symbol::Web,
         ItemKind::Calculation => Symbol::Calculator,

@@ -108,7 +108,7 @@ pub fn clipboard_dir() -> PathBuf {
 /// Names this instance, so two instances with different homes stay apart.
 pub fn instance_id() -> String {
     match home_override() {
-        Some(home) => home.to_string_lossy().to_lowercase(),
+        Some(home) => home.to_string_lossy().into_owned(),
         None => "default".to_owned(),
     }
 }
@@ -131,7 +131,7 @@ pub fn expand(raw: &str) -> PathBuf {
 
 fn expand_home(raw: &str) -> String {
     let rest = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with(['\\', '/']) => rest,
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest,
         _ => return raw.to_owned(),
     };
     format!("{}{rest}", user_folder())
@@ -150,7 +150,7 @@ pub fn shortened(path: &str) -> Cow<'_, str> {
 /// it.
 fn inside_folder<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     let rest = path.strip_prefix(folder).filter(|_| !folder.is_empty())?;
-    (rest.is_empty() || rest.starts_with(['\\', '/'])).then_some(rest)
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
 }
 
 /// `$NAME` runs to the first character that cannot be in a name; `${NAME}`
@@ -190,7 +190,6 @@ mod tests {
         let home = user_folder();
         assert_eq!(expand("~/Documents"), PathBuf::from(format!("{home}/Documents")));
         assert_eq!(expand("~"), PathBuf::from(&home));
-        assert_eq!(expand(r"~\x"), PathBuf::from(format!(r"{home}\x")));
     }
 
     #[test]

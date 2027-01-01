@@ -145,10 +145,10 @@ impl Searcher {
             .collect()
     }
 
-    /// A query with a slash is matched against whole paths, so `docs\rep`
-    /// finds `~/Docs/Report.pdf`. Either slash stands for the system's own.
+    /// A query with a slash is matched against whole paths, so `docs/rep`
+    /// finds `~/Docs/Report.pdf`.
     fn rank_paths<'a>(&mut self, catalog: &'a Catalog, usage: &Usage, query: &str) -> Vec<Ranked<'a>> {
-        let pattern = fuzzy_pattern(&query.replace(['/', '\\'], std::path::MAIN_SEPARATOR_STR));
+        let pattern = fuzzy_pattern(query);
         catalog
             .files
             .iter()
@@ -165,7 +165,7 @@ fn is_power(item: &Item) -> bool {
 }
 
 fn is_path_query(query: &str) -> bool {
-    query.contains(['\\', '/'])
+    query.contains('/')
 }
 
 /// Words are matched separately and all must appear; case never matters.
@@ -347,7 +347,7 @@ mod tests {
     fn with_leader_commands() -> Catalog {
         let leader = |title: &str, group: &str, keys: &[&str]| {
             let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
-            Item::external(title, group, keys.clone(), &format!("run-leader-command.exe {}", keys.join(" ")))
+            Item::external(title, group, keys.clone(), &format!("run-leader-command {}", keys.join(" ")))
         };
         Catalog {
             external: vec![
@@ -449,12 +449,9 @@ mod tests {
     }
 
     #[test]
-    fn slash_searches_whole_paths_with_either_separator() {
-        for query in [r"docs\rep", "docs/rep"] {
-            let results = search(query);
-            assert_eq!(titles(&results), ["Report.pdf"], "{query}");
-        }
-        assert!(search(r"ext\notes")[0].target.ends_with("chrome-extension/notes.txt"));
+    fn a_slash_searches_whole_paths() {
+        assert_eq!(titles(&search("docs/rep")), ["Report.pdf"]);
+        assert!(search("ext/notes")[0].target.ends_with("chrome-extension/notes.txt"));
     }
 
     #[test]

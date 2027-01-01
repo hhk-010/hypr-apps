@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::{Hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Remote, VK_F1, is_function_key, parse};
+use super::{Keys, Remote, parse};
 use crate::apps::linux::shell_quote;
 use crate::config::HotkeyConfig;
 use crate::events::{Mode, UiEvent, UiSender};
@@ -241,10 +241,7 @@ fn wanted_keys(hotkeys: &HotkeyConfig) -> (Vec<Wanted>, Vec<String>) {
     for (mode, text) in [(Mode::Launcher, &hotkeys.launcher), (Mode::Clipboard, &hotkeys.clipboard)] {
         match parse(text) {
             Ok(None) => {}
-            Ok(Some(hotkey)) => match bind_keys(hotkey) {
-                Some(keys) => wanted.push(Wanted { mode, keys, text: text.clone() }),
-                None => problems.push(format!("Hotkey {text} has no Hyprland name")),
-            },
+            Ok(Some(keys)) => wanted.push(Wanted { mode, keys, text: text.clone() }),
             Err(problem) => problems.push(format!("Hotkey {problem}")),
         }
     }
@@ -386,78 +383,6 @@ fn command_line(mode: Mode) -> Result<String, String> {
     })
 }
 
-/// Each modifier as `parse` gives it, as `j/binds` gives it, and as a bind
-/// writes it, in the order a bind writes them.
-const MODIFIERS: [(u32, u32, &str); 4] =
-    [(MOD_WIN, 64, "SUPER"), (MOD_CONTROL, 4, "CTRL"), (MOD_ALT, 8, "ALT"), (MOD_SHIFT, 1, "SHIFT")];
-
-/// Keys as Hyprland lists a bind: its modifier mask and the key's name.
-#[derive(Debug, Clone)]
-struct Keys {
-    mask: u32,
-    key: String,
-}
-
-/// Hyprland finds a key by its name whatever the case, so `V` and `v` are
-/// one key.
-impl PartialEq for Keys {
-    fn eq(&self, other: &Self) -> bool {
-        self.mask == other.mask && self.key.eq_ignore_ascii_case(&other.key)
-    }
-}
-
-impl Keys {
-    /// The keys as a bind writes them, such as `SUPER + SHIFT + v`.
-    fn written(&self) -> String {
-        let held = MODIFIERS.iter().filter(|(_, mask, _)| self.mask & mask != 0).map(|(_, _, name)| *name);
-        held.chain([self.key.as_str()]).collect::<Vec<_>>().join(" + ")
-    }
-}
-
-/// The keys of a hotkey, or `None` for a key Hyprland has no name for.
-fn bind_keys(hotkey: Hotkey) -> Option<Keys> {
-    let held = MODIFIERS.iter().filter(|(bit, _, _)| hotkey.modifiers & bit != 0);
-    Some(Keys { mask: held.fold(0, |mask, (_, bit, _)| mask | bit), key: key_name(hotkey.key)? })
-}
-
-/// The XKB name of a key, from the key code `parse` gives it.
-fn key_name(key: u32) -> Option<String> {
-    if is_function_key(key) {
-        return Some(format!("F{}", key - VK_F1 + 1));
-    }
-    let name = match key {
-        0x20 => "space",
-        0x0D => "Return",
-        0x09 => "Tab",
-        0x1B => "Escape",
-        0x08 => "BackSpace",
-        0x2D => "Insert",
-        0x2E => "Delete",
-        0x24 => "Home",
-        0x23 => "End",
-        0x21 => "Prior",
-        0x22 => "Next",
-        0x25 => "Left",
-        0x26 => "Up",
-        0x27 => "Right",
-        0x28 => "Down",
-        0xBA => "semicolon",
-        0xBB => "equal",
-        0xBC => "comma",
-        0xBD => "minus",
-        0xBE => "period",
-        0xBF => "slash",
-        0xC0 => "grave",
-        0xDB => "bracketleft",
-        0xDC => "backslash",
-        0xDD => "bracketright",
-        0xDE => "apostrophe",
-        0x30..=0x39 | 0x41..=0x5A => return char::from_u32(key).map(|letter| letter.to_ascii_lowercase().to_string()),
-        _ => return None,
-    };
-    Some(name.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -465,12 +390,8 @@ mod tests {
     use super::*;
     use hyprland::fake::FakeHyprland;
 
-    fn keys(text: &str) -> Option<String> {
-        bind_keys(parse(text).unwrap().unwrap()).map(|keys| keys.written())
-    }
-
     fn keys_of(text: &str) -> Keys {
-        bind_keys(parse(text).unwrap().unwrap()).unwrap()
+        parse(text).unwrap().unwrap()
     }
 
     fn wanted(mode: Mode, text: &str) -> Wanted {
@@ -528,12 +449,6 @@ mod tests {
     }
 
     #[test]
-    fn hyprland_compares_key_names_without_case() {
-        assert_eq!(Keys { mask: 9, key: "V".to_owned() }, keys_of("Alt+Shift+V"));
-        assert_ne!(Keys { mask: 8, key: "v".to_owned() }, keys_of("Alt+Shift+V"));
-    }
-
-    #[test]
     fn the_binds_listed_leave_out_submaps_and_key_codes() {
         let list = json!([
             {"modmask": 8, "key": "space", "keycode": 0, "submap": "", "description": "rLauncher: open the launcher"},
@@ -561,27 +476,6 @@ mod tests {
             "eval hl.bind('ALT + space', hl.dsp.exec_cmd({command}), {{ description = 'rLauncher: open the launcher' }})"
         );
         assert_eq!(fake.requests(), ["j/binds".to_owned(), "eval hl.unbind('ALT + space')".to_owned(), bind]);
-    }
-
-    #[test]
-    fn hotkeys_become_hyprland_binds() {
-        assert_eq!(keys("Alt+Space").as_deref(), Some("ALT + space"));
-        assert_eq!(keys("Ctrl+Shift+V").as_deref(), Some("CTRL + SHIFT + v"));
-        assert_eq!(keys("Shift+Super+Enter").as_deref(), Some("SUPER + SHIFT + Return"));
-        assert_eq!(keys("Win+;").as_deref(), Some("SUPER + semicolon"));
-        assert_eq!(keys("F24").as_deref(), Some("F24"));
-        assert_eq!(keys("Ctrl+Alt+1").as_deref(), Some("CTRL + ALT + 1"));
-    }
-
-    #[test]
-    fn every_key_parse_knows_has_a_hyprland_name() {
-        let named =
-            ["Space", "Enter", "Tab", "Esc", "Backspace", "Insert", "Delete", "Home", "End", "PageUp", "PageDown"];
-        let arrows = ["Left", "Up", "Right", "Down"];
-        let punctuation = [";", "=", ",", "-", ".", "/", "`", "[", "\\", "]", "'"];
-        for key in named.iter().chain(&arrows).chain(&punctuation) {
-            assert!(keys(&format!("Ctrl+{key}")).is_some(), "{key}");
-        }
     }
 
     #[test]

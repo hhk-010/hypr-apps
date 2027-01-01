@@ -52,7 +52,7 @@ pub fn sign_out() -> Result<()> {
 
 /// A full Trash takes a while to empty, so it is emptied on its own thread.
 /// The window is closed by then, so a failure goes to the log.
-pub fn empty_recycle_bin_in_background() {
+pub fn empty_trash_in_background() {
     thread::spawn(|| {
         if let Err(problem) = empty_trash() {
             log::warn(format!("Could not empty the Trash: {problem:#}"));

@@ -67,7 +67,7 @@ pub enum Command {
     Restart,
     ShutDown,
     SignOut,
-    EmptyRecycleBin,
+    EmptyTrash,
 }
 
 impl Command {
@@ -82,7 +82,7 @@ impl Command {
         Self::Restart,
         Self::ShutDown,
         Self::SignOut,
-        Self::EmptyRecycleBin,
+        Self::EmptyTrash,
     ];
 
     fn title(self) -> &'static str {
@@ -97,7 +97,7 @@ impl Command {
             Self::Restart => "Restart",
             Self::ShutDown => "Shut Down",
             Self::SignOut => "Sign Out",
-            Self::EmptyRecycleBin => TRASH_TITLE,
+            Self::EmptyTrash => TRASH_TITLE,
         }
     }
 
@@ -113,7 +113,7 @@ impl Command {
             Self::Restart => RESTART_SUBTITLE,
             Self::ShutDown => "Close every app and turn the PC off",
             Self::SignOut => SIGN_OUT_SUBTITLE,
-            Self::EmptyRecycleBin => "Delete everything in it for good",
+            Self::EmptyTrash => "Delete everything in it for good",
         }
     }
 
@@ -125,7 +125,7 @@ impl Command {
             Self::Restart => Some("Press Enter again to restart the PC"),
             Self::ShutDown => Some("Press Enter again to shut the PC down"),
             Self::SignOut => Some("Press Enter again to sign out"),
-            Self::EmptyRecycleBin => Some(TRASH_QUESTION),
+            Self::EmptyTrash => Some(TRASH_QUESTION),
             Self::ClipboardHistory | Self::OpenConfig | Self::Reindex | Self::Quit | Self::Lock | Self::Suspend => None,
         }
     }
@@ -301,7 +301,7 @@ impl Item {
     }
 }
 
-/// A drive root has no file name, so it is shown as itself.
+/// The root folder has no file name, so it is shown as itself.
 fn file_name(path: &Path) -> String {
     match path.file_name() {
         Some(name) => name.to_string_lossy().into_owned(),
@@ -358,9 +358,9 @@ mod tests {
     #[test]
     fn another_programs_command_is_counted_and_keeps_its_keys() {
         let keys = vec!["t".to_owned(), "p".to_owned()];
-        let item = Item::external("Pomodoro start / pause", "toggle", keys, "run.exe t p");
+        let item = Item::external("Pomodoro start / pause", "toggle", keys, "run t p");
         assert!(item.is_counted() && !item.is_on_disk());
-        assert_eq!((item.kind_label(), item.target.as_str()), ("Command", "run.exe t p"));
+        assert_eq!((item.kind_label(), item.target.as_str()), ("Command", "run t p"));
         assert_eq!(item.keys, ["t", "p"]);
         assert!(Item::app("Notepad", "notepad").keys.is_empty());
     }
@@ -377,7 +377,7 @@ mod tests {
     fn only_commands_that_cannot_be_undone_ask_first() {
         let asking: Vec<Command> = Command::ALL.into_iter().filter(|command| command.question().is_some()).collect();
         let expected =
-            [Command::ClearClipboard, Command::Restart, Command::ShutDown, Command::SignOut, Command::EmptyRecycleBin];
+            [Command::ClearClipboard, Command::Restart, Command::ShutDown, Command::SignOut, Command::EmptyTrash];
         assert_eq!(asking, expected);
     }
 }

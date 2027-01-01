@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn file_names_and_other_schemes_are_searched_not_opened() {
-        for query in ["report.pdf", "main.rs", "www.", "www..com", "https://", "file:///C:/x", "calc.exe", "a b.com"] {
+        for query in ["report.pdf", "main.rs", "www.", "www..com", "https://", "file:///x", "notes.txt", "a b.com"] {
             assert!(row(query).target.starts_with("https://www.google.com/search?q="), "{query}");
         }
     }
@@ -156,8 +156,7 @@ mod tests {
         let duck = SearchUrl::parse(" https://duckduckgo.com/?q={query} ").unwrap();
         assert_eq!(duck.site(), "duckduckgo.com");
         assert_eq!(duck.address_for("a b"), "https://duckduckgo.com/?q=a%20b");
-        for bad in ["", "https://example.com/search", "calc.exe {query}", "file:///c:/x?{query}", "https://a b/{query}"]
-        {
+        for bad in ["", "https://example.com/search", "xdg-open {query}", "file:///x?{query}", "https://a b/{query}"] {
             assert!(SearchUrl::parse(bad).is_err(), "{bad}");
         }
     }

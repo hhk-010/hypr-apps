@@ -423,7 +423,7 @@ search_url = 'https://duckduckgo.com/?q={query}'",
         assert_eq!(config.web.search_url, SearchUrl::parse("https://duckduckgo.com/?q={query}").unwrap());
         let problem = Config::parse(
             "[web]
-search_url = 'calc.exe'",
+search_url = 'xdg-open'",
         )
         .unwrap_err();
         assert!(problem.starts_with("line 2: ") && problem.contains("search address"), "{problem}");

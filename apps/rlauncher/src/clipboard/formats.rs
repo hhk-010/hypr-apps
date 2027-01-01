@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn a_link_is_one_address_and_nothing_else() {
-        for link in ["https://example.com/a.png", " HTTP://x.y/z ", "data:image/png;base64,AAAA", "file:///C:/a.png"] {
+        for link in ["https://example.com/a.png", " HTTP://x.y/z ", "data:image/png;base64,AAAA", "file:///a.png"] {
             assert!(is_link(link), "{link}");
         }
         for other in ["", "example.com", "see https://example.com", "https://a.b and more", "total: 5"] {

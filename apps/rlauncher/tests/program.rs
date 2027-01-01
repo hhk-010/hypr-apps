@@ -111,7 +111,7 @@ impl Home {
     /// Looks for the copy the way a second rLauncher does: by the socket
     /// named after its home.
     fn is_running(&self) -> bool {
-        let instance = self.path().to_string_lossy().to_lowercase();
+        let instance = self.path().to_string_lossy();
         let hash = instance
             .bytes()
             .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));

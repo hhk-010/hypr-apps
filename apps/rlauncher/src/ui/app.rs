@@ -265,7 +265,7 @@ impl RLauncherApp {
     }
 
     /// Another program may have rewritten its list since the window last
-    /// opened, as the leader keys do at each AutoHotkey reload. Only a
+    /// opened, as the leader keys do when they are reloaded. Only a
     /// changed file is read again.
     fn reload_external_commands(&mut self) {
         if let Some(commands) = self.command_files.changed(&self.config.commands.files) {
@@ -750,7 +750,7 @@ impl RLauncherApp {
             Command::SignOut => return system::sign_out(),
             Command::ClearClipboard => self.history.clear(),
             Command::Reindex => self.services.rescan(&self.config.files),
-            Command::EmptyRecycleBin => system::empty_recycle_bin_in_background(),
+            Command::EmptyTrash => system::empty_trash_in_background(),
             Command::ClipboardHistory | Command::Quit => {}
         }
         Ok(())

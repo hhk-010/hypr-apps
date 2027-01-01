@@ -418,7 +418,7 @@ mod tests {
         let both = format!("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'files'\n{url}");
         assert!(parse(&both).unwrap_err().contains("only one"));
         assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nscope = 'music'").is_err());
-        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nurl = 'calc.exe'").is_err());
+        assert!(parse("[[keywords]]\nkey = 'g'\ntitle = 'G'\nurl = 'xdg-open'").is_err());
         assert!(parse(&format!("[[keywords]]\nkey = 'g'\ntitle = 'G'\nlink = 'x'\n{url}")).is_err());
     }
 

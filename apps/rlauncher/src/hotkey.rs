@@ -8,42 +8,59 @@ pub use linux::{HotkeyService, is_running, send_to_running_instance};
 
 use crate::events::Mode;
 
-/// Hotkeys are kept as Windows' modifier bits and key codes, from when
-/// rLauncher ran there too; `linux.rs` turns them into Hyprland's names.
-pub const MOD_ALT: u32 = 0x1;
-pub const MOD_CONTROL: u32 = 0x2;
-pub const MOD_SHIFT: u32 = 0x4;
-pub const MOD_WIN: u32 = 0x8;
-pub const VK_F1: u32 = 0x70;
+/// Modifiers as Hyprland's `j/binds` gives them in a bind's mask.
+const SHIFT: u32 = 1;
+const CTRL: u32 = 4;
+const ALT: u32 = 8;
+const SUPER: u32 = 64;
+/// Each modifier with its name in a bind, in the order a bind writes them.
+const MODIFIERS: [(u32, &str); 4] = [(SUPER, "SUPER"), (CTRL, "CTRL"), (ALT, "ALT"), (SHIFT, "SHIFT")];
 const FUNCTION_KEYS: std::ops::RangeInclusive<u32> = 1..=24;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Hotkey {
-    pub modifiers: u32,
-    pub key: u32,
+/// Keys as Hyprland lists a bind: its modifier mask and the key's XKB name.
+#[derive(Debug, Clone)]
+pub struct Keys {
+    pub mask: u32,
+    pub key: String,
+}
+
+/// Hyprland finds a key by its name whatever the case, so `V` and `v` are
+/// one key.
+impl PartialEq for Keys {
+    fn eq(&self, other: &Self) -> bool {
+        self.mask == other.mask && self.key.eq_ignore_ascii_case(&other.key)
+    }
+}
+
+impl Keys {
+    /// The keys as a bind writes them, such as `SUPER + SHIFT + v`.
+    pub fn written(&self) -> String {
+        let held = MODIFIERS.iter().filter(|(mask, _)| self.mask & mask != 0).map(|(_, name)| *name);
+        held.chain([self.key.as_str()]).collect::<Vec<_>>().join(" + ")
+    }
 }
 
 /// Reads a hotkey such as `Ctrl+Shift+V`. An empty string is `Ok(None)`: the
 /// hotkey is switched off.
-pub fn parse(text: &str) -> Result<Option<Hotkey>, String> {
+pub fn parse(text: &str) -> Result<Option<Keys>, String> {
     if text.trim().is_empty() {
         return Ok(None);
     }
-    let (mut modifiers, mut key) = (0, None);
+    let (mut mask, mut key) = (0, None);
     for part in text.split('+').map(str::trim) {
         if let Some(modifier) = modifier(part) {
-            modifiers |= modifier;
+            mask |= modifier;
         } else if key.is_some() {
             return Err(format!("\"{text}\" names more than one key"));
         } else {
-            key = Some(key_code(part).ok_or_else(|| unknown_key(part, text))?);
+            key = Some(key_name(part).ok_or_else(|| unknown_key(part, text))?);
         }
     }
     let key = key.ok_or_else(|| format!("\"{text}\" has only modifiers and no key"))?;
-    if modifiers == 0 && !is_function_key(key) {
-        return Err(format!("\"{text}\" needs Ctrl, Alt, Shift or Win"));
+    if mask == 0 && function_key(&key).is_none() {
+        return Err(format!("\"{text}\" needs Ctrl, Alt, Shift or Super"));
     }
-    Ok(Some(Hotkey { modifiers, key }))
+    Ok(Some(Keys { mask, key }))
 }
 
 fn unknown_key(part: &str, text: &str) -> String {
@@ -52,74 +69,63 @@ fn unknown_key(part: &str, text: &str) -> String {
 
 fn modifier(name: &str) -> Option<u32> {
     match name.to_lowercase().as_str() {
-        "ctrl" | "control" => Some(MOD_CONTROL),
-        "alt" => Some(MOD_ALT),
-        "shift" => Some(MOD_SHIFT),
-        "win" | "super" | "meta" => Some(MOD_WIN),
+        "ctrl" | "control" => Some(CTRL),
+        "alt" => Some(ALT),
+        "shift" => Some(SHIFT),
+        "super" | "win" | "meta" => Some(SUPER),
         _ => None,
     }
 }
 
-fn key_code(name: &str) -> Option<u32> {
+/// The XKB name of a key, by which Hyprland binds it.
+fn key_name(name: &str) -> Option<String> {
     let name = name.to_lowercase();
-    named_key(&name).or_else(|| function_key(&name)).or_else(|| character_key(&name))
+    named_key(&name).map(str::to_owned).or_else(|| function_key(&name)).or_else(|| letter_or_digit(&name))
 }
 
-fn named_key(name: &str) -> Option<u32> {
-    let code = match name {
-        "space" => 0x20,
-        "enter" | "return" => 0x0D,
-        "tab" => 0x09,
-        "esc" | "escape" => 0x1B,
-        "backspace" => 0x08,
-        "insert" => 0x2D,
-        "delete" | "del" => 0x2E,
-        "home" => 0x24,
-        "end" => 0x23,
-        "pageup" => 0x21,
-        "pagedown" => 0x22,
-        "left" => 0x25,
-        "up" => 0x26,
-        "right" => 0x27,
-        "down" => 0x28,
+fn named_key(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "space" => "space",
+        "enter" | "return" => "Return",
+        "tab" => "Tab",
+        "esc" | "escape" => "Escape",
+        "backspace" => "BackSpace",
+        "insert" => "Insert",
+        "delete" | "del" => "Delete",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "Prior",
+        "pagedown" => "Next",
+        "left" => "Left",
+        "up" => "Up",
+        "right" => "Right",
+        "down" => "Down",
+        ";" => "semicolon",
+        "=" => "equal",
+        "," => "comma",
+        "-" => "minus",
+        "." => "period",
+        "/" => "slash",
+        "`" => "grave",
+        "[" => "bracketleft",
+        "\\" => "backslash",
+        "]" => "bracketright",
+        "'" => "apostrophe",
         _ => return None,
-    };
-    Some(code)
+    })
 }
 
-fn function_key(name: &str) -> Option<u32> {
-    let number: u32 = name.strip_prefix('f')?.parse().ok()?;
-    FUNCTION_KEYS.contains(&number).then(|| VK_F1 + number - 1)
+fn function_key(name: &str) -> Option<String> {
+    let number: u32 = name.strip_prefix(['f', 'F'])?.parse().ok()?;
+    FUNCTION_KEYS.contains(&number).then(|| format!("F{number}"))
 }
 
-pub fn is_function_key(key: u32) -> bool {
-    (VK_F1..VK_F1 + FUNCTION_KEYS.end()).contains(&key)
-}
-
-/// Letters and digits are their own key codes; punctuation uses the codes of
-/// a US keyboard layout.
-fn character_key(name: &str) -> Option<u32> {
+fn letter_or_digit(name: &str) -> Option<String> {
     let mut characters = name.chars();
     let (character, None) = (characters.next()?, characters.next()) else {
         return None;
     };
-    let code = match character {
-        'a'..='z' => character.to_ascii_uppercase() as u32,
-        '0'..='9' => character as u32,
-        ';' => 0xBA,
-        '=' => 0xBB,
-        ',' => 0xBC,
-        '-' => 0xBD,
-        '.' => 0xBE,
-        '/' => 0xBF,
-        '`' => 0xC0,
-        '[' => 0xDB,
-        '\\' => 0xDC,
-        ']' => 0xDD,
-        '\'' => 0xDE,
-        _ => return None,
-    };
-    Some(code)
+    character.is_ascii_alphanumeric().then(|| name.to_owned())
 }
 
 /// What a second `rLauncher` process can ask of the running one.
@@ -133,27 +139,36 @@ pub enum Remote {
 mod tests {
     use super::*;
 
-    fn hotkey(modifiers: u32, key: u32) -> Result<Option<Hotkey>, String> {
-        Ok(Some(Hotkey { modifiers, key }))
+    fn written(text: &str) -> String {
+        parse(text).unwrap().unwrap().written()
     }
 
     #[test]
     fn parses_modifiers_and_keys_in_any_case_and_order() {
-        assert_eq!(parse("Alt+Space"), hotkey(MOD_ALT, 0x20));
-        assert_eq!(parse("ctrl + SHIFT + v"), hotkey(MOD_CONTROL | MOD_SHIFT, 'V' as u32));
-        assert_eq!(parse("V+Shift+Ctrl"), hotkey(MOD_CONTROL | MOD_SHIFT, 'V' as u32));
-        assert_eq!(parse("Win+Ctrl+Alt+1"), hotkey(MOD_WIN | MOD_CONTROL | MOD_ALT, '1' as u32));
-        assert_eq!(parse("Super+Enter"), hotkey(MOD_WIN, 0x0D));
+        assert_eq!(written("Alt+Space"), "ALT + space");
+        assert_eq!(written("ctrl + SHIFT + v"), "CTRL + SHIFT + v");
+        assert_eq!(written("V+Shift+Ctrl"), "CTRL + SHIFT + v");
+        assert_eq!(written("Super+Ctrl+Alt+1"), "SUPER + CTRL + ALT + 1");
+        assert_eq!(written("Shift+Super+Enter"), "SUPER + SHIFT + Return");
+        assert_eq!(written("Win+A"), "SUPER + a");
+    }
+
+    #[test]
+    fn modifiers_have_the_masks_hyprland_lists() {
+        assert_eq!(parse("Super+Ctrl+Alt+Shift+A").unwrap().unwrap().mask, 64 + 4 + 8 + 1);
+        assert_eq!(parse("Alt+Shift+V"), Ok(Some(Keys { mask: 9, key: "V".to_owned() })));
+        assert_ne!(parse("Alt+Shift+V"), Ok(Some(Keys { mask: 8, key: "v".to_owned() })));
     }
 
     #[test]
     fn parses_punctuation_and_function_keys() {
-        assert_eq!(parse("Ctrl+;"), hotkey(MOD_CONTROL, 0xBA));
-        assert_eq!(parse("Alt+`"), hotkey(MOD_ALT, 0xC0));
-        assert_eq!(parse(r"Ctrl+\"), hotkey(MOD_CONTROL, 0xDC));
-        assert_eq!(parse("Ctrl+F5"), hotkey(MOD_CONTROL, 0x74));
-        assert_eq!(parse("Alt+F"), hotkey(MOD_ALT, 'F' as u32));
-        assert_eq!(parse("F24"), hotkey(0, 0x87));
+        assert_eq!(written("Ctrl+;"), "CTRL + semicolon");
+        assert_eq!(written("Alt+`"), "ALT + grave");
+        assert_eq!(written(r"Ctrl+\"), "CTRL + backslash");
+        assert_eq!(written("Ctrl+F5"), "CTRL + F5");
+        assert_eq!(written("Alt+F"), "ALT + f");
+        assert_eq!(written("F1"), "F1");
+        assert_eq!(written("F24"), "F24");
     }
 
     #[test]
@@ -183,11 +198,5 @@ mod tests {
     fn errors_quote_the_offending_text() {
         assert!(parse("Ctrl+Banana").unwrap_err().contains("Banana"));
         assert!(parse("Space").unwrap_err().contains("needs Ctrl"));
-    }
-
-    #[test]
-    fn function_key_range_is_exact() {
-        assert!(is_function_key(0x70) && is_function_key(0x87));
-        assert!(!is_function_key(0x6F) && !is_function_key(0x88));
     }
 }

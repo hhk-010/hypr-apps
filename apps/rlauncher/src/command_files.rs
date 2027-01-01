@@ -81,7 +81,7 @@ fn ignored(path: &Path, problem: impl Display) -> Vec<Item> {
 /// Commands without a title or a command line are skipped; there would be
 /// nothing to find or nothing to run.
 fn parse(text: &str) -> Result<Vec<Item>, serde_json::Error> {
-    let file: CommandFile = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    let file: CommandFile = serde_json::from_str(text)?;
     let usable = |listed: &ListedCommand| !listed.title.trim().is_empty() && !listed.command.trim().is_empty();
     let items = file.commands.into_iter().filter(usable);
     Ok(items.map(|listed| Item::external(&listed.title, &listed.subtitle, listed.keys, &listed.command)).collect())
@@ -94,8 +94,8 @@ mod tests {
 
     const LEADER: &str = r#"{
   "commands": [
-    {"title": "Pomodoro start / pause", "subtitle": "toggle", "keys": ["t", "p"], "command": "\"C:\\AHK\\AutoHotkey64.exe\" \"D:\\run.ahk\" t p"},
-    {"title": "lock", "command": "lock.exe"}
+    {"title": "Pomodoro start / pause", "subtitle": "toggle", "keys": ["t", "p"], "command": "\"/opt/leader keys/run\" t p"},
+    {"title": "lock", "command": "lock"}
   ]
 }"#;
 
@@ -111,13 +111,13 @@ mod tests {
         assert_eq!(pomodoro.kind, ItemKind::External);
         assert_eq!((pomodoro.title.as_str(), pomodoro.subtitle.as_str()), ("Pomodoro start / pause", "toggle"));
         assert_eq!(pomodoro.keys, ["t", "p"]);
-        assert_eq!(pomodoro.target, r#""C:\AHK\AutoHotkey64.exe" "D:\run.ahk" t p"#);
+        assert_eq!(pomodoro.target, r#""/opt/leader keys/run" t p"#);
         assert!(items[1].subtitle.is_empty() && items[1].keys.is_empty());
     }
 
     #[test]
-    fn a_byte_order_mark_is_allowed_and_unusable_commands_are_skipped() {
-        let text = "\u{feff}{\"commands\": [{\"title\": \" \", \"command\": \"x.exe\"}, {\"title\": \"y\", \"command\": \"\"}]}";
+    fn unusable_commands_are_skipped() {
+        let text = r#"{"commands": [{"title": " ", "command": "x"}, {"title": "y", "command": ""}]}"#;
         assert_eq!(parse(text).unwrap(), Vec::new());
     }
 
@@ -156,7 +156,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (first, second) = (folder.path().join("a.json"), folder.path().join("b.json"));
         fs::write(&first, LEADER).unwrap();
-        fs::write(&second, r#"{"commands": [{"title": "Other", "command": "other.exe"}]}"#).unwrap();
+        fs::write(&second, r#"{"commands": [{"title": "Other", "command": "other"}]}"#).unwrap();
         let items = CommandFiles::default().changed(&[path_text(&first), path_text(&second)]).unwrap();
         assert_eq!(
             items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(),
