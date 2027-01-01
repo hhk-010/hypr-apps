@@ -13,7 +13,7 @@
 #
 # --download installs the newest build from GitHub instead of building here.
 #
-# --uninstall removes the program, the link and the desktop entry.
+# --uninstall removes the program, the link, the icon and the desktop entry.
 set -eu
 
 name=rView
@@ -25,6 +25,7 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 # The types of PICTURES and VIDEOS in src/folder.rs, which a test there checks.
 # .avi and .mkv have two names each, since shared-mime-info renamed theirs and
 # xdg-mime takes the old and the new for different types.
@@ -44,7 +45,7 @@ refresh_menus() {
 
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
-    rm -f "$entry" "$program"
+    rm -f "$entry" "$icon" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     refresh_menus
@@ -75,7 +76,8 @@ fi
 
 # Copying over a running program would change the file under it, so it is
 # written beside its place and then renamed onto it; an open rView keeps the old one.
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 
@@ -97,6 +99,7 @@ Name=$name
 GenericName=Picture and Video Viewer
 Comment=Picture and video viewer with Vim keys
 Exec=$exec_program %f
+Icon=$name
 Terminal=false
 MimeType=$types
 Categories=Graphics;Viewer;

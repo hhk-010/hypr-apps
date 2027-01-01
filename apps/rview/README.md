@@ -19,7 +19,7 @@ rView is a Rust program, so it needs [Rust](https://rustup.rs). From this folder
 
 The script builds the optimised program and copies it to `~/.local/lib/rView`.
 It links the program into `~/.local/bin`, which most distributions put on the
-`PATH`, and writes a desktop entry to `~/.local/share/applications`, which puts
+`PATH`, and writes a desktop entry with its icon to `~/.local/share/applications`, which puts
 rView in the app menu and in the **Open with** list for pictures and videos.
 Run it again after a change to update the installed copy; an open rView keeps
 running the old one.
@@ -27,7 +27,7 @@ running the old one.
 - `xdg-mime default rView.desktop image/png` makes rView the app that opens
   PNGs with a double-click; name each type you want, such as `image/jpeg` or
   `video/mp4`. `xdg-mime query filetype some.mkv` says what a file's type is.
-- `./install.sh --uninstall` removes the program, the link and the desktop
+- `./install.sh --uninstall` removes the program, the link, the icon and the desktop
   entry.
 
 rView is a Wayland program, made for Hyprland, like rPDF: it draws no
@@ -173,6 +173,7 @@ maths, the keys and the key hints have tests of their own.
 | `src/video/mpv.rs`    | The part of libmpv's C interface rView uses, loaded at run time |
 | `src/video/system.rs` | libmpv's name and OpenGL's functions                         |
 | `get-mpv.sh`          | Checking that libmpv is installed                            |
+| `icon.svg`            | The icon in the app menu and the launcher                    |
 | `install.sh`          | Building, installing, updating and uninstalling              |
 
 Pictures are decoded on a thread of their own, so a large photo never holds up

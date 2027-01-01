@@ -6,7 +6,7 @@
 #
 # --download installs the newest build from GitHub instead of building here.
 #
-# --uninstall stops the installed copy and removes the program, the link and
+# --uninstall stops the installed copy and removes the program, the link, the icon and
 # the desktop entry.
 set -eu
 
@@ -19,6 +19,7 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 lock="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/$name}/$name.job.lock"
 
 # Stops the installed copy if it runs, so the popup key starts the new one: a
@@ -40,7 +41,7 @@ stop_installed() {
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
     stop_installed
-    rm -f "$entry" "$program"
+    rm -f "$entry" "$icon" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     echo "Removed $name."
@@ -69,7 +70,8 @@ fi
 # Copying over a running program would change the file under it, so it is
 # written beside its place and then renamed onto it; the bar's --status
 # running at that moment keeps the old one.
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 stop_installed
@@ -88,6 +90,7 @@ Name=$name
 GenericName=Servers
 Comment=Tailscale, Jellyfin, Moonshine and the download stack, with their state
 Exec=$exec_program
+Icon=$name
 Terminal=false
 Categories=Network;System;Monitor;
 StartupWMClass=$name

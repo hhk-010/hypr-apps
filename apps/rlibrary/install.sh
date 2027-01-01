@@ -6,7 +6,7 @@
 #
 # --download installs the newest build from GitHub instead of building here.
 #
-# --uninstall removes the program, the link and the desktop entry, and leaves
+# --uninstall removes the program, the link, the icon and the desktop entry, and leaves
 # the config and the cached covers.
 set -eu
 
@@ -19,9 +19,10 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 
 if [ "${1:-}" = "--uninstall" ]; then
-    rm -f "$entry" "$program"
+    rm -f "$entry" "$icon" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     echo "Removed $name."
@@ -48,7 +49,8 @@ else
 fi
 
 # Written beside its place and renamed onto it, so a running rLibrary keeps its file.
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 
@@ -82,6 +84,7 @@ Name=$name
 GenericName=Library
 Comment=The vault's anime, manga, books, games, movies and series, with Vim keys
 Exec=$exec_program
+Icon=$name
 Terminal=false
 Categories=Office;
 StartupWMClass=$name

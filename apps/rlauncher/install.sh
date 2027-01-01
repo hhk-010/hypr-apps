@@ -22,6 +22,7 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$name.desktop"
 template="$install_folder/noctalia-template.toml"
 
@@ -38,7 +39,7 @@ stop_running_copy() {
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
     stop_running_copy
-    rm -f "$entry" "$program" "$autostart" "$template"
+    rm -f "$entry" "$icon" "$program" "$autostart" "$template"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     echo "Removed $name. Its config and clipboard history are kept."
@@ -67,7 +68,8 @@ fi
 # The program is written beside its place and then renamed onto it, so a copy
 # still running keeps the old file until it quits.
 stop_running_copy
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 cp "$here/noctalia/rlauncher.toml" "$template"
@@ -88,6 +90,7 @@ Type=Application
 Name=$name
 Comment=Keyboard launcher for apps, files and clipboard history
 Exec=$exec_program
+Icon=$name
 Terminal=false
 Categories=Utility;
 StartupWMClass=$name

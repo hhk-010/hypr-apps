@@ -93,7 +93,7 @@ so nothing has to be built on your PC:
 The programs are for x86_64 and an up-to-date Arch (or CachyOS); on another
 system, build them there. Each download is checked against the release's hashes,
 and one that does not match, or needs libraries this system lacks, is never
-installed. The desktop entries and
+installed. The desktop entries, icons and
 libraries come from this checkout, so `git pull` first; the download says when
 the two differ. `update.sh` also replaces a copy you built yourself.
 

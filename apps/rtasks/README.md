@@ -49,10 +49,10 @@ From this folder:
 
 The script builds the optimised program, copies it to `~/.local/lib/rTasks`,
 links it into `~/.local/bin`, and writes desktop entries for rTasks and for
-**New task**, so both are in the app menu and the launcher. Run it again after
+**New task** with their icon, so both are in the app menu and the launcher. Run it again after
 a change to update the installed copy: it stops the installed copy if it runs,
 so the next start is the new build (a development copy is left alone).
-`./install.sh --uninstall` stops it too and removes the program, the link and
+`./install.sh --uninstall` stops it too and removes the program, the link, the icon and
 the entries.
 
 rTasks is a Wayland program, made for Hyprland. Its window class is

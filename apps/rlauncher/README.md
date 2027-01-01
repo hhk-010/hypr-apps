@@ -18,7 +18,7 @@ folder:
 ```
 
 It builds the optimised program, copies it to `~/.local/lib/rLauncher`, links it
-into `~/.local/bin`, adds a desktop entry to the app menu and starts it in the
+into `~/.local/bin`, adds a desktop entry with its icon to the app menu and starts it in the
 background, so the hotkeys work straight away. Run it again after a change to
 update the installed copy. `./install.sh --uninstall` removes all of that and
 keeps the config and the clipboard history. See [Hyprland](#hyprland) for
@@ -444,6 +444,7 @@ named after the file that uses it: `apps.rs` holds the part that is pure, and
 | `src/icons.rs`         | Fetching icons on a background thread                 |
 | `src/window.rs`        | Placing, showing and hiding the window, and pasting   |
 | `src/ui/`              | The window: the two views, drawing, keys              |
+| `icon.svg`             | The icon in the app menu and the launcher             |
 | `install.sh`           | Building, installing, updating and uninstalling       |
 
 Two choices are worth knowing before changing the window or the clipboard code;

@@ -17,14 +17,14 @@ rPDF is a Rust program, so it needs [Rust](https://rustup.rs). From this folder:
 
 The script builds the optimised program, downloads PDFium (see below), and
 copies both to `~/.local/lib/rPDF`. It links the program into `~/.local/bin`, which most
-distributions put on the `PATH`, and writes a desktop entry to
+distributions put on the `PATH`, and writes a desktop entry with its icon to
 `~/.local/share/applications`, which puts rPDF in the app menu and in the
 **Open with** list for PDFs. Run it again after a change to update the
 installed copy; an open rPDF keeps running the old one.
 
 - `xdg-mime default rPDF.desktop application/pdf` makes rPDF the app that
   opens PDFs with a double-click.
-- `./install.sh --uninstall` removes the program, PDFium, the link and the
+- `./install.sh --uninstall` removes the program, PDFium, the link, the icon and the
   desktop entry.
 
 rPDF is a Wayland program, made for Hyprland: it draws no title bar
@@ -182,6 +182,7 @@ The real window has no test here. To check it, run it under a headless sway with
 | `src/outline.rs`  | The table of contents: moving between headings, the panel   |
 | `src/footer.rs`   | Which key hints the row under the status line shows         |
 | `get-pdfium.sh`   | Downloading the pinned PDFium                               |
+| `icon.svg`        | The icon in the app menu and the launcher                   |
 | `install.sh`      | Building, installing, updating and uninstalling             |
 
 How keys are gathered into counts and presses, the status line and the row of

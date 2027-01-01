@@ -9,7 +9,7 @@
 #
 # --download installs the newest build from GitHub instead of building here.
 #
-# --uninstall stops the installed copy and removes the program, the link and
+# --uninstall stops the installed copy and removes the program, the link, the icon and
 # the desktop entries.
 set -eu
 
@@ -22,6 +22,7 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 add_entry="$applications/$name-add.desktop"
 
 # Stops the installed copy if it runs: a copy started as $link or as $program
@@ -37,7 +38,7 @@ stop_installed() {
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
     stop_installed
-    rm -f "$entry" "$add_entry" "$program"
+    rm -f "$entry" "$icon" "$add_entry" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     echo "Removed $name."
@@ -65,7 +66,8 @@ fi
 
 # Copying over a running program would change the file under it, so it is
 # written beside its place and then renamed onto it.
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 
@@ -88,6 +90,7 @@ Name=$name
 GenericName=Tasks
 Comment=Todoist's lists and tasks with Vim keys
 Exec=$exec_program
+Icon=$name
 Terminal=false
 Categories=Office;ProjectManagement;
 StartupWMClass=$name
@@ -98,6 +101,7 @@ Type=Application
 Name=New task
 Comment=Add a task to Todoist in Quick Add's words
 Exec=$exec_program --add
+Icon=$name
 Terminal=false
 Categories=Office;ProjectManagement;
 StartupWMClass=$name-add

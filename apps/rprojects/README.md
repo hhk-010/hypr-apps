@@ -26,10 +26,10 @@ It is made for Hyprland with the Noctalia shell.
 ```
 
 The script builds the optimised program, copies it to `~/.local/lib/rProjects`,
-links it into `~/.local/bin` and writes a desktop entry. Run it again after a
+links it into `~/.local/bin` and writes a desktop entry with its icon. Run it again after a
 change; the running copy is stopped, so the popup key starts the new one.
 `./install.sh --uninstall` stops the running copy and removes the program, the
-link and the entry.
+link, the icon and the entry.
 
 rProjects draws with GPUI, Zed's UI framework, as rTasks does, so building it
 needs Rust 1.100 or newer and running it needs Vulkan (any Mesa or NVIDIA

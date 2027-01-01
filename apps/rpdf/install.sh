@@ -9,7 +9,7 @@
 #
 # --download installs the newest build from GitHub instead of building here.
 #
-# --uninstall removes the program, PDFium, the link and the desktop entry.
+# --uninstall removes the program, PDFium, the link, the icon and the desktop entry.
 set -eu
 
 name=rPDF
@@ -21,6 +21,7 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 
 # The menus read a cache of which programs open which types; refresh it when the
 # tool that writes it is installed. Without it the desktop entry still works.
@@ -32,7 +33,7 @@ refresh_menus() {
 
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
-    rm -f "$entry" "$program" "$install_folder/libpdfium.so"
+    rm -f "$entry" "$icon" "$program" "$install_folder/libpdfium.so"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     refresh_menus
@@ -62,7 +63,8 @@ fi
 
 # Copying over a running program would change the file under it, so each file is
 # written beside its place and then renamed onto it; an open rPDF keeps the old one.
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 cp "$here/pdfium/libpdfium.so" "$install_folder/libpdfium.so.new"
 mv -f "$install_folder/libpdfium.so.new" "$install_folder/libpdfium.so"
@@ -88,6 +90,7 @@ Name=$name
 GenericName=PDF Viewer
 Comment=PDF viewer with Vim keys
 Exec=$exec_program %f
+Icon=$name
 Terminal=false
 MimeType=application/pdf;
 Categories=Office;Viewer;

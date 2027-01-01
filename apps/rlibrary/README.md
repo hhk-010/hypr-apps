@@ -29,7 +29,7 @@ From this folder:
 ```
 
 The script builds the optimised program, copies it to `~/.local/lib/rLibrary`,
-links it into `~/.local/bin` and adds a desktop entry, so rLibrary is in the app
+links it into `~/.local/bin` and adds a desktop entry with its icon, so rLibrary is in the app
 menu and the launcher. `./install.sh --uninstall` removes them. The window's
 class is `rLibrary`, for a window rule or the dotfiles' `popup()`.
 

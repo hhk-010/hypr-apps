@@ -50,7 +50,7 @@ hhk is still thinking about these (2026-12-31): ask before starting.
   run = "xdg-open {item}"
   ```
 
-- [ ] Add icons to the r apps
+- [x] Add icons to the r apps
 
 ## Later: system updates in a window
 

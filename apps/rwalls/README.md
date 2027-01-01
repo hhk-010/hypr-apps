@@ -71,10 +71,10 @@ draws through Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
 ```
 
 The script builds the optimised program, copies it to `~/.local/lib/rWalls`,
-links it into `~/.local/bin`, and writes a desktop entry, so rWalls is in the
+links it into `~/.local/bin`, and writes a desktop entry with its icon, so rWalls is in the
 app menu and the launcher. Run it again after a change to update the installed
 copy; the running copy is stopped, so the popup key starts the new one.
-`./install.sh --uninstall` stops it too and removes the program, the link and
+`./install.sh --uninstall` stops it too and removes the program, the link, the icon and
 the entry, and leaves the config and the thumbnails.
 
 rWalls is a Wayland program. Its window class is `rWalls`, so the dotfiles'

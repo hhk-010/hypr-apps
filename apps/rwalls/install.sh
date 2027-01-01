@@ -11,7 +11,7 @@
 #
 # --download installs the newest build from GitHub instead of building here.
 #
-# --uninstall stops the installed copy and removes the program, the link and
+# --uninstall stops the installed copy and removes the program, the link, the icon and
 # the desktop entry, and leaves the config and the cached thumbnails.
 set -eu
 
@@ -24,6 +24,7 @@ program="$install_folder/$name"
 link="$HOME/.local/bin/$name"
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 entry="$applications/$name.desktop"
+icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$name.svg"
 
 # Stops the installed copy if it runs, so the popup key starts the new one: a
 # copy started as $link or as $program runs $program, and every other rWalls
@@ -39,7 +40,7 @@ stop_installed() {
 # Removes only what the install put there, never a whole folder with other files in it.
 if [ "${1:-}" = "--uninstall" ]; then
     stop_installed
-    rm -f "$entry" "$program"
+    rm -f "$entry" "$icon" "$program"
     [ -L "$link" ] && rm -f "$link"
     rmdir "$install_folder" 2>/dev/null || true
     echo "Removed $name."
@@ -66,7 +67,8 @@ else
 fi
 
 # Written beside its place and renamed onto it, so a running rWalls keeps its file.
-mkdir -p "$install_folder" "$(dirname "$link")" "$applications"
+mkdir -p "$install_folder" "$(dirname "$link")" "$applications" "$(dirname "$icon")"
+cp "$here/icon.svg" "$icon"
 cp "$built" "$program.new" && mv -f "$program.new" "$program"
 ln -sfn "$program" "$link"
 # The running copy keeps the old program until it stops, and every later start
@@ -87,6 +89,7 @@ Name=$name
 GenericName=Wallpapers
 Comment=Pick a wallpaper from the folder or Wallhaven, cropped to the monitor
 Exec=$exec_program
+Icon=$name
 Terminal=false
 Categories=Graphics;Viewer;
 Keywords=wallpaper;background;wallhaven;

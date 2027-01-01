@@ -35,11 +35,11 @@ Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
 ```
 
 The script builds the optimised program, copies it to `~/.local/lib/rServers`,
-links it into `~/.local/bin`, and writes a desktop entry, so it is in the app
+links it into `~/.local/bin`, and writes a desktop entry with its icon, so it is in the app
 menu and the launcher. Run it again after a change to update the installed
 copy: it stops the installed copy if it runs, so the next start is the new
 build, unless that copy is running a command, which it is left to finish.
-`./install.sh --uninstall` stops it too and removes the program, the link and
+`./install.sh --uninstall` stops it too and removes the program, the link, the icon and
 the entry.
 
 Its window class is `rServers`, so the dotfiles' `popup()` shows and hides it

@@ -451,6 +451,8 @@ option there must be wired into that app's `read_config_again` to apply without 
   the app or crate in lowercase, or `todo`, `readme`, `claude`, `install`…; the why goes in the body.
 - When a flag, key, config option or module changes, update the app's README too: its tables are the user
   documentation. A new app also gets a row in the root README's table.
+- An app with a desktop entry has an `icon.svg`, which its `install.sh` copies into the user's hicolor icon theme under
+  the app's name: a `#1a1b26` tile with a `#c0caf5` outline and one or two colours of the palette, as the others.
 - `TODO.md` is the plan: tick an item in the commit that lands it. `/work-through-todo` works through it one item
   at a time.
 - `/repo-audit` (`.claude/skills/repo-audit/`) audits every app and crate with a workflow of reviewers and
