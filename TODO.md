@@ -79,7 +79,7 @@ hhk is still thinking about these (2026-12-31): ask before starting.
 
 ## Claude Code
 
-- [ ] Run `/doctor prompt-audit` once. Type it in a Claude Code session here: it checks `CLAUDE.md` and the skills for
+- [x] Run `/doctor prompt-audit` once. Type it in a Claude Code session here: it checks `CLAUDE.md` and the skills for
   outdated or conflicting instructions.
 
 ## Later: system updates in a window

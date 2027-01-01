@@ -8,7 +8,8 @@ Small programs in Rust for Linux under Hyprland on Wayland (with the Noctalia sh
 an app that does too much. They were built for hhk's PC and are meant to be shared with teammates. It is one Cargo
 workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `README.md`, `install.sh` and tests. The release profile lives only in the root
 `Cargo.toml`, because Cargo reads profiles from the workspace root. Code shared by two apps goes into a crate under
-`crates/` once a second app needs it, not before.
+`crates/` once a second app needs it, not before. To see who uses one,
+run `grep -l '/<name>"' apps/*/Cargo.toml crates/*/Cargo.toml`: the "shared with" notes below name only some.
 
 The four older apps (rLauncher, rPDF, rView, rTasks) also ran on Windows until December 2026. Their Windows code
 was taken out then; the tag `last-windows` is on the last commit that has it. No new Windows code is written.
@@ -225,8 +226,8 @@ The parts that span several files:
   subtasks under their parent, search, a task's place and due date; the keys (a digit jumps to a list, so there
   are no counts; `t` waits for a label's number; `viewer::gpui::input_of` sorts GPUI's `Keystroke`s into keys,
   typed text and paste); and the hints. `app.rs` is the glue and paints.
-- **HTTPS is rustls on ring**, installed as the process default in `main.rs`, because ureq's default provider,
-  aws-lc-rs, needed CMake and NASM on Windows. Roots are webpki-roots.
+- **HTTPS is rustls on ring**, installed as the process default in `main.rs`: rustls needs its cryptography
+  chosen once, before the first call. Roots are webpki-roots.
 - **Show and hide are the dotfiles'**: the main window's app id is `rTasks` and `popup()` toggles it as it does
   rPDF. One copy runs per home (`instance.rs`): a later start, `--task` included, sends `show` or
   `task <id>` through `resident::popup` (`crates/resident`, feature `popup`, shared with the other popups) and exits,
@@ -244,7 +245,7 @@ The parts that span several files:
 
 - **The vault's records, its rules.** rLibrary shows the notes in `03 Library/` of the vault and follows
   its `.claude/schema.md`. The records, the shelf and fetching a cover are in `crates/library`, shared with rRemote, which
-  only reads them; every change to a note is made here. `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
+  only reads them; every change to a note is made here. The crate's `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
   changed keys where they stand (books, games, movies, series, whose fields are hhk's), `compose` writes the sync's owned
   fields first and keeps the rest (anime, manga). The body after the frontmatter is never touched. The ignored test
   `the_vaults_anilist_notes_are_written_back_byte_for_byte` checks this against the real vault; run it after a change
@@ -256,7 +257,7 @@ The parts that span several files:
   planning list included. The two write the same bytes, so a field changed in one changes in the other.
 - **Steam's sync is the vault's script**, `steam_sync.py`, run by `steam.rs` on a thread of its own, with `~/.local/bin`
   put on its PATH for `desktop-secret`: Hyprland's PATH has no `~/.local/bin`. `p` opens `steam://rungameid/<steam_appid>`.
-- **`edit.rs`, `shelf.rs`, `keys.rs` and `footer.rs` are pure**: what a change sets (dates filled, never cleared;
+- **`edit.rs`, `keys.rs`, `footer.rs` and the crate's `shelf.rs` are pure**: what a change sets (dates filled, never cleared;
   a finished rewatch counts a `repeat`), filters, sorts and grid moves, the keys, the hints. `app.rs` is the glue
   and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.
 - **Covers** come through `covers.rs`, a thread like rView's loader: the window sends the covers on screen first, a
@@ -307,7 +308,7 @@ The parts that span several files:
 
 Popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
 dotfiles' `popup()` by its app id (the bin name), takes its status line, hints and key reader from `viewer::gpui`,
-keeps its logic in pure modules (`board.rs` or `sheet.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
+keeps its logic in pure modules (`board.rs` or `grid.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
 every network call and process on a thread. A later start of any of the three hands over to the running copy
 through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
@@ -320,7 +321,7 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   unit commands (polkit asks for the password) on a thread (`jobs.rs`, `worker.rs`), showing their lines; closing the window during one gives up the
   socket and waits for it to finish, since `media-stack` writes into a pipe only rServers reads. One copy per home.
 - **rProjects** (`apps/rprojects`): the repositories `tmux-sessionizer` offers (`crates/projects`, shared with rToday), each read through the
-  git CLI on a pool of threads (`pool.rs`, `git.rs`) with a time limit, `--no-optional-locks` and
+  git CLI on a pool of threads (`pool.rs`, and `git.rs` in the crate) with a time limit, `--no-optional-locks` and
   `GIT_TERMINAL_PROMPT=0`; reads carry generations and a newer one replaces an older. Enter runs `tmux-project open`;
   `crates/agents`, shared with rRemote, reads rAgents' state file and turns its limits into the header's meters. The list is
   `Board::lines`: each project, its sessions under it by name, then the sessions in no project; the selection is kept by
@@ -397,7 +398,7 @@ The middle three are pure.
 
 ## crates/viewer
 
-What rPDF, rView and the GPUI apps share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
+What rPDF, rView, rLibrary and the GPUI apps share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
 a waiting prefix such as `g`, the key; Escape after a count or prefix only drops it) and holds the typed line, but each
 app's own `keys.rs` decides what a press does, the list moves aside: `Press::list_motion` (j k, Ctrl+d/u, `gg`, `G`,
 `12G` to row 12) is shared by rServers, rProjects and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
@@ -422,13 +423,13 @@ variable names, made absolute because `resident` starts a copy in `/`. Its `sock
 longer than a socket's may be, when it goes to the runtime folder under a hash of the home. Each app's `paths.rs`
 only names its files through it, so never build an XDG path in an app. `settings::expand` is the one `~`.
 `settings::load` reads `config.toml` the
-one way: a missing file is written from the app's `config.default.toml` (compiled in with `include_str!`), and a
+one way: a missing file is written from `config.default.toml` (compiled in with `include_str!`; rServers' and rProjects' are in `crates/servers` and `crates/projects`, whose config rToday and rRemote read too), and a
 broken one never stops the app; the defaults stand in and the problem names the line. `settings::parse` is the same
 reading for a test that the default file matches `Config::default()`, and `settings::modified` the mtime that a
 running copy compares to read the file again. rTasks, rServers and rProjects keep a `settings::Watched` and read the
 config again each time the window is shown, if it changed, pushing each part to the thread that uses it, so a new
 option there must be wired into that app's `read_config_again` to apply without a restart. Each app keeps its own structs and its own checks after reading
-(rWalls' Wallhaven values).
+(rWalls' Wallhaven values). rRemote keeps a `Watched` for each feed that has a config and checks it each time the feed is asked for (`feed.rs`).
 
 ## Conventions
 
