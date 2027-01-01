@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 # The window's wake-ups from the threads, which it awaits on its own thread.
 async-channel = "2.5.0"
+# The local time a picture went to the Trash, which its note there gives.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The window, drawn with GPUI as rTasks is, Wayland only. Its platform is named
 # directly, as rTasks explains.
 gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }

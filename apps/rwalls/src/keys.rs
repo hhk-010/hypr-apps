@@ -43,6 +43,10 @@ pub enum Action {
     /// `m`: this is the left half of a joined wallpaper, or the right one
     /// when the left is picked already.
     Join,
+    /// `dd`: this picture goes to the Trash.
+    Delete,
+    /// `u`: the picture last deleted comes back.
+    Undo,
     Reload,
     /// `Esc`: clears the message under the grid, or quits when there is none.
     Back,
@@ -67,12 +71,15 @@ pub enum PreviewAction {
     Close,
 }
 
+/// The keys that wait for a second one: `gg` and `dd`.
+const PREFIXES: &[char] = &['g', 'd'];
+
 #[derive(Debug)]
 pub struct Keys(Pending);
 
 impl Default for Keys {
     fn default() -> Self {
-        Self(Pending::new(&['g']))
+        Self(Pending::new(PREFIXES))
     }
 }
 
@@ -89,8 +96,8 @@ impl Keys {
                 Motion::GoTo(wallpaper) => Action::GoTo(wallpaper),
             });
         }
-        if press.prefix.is_some() {
-            return None;
+        if let Some(prefix) = press.prefix {
+            return (prefix == 'd' && press.key == Key::Char('d')).then_some(Action::Delete);
         }
         let times = press.times() as isize;
         let action = match press.key {
@@ -108,6 +115,7 @@ impl Keys {
             Key::Char('S') => Action::Sorting(-1),
             Key::Char('o') => Action::Order,
             Key::Char('m') => Action::Join,
+            Key::Char('u') => Action::Undo,
             Key::Char('r') => Action::Reload,
             Key::Escape => Action::Back,
             Key::Char('q') => Action::Quit,
@@ -122,7 +130,7 @@ impl Keys {
     }
 
     pub fn forget(&mut self) {
-        self.0 = Pending::new(&['g']);
+        self.0 = Pending::new(PREFIXES);
     }
 }
 
@@ -188,6 +196,16 @@ mod tests {
         let mut keys = Keys::default();
         assert_eq!(keys.press(Key::Enter), Some(Action::Apply));
         assert_eq!(keys.press(Key::Ctrl('d')), Some(Action::HalfPage(1)));
+        assert_eq!(keys.press(Key::Ctrl('u')), Some(Action::HalfPage(-1)));
+    }
+
+    #[test]
+    fn only_d_twice_deletes_and_u_undoes_it() {
+        assert_eq!(actions("ddu"), [Action::Delete, Action::Undo]);
+        assert_eq!(actions("djdgd"), [], "d and another key does nothing");
+        let mut keys = Keys::default();
+        assert_eq!((keys.press(Key::Char('d')), keys.waiting()), (None, "d".to_owned()));
+        assert_eq!((keys.press(Key::Escape), keys.waiting()), (None, String::new()));
         assert_eq!(keys.press(Key::Ctrl('u')), Some(Action::HalfPage(-1)));
     }
 

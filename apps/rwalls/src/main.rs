@@ -17,6 +17,7 @@ mod paths;
 #[cfg(test)]
 mod testing;
 mod thumbs;
+mod trash;
 mod wallhaven;
 mod worker;
 
@@ -63,6 +64,7 @@ fn setup(config: &config::Config) -> worker::Setup {
         thumbnails: paths::thumbnails(&paths::cache_folder()),
         folder,
         full: paths::full_pictures(&paths::cache_folder()),
+        trash: paths::trash(),
         noctalia: noctalia::Noctalia::default(),
         monitors: Box::new(monitor::read),
     }

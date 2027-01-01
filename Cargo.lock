@@ -5857,6 +5857,7 @@ name = "rwalls"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "chrono",
  "fake_server",
  "gpui",
  "gpui_platform_linux",

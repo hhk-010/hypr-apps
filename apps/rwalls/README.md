@@ -6,7 +6,7 @@ as a grid of thumbnails with Vim keys. `Enter` crops the picture to the focused
 monitor's size and has Noctalia show it there; `Space` opens it large first,
 with the crop drawn on it to move and size. On an ultrawide monitor it also
 joins two 16:9 pictures into one, and a third tab shows which ones go together.
-It replaces the forked `wallhaven`
+`dd` deletes a picture from the folder. It replaces the forked `wallhaven`
 Noctalia plugin and its `crop_stream.py`, which drew the crop by streaming
 frames from a Python process into the panel, and needed ImageMagick to cut it.
 
@@ -44,6 +44,16 @@ A joined picture is saved at the monitor's size in `ultrawide/` as
 there from before, such as the `wall-pair` script's `.webp`, is set as it is.
 This replaces that script, which needed ImageMagick.
 
+## Deleting
+
+`dd` under Local moves the picture under the cursor to the Trash, and `u` puts
+the last one back, then the one before it, for as long as rWalls runs. After
+that it is still in the Trash, where a file manager or `gio trash --restore`
+finds it, until the Trash is emptied. The picture a monitor shows is not
+deleted, since Noctalia would have nothing to show at its next start: set
+another first. Deleting a picture leaves its fitted and joined copies, which
+are pictures of their own.
+
 `rWalls --set <file>` does what `Enter` does, for one file and with no window.
 
 ## Install
@@ -80,7 +90,7 @@ RWALLS_HOME=/tmp/rwalls cargo run -p rwalls
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
 ```
 
-`RWALLS_HOME` moves the config, the cache and the socket into that folder, so
+`RWALLS_HOME` moves the config, the cache, the socket and the Trash into that folder, so
 a development copy leaves the real ones alone and never hands its start to them. The wallpapers stay in the folder
 the config names.
 
@@ -107,6 +117,8 @@ In the grid. A number before a move repeats it (`3l`).
 | `Enter`                                      | Fetch it if it is Wallhaven's, crop it for the focused monitor and set it there |
 | `Space` or `p`                               | The picture large, with the crop |
 | `m`                                          | Join two: the left half, then the right one (`Enter` picks the right one too) |
+| `dd`                                         | Local: move the picture to the Trash |
+| `u`                                          | Put the picture last deleted back |
 | `/`                                          | Search Wallhaven (`Enter` searches, `Esc` leaves the line) |
 | `n` `N`                                      | Wallhaven's next or previous page |
 | `:`                                          | Go to a page of Wallhaven's results: type its number, `Enter` |
@@ -114,8 +126,8 @@ In the grid. A number before a move repeats it (`3l`).
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, search again, or compare the pictures again |
-| `q`                                          | Quit; while a wallpaper is being set, once it is set, or not if it fails (pressed again, at once) |
-| `Esc`                                        | Clear the message under the grid, then forget the left half, or quit as `q` does when there is none (after a count or `g`, only drop it) |
+| `q`                                          | Quit; while a wallpaper is being set or a picture deleted, once it is done, or not if it fails (pressed again, at once) |
+| `Esc`                                        | Clear the message under the grid, then forget the left half, or quit as `q` does when there is none (after a count, `g` or `d`, only drop it) |
 
 In the preview:
 
@@ -198,6 +210,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | `src/wallhaven.rs` | Wallhaven's search: the address, the answer read into a page, the call |
 | `src/thumbs.rs` | The thumbnail threads; their cache on disk is `crates/picture-cache`, shared with rLibrary's covers |
 | `src/crop.rs` | Pure: the crop box, moved and sized as the plugin's, and the cut scaled to the monitor |
+| `src/trash.rs` | Moves a picture to the Trash every program shares, and back |
 | `src/pairs.rs` | Two pictures joined into one, and which go together by comparing their edges |
 | `src/grid.rs` | Pure: tiles across, cursor moves, which thumbnails to fetch first and which to keep |
 | `src/local.rs` | The wallpaper folder's pictures and those of the folders in it, newest first, and the round of folders |

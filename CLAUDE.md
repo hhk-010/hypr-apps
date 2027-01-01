@@ -329,7 +329,7 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rLibrary's covers, cached by FNV-1a
   hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `pairs.rs` joins two pictures for
   an ultrawide and finds those that go together (the dotfiles' old `wall-pair`), and a pair is a `Picked` like a file or a
-  Wallhaven wallpaper, so preview and apply take it; `monitor.rs` reads Hyprland's `j/monitors`, and
+  Wallhaven wallpaper, so preview and apply take it; `trash.rs` is `dd` and `u`, the shared Trash; `monitor.rs` reads Hyprland's `j/monitors`, and
   `noctalia.rs` runs `noctalia msg wallpaper-set`. Keys pressed while a preview loads are held and replayed.
 
 ## rRemote architecture

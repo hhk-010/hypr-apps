@@ -36,6 +36,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("Space", "preview and crop"),
             ("c", "folder"),
             ("m", "join two"),
+            ("dd", "delete"),
             ("Tab", "Wallhaven"),
             ("/", "search Wallhaven"),
             ("gg G", "first, last"),

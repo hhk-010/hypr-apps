@@ -28,6 +28,7 @@ use crate::monitor::Monitor;
 use crate::noctalia::{self, Noctalia};
 use crate::pairs::{self, Suggestion};
 use crate::thumbs::{self, Thumbnail, to_bgra};
+use crate::trash::{self, Trashed};
 use crate::wallhaven::{self, Page, Search, Wallpaper};
 
 /// A preview is shrunk to fit in this, enough for a large window on a scaled screen.
@@ -50,6 +51,8 @@ pub struct Setup {
     pub full: PathBuf,
     /// The thumbnails' cache, whose small copies pairs are found with.
     pub thumbnails: PathBuf,
+    /// Where deleted pictures go.
+    pub trash: PathBuf,
     pub noctalia: Noctalia,
     pub monitors: ReadMonitors,
 }
@@ -124,6 +127,13 @@ pub enum Job {
     },
     /// The preview of this Wallhaven wallpaper closed: its full picture goes.
     Discard(String),
+    /// Moves this picture to the Trash, unless one of the monitors shows it.
+    Delete {
+        path: PathBuf,
+        monitors: Vec<String>,
+    },
+    /// Puts the picture last deleted back.
+    Undelete,
 }
 
 pub struct Preview {
@@ -164,6 +174,10 @@ pub enum Reply {
         preview: Result<Preview, String>,
     },
     Applied(Result<Applied, String>),
+    /// The picture that went to the Trash.
+    Deleted(Result<PathBuf, String>),
+    /// The picture that came back from it.
+    Undeleted(Result<PathBuf, String>),
 }
 
 pub struct Worker {
@@ -177,13 +191,14 @@ pub fn spawn(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> Worker {
     let (jobs, job_inbox) = channel();
     let (outbox, replies) = channel();
     let wake = Arc::new(wake);
-    let Setup { address, api_key, folder, wallhaven, joined, full, thumbnails, noctalia, monitors } = setup;
+    let Setup { address, api_key, folder, wallhaven, joined, full, thumbnails, trash, noctalia, monitors } = setup;
     let pictures = Pictures {
         agent: wallhaven::picture_agent(),
         folder: folder.clone(),
         wallhaven,
         joined,
         full,
+        trash,
         noctalia: noctalia.clone(),
     };
     let first =
@@ -290,11 +305,14 @@ pub struct Pictures {
     wallhaven: PathBuf,
     joined: PathBuf,
     full: PathBuf,
+    trash: PathBuf,
     noctalia: Noctalia,
 }
 
 impl Pictures {
     fn serve(self, inbox: &Receiver<Job>, answer: impl Fn(Reply) -> bool) {
+        // What was deleted since the start, the last one first to come back.
+        let mut deleted: Vec<Trashed> = Vec::new();
         let mut waiting = Vec::new();
         loop {
             if waiting.is_empty() {
@@ -333,6 +351,20 @@ impl Pictures {
                     self.discard(&id);
                     continue;
                 }
+                Job::Delete { path, monitors } => Reply::Deleted(self.delete(&path, &monitors).map(|trashed| {
+                    deleted.push(trashed);
+                    path
+                })),
+                Job::Undelete => Reply::Undeleted(match deleted.pop() {
+                    None => Err("Nothing was deleted since rWalls started".to_owned()),
+                    Some(trashed) => match trash::restore(&trashed) {
+                        Ok(()) => Ok(trashed.from),
+                        Err(problem) => {
+                            deleted.push(trashed);
+                            Err(problem)
+                        }
+                    },
+                }),
             };
             if !answer(reply) {
                 return;
@@ -523,6 +555,17 @@ impl Pictures {
         Ok(path)
     }
 
+    /// Noctalia would have nothing to show at its next start without the
+    /// wallpaper on screen, so that one stays.
+    fn delete(&self, path: &Path, monitors: &[String]) -> Result<Trashed, String> {
+        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let shows = |monitor: &&String| self.noctalia.current(monitor).is_some_and(|shown| real(&shown) == real(path));
+        if let Some(monitor) = monitors.iter().find(shows) {
+            return Err(format!("{monitor} shows this picture: set another one before deleting it"));
+        }
+        trash::put(&self.trash, path)
+    }
+
     fn discard(&self, id: &str) {
         let Ok(entries) = fs::read_dir(&self.full) else { return };
         for entry in entries.filter_map(Result::ok) {
@@ -583,7 +626,7 @@ fn part_beside(path: &Path) -> PathBuf {
 
 /// A rename, or where the two are on different filesystems a copy beside
 /// `to` renamed into place, so `to` never holds half a file.
-fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if fs::rename(from, to).is_ok() {
         return Ok(());
     }
@@ -717,6 +760,7 @@ mod tests {
             wallhaven: root.join("Wallpapers/wallhaven"),
             joined: root.join("Wallpapers/ultrawide"),
             full: root.join("cache/full"),
+            trash: root.join("Trash"),
             noctalia,
         };
         Place { _folder: folder, root, pictures, log }
@@ -993,6 +1037,54 @@ mod tests {
     }
 
     #[test]
+    fn pictures_are_deleted_and_put_back_last_first_but_never_the_one_on_screen() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().to_owned();
+        let [a, b, shown] = ["a.jpg", "b.jpg", "shown.jpg"].map(|name| root.join(name));
+        for path in [&a, &b, &shown] {
+            fs::write(path, jpeg(8, 8)).unwrap();
+        }
+        let Place { pictures, _folder, .. } = place(&shown.to_string_lossy());
+        let trash = pictures.trash.clone();
+        let (jobs, inbox) = channel();
+        for path in [&a, &b, &shown] {
+            jobs.send(Job::Delete { path: path.clone(), monitors: vec!["DP-1".to_owned()] }).unwrap();
+        }
+        for _ in 0..3 {
+            jobs.send(Job::Undelete).unwrap();
+        }
+        drop(jobs);
+        let said = RefCell::new(Vec::new());
+        pictures.serve(&inbox, |reply| {
+            said.borrow_mut().push(match reply {
+                Reply::Deleted(Ok(path)) => {
+                    assert!(!path.exists());
+                    format!("deleted {}", path.file_name().unwrap().display())
+                }
+                Reply::Undeleted(Ok(path)) => {
+                    assert!(path.exists());
+                    format!("back {}", path.file_name().unwrap().display())
+                }
+                Reply::Deleted(Err(problem)) | Reply::Undeleted(Err(problem)) => problem,
+                _ => panic!("another answer"),
+            });
+            true
+        });
+        assert_eq!(
+            said.into_inner(),
+            [
+                "deleted a.jpg",
+                "deleted b.jpg",
+                "DP-1 shows this picture: set another one before deleting it",
+                "back b.jpg",
+                "back a.jpg",
+                "Nothing was deleted since rWalls started",
+            ]
+        );
+        assert_eq!(files_in(&trash.join("files")), Vec::<String>::new());
+    }
+
+    #[test]
     fn the_threads_answer_searches_listings_and_screens() {
         let folder = tempfile::tempdir().unwrap();
         let (noctalia, _) = stand_in(folder.path(), "/walls/now.jpg");
@@ -1022,6 +1114,7 @@ mod tests {
             folder: wallpapers,
             full: folder.path().join("full"),
             thumbnails: folder.path().join("thumbnails"),
+            trash: folder.path().join("Trash"),
             noctalia,
             monitors: Box::new(|| Ok(vec![Monitor { name: "DP-1".to_owned(), width: 2560, height: 1440 }])),
         };

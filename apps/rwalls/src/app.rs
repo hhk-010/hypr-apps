@@ -223,6 +223,10 @@ pub struct WallWindow {
     /// `q` was pressed while a wallpaper was being set: the window closes once
     /// it is, since closing now would end the program before it is set.
     quitting: bool,
+    /// Pictures on their way to the Trash or back, which closing waits for too.
+    trashing: usize,
+    /// The picture that came back from the Trash, for the cursor once it is listed.
+    came_back: Option<PathBuf>,
     progress: Option<(String, f32)>,
     message: Option<Message>,
     columns: usize,
@@ -320,6 +324,8 @@ impl WallWindow {
             applying: None,
             applying_from: None,
             quitting: false,
+            trashing: 0,
+            came_back: None,
             progress: None,
             message: config_problem.map(Message::Problem),
             columns: 4,
@@ -434,6 +440,13 @@ impl WallWindow {
                         let folders = local::folders(&self.listed);
                         self.shown_folder = self.shown_folder.take().filter(|shown| folders.contains(&shown.as_str()));
                         self.show_folder();
+                        if let Some(path) =
+                            self.came_back.take_if(|path| self.listed.iter().any(|one| one.path == *path))
+                            && let Some(at) = self.local_at(&path)
+                        {
+                            self.cursors[0] = at;
+                            self.scroll_to_cursor |= self.tab == Tab::Local;
+                        }
                     }
                     Err(problem) => {
                         self.listed = Vec::new();
@@ -512,21 +525,13 @@ impl WallWindow {
                 }
             }
             Reply::Applied(result) => {
-                // Closes as `q` asked once the wallpaper is set; one that could
-                // not be set keeps the window open to say why.
-                if std::mem::take(&mut self.quitting) && result.is_ok() {
-                    window.remove_window();
-                }
                 self.applying = None;
+                self.quit_if_done(result.is_ok(), window);
                 let applying_from = self.applying_from.take();
                 self.progress = None;
                 match result {
                     Ok(applied) => {
-                        let name = applied
-                            .path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_default();
+                        let name = file_name(&applied.path);
                         let on = applied.on.clone().unwrap_or_else(|| "every monitor".to_owned());
                         self.message = Some(Message::Note(format!("Set on {on}: {name}")));
                         if applied.on.is_none()
@@ -544,6 +549,37 @@ impl WallWindow {
                     Err(problem) => self.message = Some(Message::Problem(problem)),
                 }
             }
+            Reply::Deleted(result) => {
+                self.trashing = self.trashing.saturating_sub(1);
+                self.quit_if_done(result.is_ok(), window);
+                self.message = Some(match result {
+                    Ok(path) => Message::Note(format!("Moved to the Trash: {}. u puts it back", file_name(&path))),
+                    Err(problem) => Message::Problem(problem),
+                });
+                // One that could not be deleted comes back into the grid.
+                self.send(Request::ListLocal);
+            }
+            Reply::Undeleted(result) => {
+                self.trashing = self.trashing.saturating_sub(1);
+                self.quit_if_done(result.is_ok(), window);
+                match result {
+                    Ok(path) => {
+                        self.message = Some(Message::Note(format!("Put back: {}", file_name(&path))));
+                        self.came_back = Some(path);
+                        self.send(Request::ListLocal);
+                    }
+                    Err(problem) => self.message = Some(Message::Problem(problem)),
+                }
+            }
+        }
+    }
+
+    /// Closes as `q` asked, once the wallpaper is set and nothing is on its
+    /// way to the Trash; what failed keeps the window open to say why.
+    fn quit_if_done(&mut self, worked: bool, window: &mut Window) {
+        self.quitting &= worked;
+        if self.quitting && self.applying.is_none() && self.trashing == 0 {
+            window.remove_window();
         }
     }
 
@@ -754,6 +790,11 @@ impl WallWindow {
             Action::Apply if self.mark.is_some() && self.tab != Tab::Pairs => self.join_selected(window, cx),
             Action::Apply => self.apply_selected(),
             Action::Join => self.join_selected(window, cx),
+            Action::Delete => self.delete_selected(),
+            Action::Undo => {
+                self.trashing += 1;
+                self.give(Job::Undelete);
+            }
             Action::Preview => self.open_preview(cursor, window, cx),
             Action::Page(step) => {
                 let wanted = self.search.page.saturating_add_signed(step).clamp(1, self.pages());
@@ -800,8 +841,10 @@ impl WallWindow {
             // Esc clears a note or a problem first, as the other popups clear before they close.
             Action::Back if self.message.is_some() => self.message = None,
             Action::Back if self.mark.is_some() => self.mark = None,
-            // Closing ends the program, and with it a wallpaper half set.
-            Action::Quit | Action::Back if self.applying.is_some() && !self.quitting => self.quitting = true,
+            // Closing ends the program, and with it a wallpaper half set or a picture half deleted.
+            Action::Quit | Action::Back if (self.applying.is_some() || self.trashing > 0) && !self.quitting => {
+                self.quitting = true;
+            }
             Action::Quit | Action::Back => window.remove_window(),
         }
     }
@@ -843,6 +886,32 @@ impl WallWindow {
         self.applying_from = self.preview.as_ref().map(|open| open.generation);
         let monitors = self.monitors.iter().map(|monitor| monitor.name.clone()).collect();
         self.give(Job::Apply { picked, fit, monitors });
+    }
+
+    /// `dd`: moves the picture to the Trash. It leaves the grid at once, so a
+    /// second `dd` is for the next one; the listing after the answer brings it
+    /// back if it could not go.
+    fn delete_selected(&mut self) {
+        if self.tab != Tab::Local {
+            self.message = Some(Message::Problem("Only the folder's pictures can be deleted, under Local".to_owned()));
+            return;
+        }
+        let Some(Tile { picked: Picked::File(path), showing, .. }) = self.tile_at(Tab::Local, self.cursors[0]) else {
+            return;
+        };
+        if showing {
+            self.message =
+                Some(Message::Problem("This picture is on screen: set another one before deleting it".to_owned()));
+            return;
+        }
+        self.message = None;
+        self.mark.take_if(|mark| mark.picked == Picked::File(path.clone()));
+        self.listed.retain(|picture| picture.path != path);
+        self.pairs_stale = true;
+        self.show_folder();
+        self.trashing += 1;
+        let monitors = self.monitors.iter().map(|monitor| monitor.name.clone()).collect();
+        self.give(Job::Delete { path, monitors });
     }
 
     /// `m`: picks the left half, lets go of it again on the same picture, or
@@ -1486,10 +1555,14 @@ fn of_folder(key: &str) -> bool {
     !key.starts_with("wh:") && !key.starts_with("pair:")
 }
 
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// What a picture is called in the header and the status line.
 fn name_of(picked: &Picked) -> String {
     match picked {
-        Picked::File(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+        Picked::File(path) => file_name(path),
         Picked::Wallhaven(wallpaper) => wallpaper.id.clone(),
         Picked::Pair(pair) => format!("{} + {}", pair.left.stem(), pair.right.stem()),
     }
