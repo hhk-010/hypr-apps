@@ -49,6 +49,107 @@ function make(tag, className, ...children) {
   return element;
 }
 
+// A menu in the page's own look: an open <select> is drawn by the phone. It has
+// a value and tells of a new one as a select does. `options` are [value, name].
+function menu(label, options, chosen = options[0]?.[0]) {
+  const says = make("span");
+  const button = make("button", "", says);
+  button.type = "button";
+  button.setAttribute("aria-haspopup", "listbox");
+  button.setAttribute("aria-expanded", "false");
+  const list = make("div", "menu-list", ...options.map(([value, name]) => {
+    const option = make("div", "", name);
+    option.setAttribute("role", "option");
+    option.tabIndex = -1;
+    option.addEventListener("click", () => choose(value));
+    return option;
+  }));
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", label);
+  list.popover = "auto";
+  button.popoverTargetElement = list;
+  const whole = make("div", "menu", button, list);
+  const rows = [...list.children];
+  let value = chosen;
+  let held = false;
+
+  function show() {
+    const at = Math.max(0, options.findIndex(([one]) => one === value));
+    says.textContent = options[at]?.[1] ?? "";
+    button.setAttribute("aria-label", `${label}: ${says.textContent}`);
+    rows.forEach((row, index) => row.setAttribute("aria-selected", index === at));
+    return rows[at];
+  }
+
+  function choose(to) {
+    const changed = to !== value;
+    value = to;
+    show();
+    list.hidePopover();
+    button.focus({ preventScroll: true });
+    if (!changed) return;
+    for (const name of ["input", "change"]) whole.dispatchEvent(new Event(name, { bubbles: true }));
+  }
+
+  // Under the button, or over it where there is more room, and clear of the tabs.
+  function place() {
+    const { top, bottom, left, right, width } = button.getBoundingClientRect();
+    const gap = 6;
+    const below = document.querySelector("nav").getBoundingClientRect().top - bottom - 2 * gap;
+    const above = top - 2 * gap;
+    const up = below < rows.length * button.offsetHeight + gap && above > below;
+    const end = left + right > innerWidth;
+    Object.assign(list.style, {
+      top: up ? "auto" : `${bottom + gap}px`,
+      bottom: up ? `${innerHeight - top + gap}px` : "auto",
+      left: end ? "auto" : `${left}px`,
+      right: end ? `${document.documentElement.clientWidth - right}px` : "auto",
+      minWidth: `${width}px`,
+      maxHeight: `${Math.max(up ? above : below, 2 * button.offsetHeight)}px`,
+    });
+  }
+
+  list.addEventListener("beforetoggle", ({ newState }) => {
+    const open = newState === "open";
+    button.setAttribute("aria-expanded", open);
+    // Drawing the page anew would take the open list away.
+    if (open) {
+      held = holding;
+      holding = true;
+      place();
+    } else {
+      holding = held;
+    }
+    for (const event of ["scroll", "resize"]) {
+      if (open) addEventListener(event, place, { passive: true });
+      else removeEventListener(event, place);
+    }
+  });
+  list.addEventListener("toggle", ({ newState }) => {
+    if (newState === "open") show()?.focus();
+  });
+  button.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    list.showPopover();
+  });
+  list.addEventListener("keydown", (event) => {
+    const at = rows.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[event.key];
+    if (to !== undefined) rows[Math.min(Math.max(to, 0), rows.length - 1)].focus();
+    else if (event.key === "Enter" || event.key === " ") rows[at]?.click();
+    else if (event.key === "Tab") return list.hidePopover();
+    else if (event.key.length === 1) {
+      const next = [...rows.slice(at + 1), ...rows.slice(0, at + 1)];
+      next.find((row) => row.textContent.toLowerCase().startsWith(event.key.toLowerCase()))?.focus();
+    } else return;
+    event.preventDefault();
+  });
+  Object.defineProperty(whole, "value", { get: () => value });
+  show();
+  return whole;
+}
+
 function bar(fraction) {
   const fill = make("i");
   fill.style.width = `${Math.round(fraction * 100)}%`;

@@ -134,9 +134,10 @@ function dayField() {
   return field("Day", input);
 }
 
-function choice(name, options, className) {
-  const select = make("select", "", ...Object.entries(options).map(([value, says]) => new Option(says, value)));
-  return field(name, select, className);
+// No label around it: a tap on a choice would count as one on the button too.
+function choice(name, options, className = "") {
+  const control = menu(name, Object.entries(options));
+  return { whole: make("div", `field ${className}`, make("span", "", name), control), value: () => control.value };
 }
 
 const named = (names) => Object.fromEntries(names.map((name) => [name, capital(name)]));
@@ -296,8 +297,7 @@ function bars(rows, unit) {
 
 function drawMoney({ month, months, by, days, errors, categories, who, balances, worth, rate, savings, history, total }) {
   const all = [...new Set([...months, isoDay(new Date()).slice(0, 7), month])].sort().reverse();
-  const select = make("select", "", ...all.map((name) => new Option(spoken(`${name}-01`, { month: "long", year: "numeric" }), name, false, name === month)));
-  select.setAttribute("aria-label", "Month");
+  const select = menu("Month", all.map((name) => [name, spoken(`${name}-01`, { month: "long", year: "numeric" })]), month);
   select.addEventListener("change", () => location.replace(`#today/money?${new URLSearchParams({ month: select.value })}`));
   const line = (day, { line: written, amount, currency, was, category, note }) => make("li", "spent",
     make("div", "", plain("strong", note || capital(category)), make("p", "muted", [note ? capital(category) : "", was].filter(Boolean).join(" · "))),

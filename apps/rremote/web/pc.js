@@ -108,11 +108,7 @@ function volumeSlider(volume) {
 
 function powerChoice(power) {
   const names = { "power-saver": "Saver", balanced: "Balanced", performance: "Performance" };
-  const select = make("select", "", ...Object.entries(names).map(([value, name]) => new Option(name, value, false, value === power)));
-  select.setAttribute("aria-label", "Power");
-  // The open list belongs to the element, so it must stay.
-  select.addEventListener("focus", () => (holding = true));
-  select.addEventListener("blur", () => (holding = false));
-  select.addEventListener("change", () => turnSwitch("power", select.value, select));
+  const select = menu("Power", Object.entries(names), power);
+  select.addEventListener("change", () => turnSwitch("power", select.value, select.firstChild));
   return select;
 }

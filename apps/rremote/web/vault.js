@@ -173,8 +173,7 @@ function picture(path, className) {
 
 function drawLibrary(all, with_, { records }) {
   const choices = make("div", "choices", ...Object.entries(FILTERS).map(([key, names]) => {
-    const select = make("select", "", ...Object.entries(names).map(([value, name]) => new Option(name, value, false, value === (all[key] ?? ""))));
-    select.setAttribute("aria-label", key);
+    const select = menu(key, Object.entries(names), all[key] ?? "");
     // In place of the last choice, so back leaves the library at once.
     select.addEventListener("change", () => location.replace(with_({ [key]: select.value })));
     return select;
