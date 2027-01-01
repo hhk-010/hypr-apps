@@ -34,7 +34,7 @@ hhk is still thinking about these (2026-12-31): ask before starting.
 - [x] rView: next and previous image with `Space` and `b`, as in rPDF
 - [x] rLauncher: remove tmux sessions from its shortcuts: the `tmux` keyword in dotfiles'
       `home/.config/rLauncher/config.toml`
-- [ ] rLauncher: a way to search apps only, and one to search JMR only (due 2026-12-21). Config only, no code: two more
+- [x] rLauncher: a way to search apps only, and one to search JMR only (due 2026-12-21). Config only, no code: two more
       keywords in the same file, then `app zen` and `jmr table`:
 
   ```toml
