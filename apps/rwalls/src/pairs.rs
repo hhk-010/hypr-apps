@@ -66,6 +66,12 @@ pub fn join(left: &DynamicImage, right: &DynamicImage, size: Size) -> RgbImage {
     })
 }
 
+/// Whether this picture is one of the two in `pair`, a joined one's name after `pair-`.
+fn is_half_of(stem: &str, pair: &str) -> bool {
+    pair.strip_prefix(stem).is_some_and(|rest| rest.starts_with('+') && rest.len() > 1)
+        || pair.strip_suffix(stem).is_some_and(|rest| rest.ends_with('+') && rest.len() > 1)
+}
+
 /// The joined picture's name, without its extension.
 pub fn stem_of(left: &str, right: &str) -> String {
     format!("pair-{left}+{right}")
@@ -140,7 +146,7 @@ fn difference(one: &[u8], other: &[u8]) -> f32 {
 
 /// The pairs among `pictures` that go together on a monitor of `size`, the
 /// best first: two of one folder and theme whose edges match, each two once,
-/// the better way round, and none joined already. `small` gives a picture's
+/// the better way round, and none that is half of a joined one already. `small` gives a picture's
 /// thumbnail, which is enough to compare; one that cannot be read is left out.
 /// Whether two scenes make sense side by side is for the eye to say.
 pub fn suggest(
@@ -148,9 +154,12 @@ pub fn suggest(
     size: Size,
     small: &(dyn Fn(&Picture) -> Option<DynamicImage> + Sync),
 ) -> Vec<Suggestion> {
-    let joined: HashSet<&str> = pictures.iter().map(stem).filter(|stem| stem.starts_with("pair-")).collect();
-    let themed: Vec<(&Picture, &str)> =
-        pictures.iter().filter_map(|picture| Some((picture, theme_of(stem(picture))?))).collect();
+    let joined: Vec<&str> = pictures.iter().filter_map(|picture| stem(picture).strip_prefix("pair-")).collect();
+    let themed: Vec<(&Picture, &str)> = pictures
+        .iter()
+        .filter(|picture| !joined.iter().any(|pair| is_half_of(stem(picture), pair)))
+        .filter_map(|picture| Some((picture, theme_of(stem(picture))?)))
+        .collect();
     let edges = edges_of(&themed, size, small);
     let mut groups: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (at, (picture, theme)) in themed.iter().enumerate() {
@@ -161,11 +170,7 @@ pub fn suggest(
         for &left in members {
             for &right in members {
                 let (Some(on_left), Some(on_right)) = (&edges[left], &edges[right]) else { continue };
-                let names = (stem(themed[left].0), stem(themed[right].0));
-                if left == right
-                    || joined.contains(stem_of(names.0, names.1).as_str())
-                    || joined.contains(stem_of(names.1, names.0).as_str())
-                {
+                if left == right {
                     continue;
                 }
                 let score = difference(&on_left.right, &on_right.left);
@@ -345,12 +350,22 @@ mod tests {
     }
 
     #[test]
-    fn two_joined_already_either_way_round_are_not_suggested_again() {
-        let mut pictures = vec![picture("omarchy", "nord-1-a.jpg"), picture("omarchy", "nord-2-b.jpg")];
+    fn a_half_is_known_by_its_whole_name() {
+        assert!(is_half_of("nord-1-a", "nord-1-a+nord-2-b") && is_half_of("nord-2-b", "nord-1-a+nord-2-b"));
+        for other in ["nord-1", "nord-1-a+", "2-b", "nord-2", "nord-3-c"] {
+            assert!(!is_half_of(other, "nord-1-a+nord-2-b"), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_picture_joined_already_is_not_suggested_with_any_other() {
+        let mut pictures: Vec<Picture> = ["nord-1-a.jpg", "nord-2-b.jpg", "nord-3-c.jpg", "nord-4-d.jpg"]
+            .map(|name| picture("omarchy", name))
+            .into();
         let small = |_: &Picture| Some(plain(32, 18, [9, 9, 9]));
-        assert_eq!(suggest(&pictures, (7680, 2160), &small).len(), 1);
+        assert_eq!(suggest(&pictures, (7680, 2160), &small).len(), 3, "the first three with each other");
         pictures.push(picture("ultrawide", "pair-nord-2-b+nord-1-a.webp"));
-        assert!(suggest(&pictures, (7680, 2160), &small).is_empty());
+        assert_eq!(names(&suggest(&pictures, (7680, 2160), &small)), [("nord-3-c.jpg", "nord-4-d.jpg")]);
     }
 
     #[test]

@@ -35,7 +35,8 @@ The **Pairs** tab finds them for you: pictures in one folder and of one theme
 (named `<theme>-<number>-<name>`, as the dotfiles' install names Omarchy's)
 whose edges match, the best first, each as it would look. `Enter` joins and
 sets one, `Space` shows it large first, and `c` shows one theme. A picture is
-in two pairs at most, and a pair joined already is left out. Only the strips
+in two pairs at most, and one that is half of a joined picture already is left
+out, until that one is deleted; `m` still joins it with any other. Only the strips
 that would be blended are compared: whether two scenes make sense side by side
 is yours to judge.
 
