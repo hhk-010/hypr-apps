@@ -924,6 +924,17 @@ mod tests {
         })
     }
 
+    /// Whether `part` is somewhere in `whole`. Compared as values: the order of the keys in the text depends on
+    /// whether another app in the same build turns on serde_json's `preserve_order`.
+    fn holds(whole: &serde_json::Value, part: &serde_json::Value) -> bool {
+        whole == part
+            || match whole {
+                serde_json::Value::Array(items) => items.iter().any(|item| holds(item, part)),
+                serde_json::Value::Object(fields) => fields.values().any(|field| holds(field, part)),
+                _ => false,
+            }
+    }
+
     #[test]
     fn a_formula_reads_as_obsidian_reads_it() {
         for (formula, value) in [
@@ -969,8 +980,9 @@ mod tests {
         let places =
             ["Lion", "9.5", "Dune", "41,200", "9.25"].map(|text| table.find(&format!("\"{text}\"")).expect(text));
         assert!(places.is_sorted(), "{table}");
-        assert!(table.contains(&json!({"tag": "th", "kind": "right", "children": ["Long"]}).to_string()));
         assert!(!table.contains("Missing"), "a column with nothing in it");
+        let table: serde_json::Value = serde_json::from_str(&table).unwrap();
+        assert!(holds(&table, &json!({"tag": "th", "kind": "right", "children": ["Long"]})), "{table}");
         assert!(show(base, Some("Other")).contains("no such view"));
     }
 
@@ -987,7 +999,9 @@ mod tests {
             "views:\n  - type: cards\n    filters: type == \"book\"\n    image: note.cover\n    order: [file.name, type, score]\n",
             None,
         );
-        assert!(cards.contains(r#"{"children":["Dune","book · Score 9"],"kind":"cover","note":"03 Library/Books/Dune.md","tag":"card"}"#), "{cards}");
+        let cards: serde_json::Value = serde_json::from_str(&cards).unwrap();
+        let dune = json!({"tag": "card", "kind": "cover", "note": "03 Library/Books/Dune.md", "children": ["Dune", "book · Score 9"]});
+        assert!(holds(&cards, &dune), "{cards}");
         assert!(show("views:\n  - type: list\n    filters: type == \"movie\"\n", None).contains("Nothing yet."));
     }
 }

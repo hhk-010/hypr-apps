@@ -517,7 +517,8 @@ mod tests {
         assert!(drawn[0]["children"][0].as_str().unwrap().starts_with("<svg"));
         let code = seen("```python\nx = 'a' # b\n```\n");
         assert_eq!(code[0]["kind"], "python");
-        assert!(code.to_string().contains(r##"{"children":["# b\n"],"kind":"comment","tag":"c"}"##), "{code}");
+        let comment = json!({"tag": "c", "kind": "comment", "children": ["# b\n"]});
+        assert!(code[0]["children"].as_array().unwrap().contains(&comment), "{code}");
     }
 
     #[test]
