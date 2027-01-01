@@ -39,7 +39,7 @@ fn path_with_local_bin() -> OsString {
 }
 
 /// The script's report in the status line's few words. Its first line is
-/// `Created 5, updated 0, unchanged 2 (7 games played 30+ minutes)`.
+/// `Created 5, updated 0, unchanged 2 (7 games in the Steam library)`.
 fn summary(report: &str) -> String {
     let first = report.lines().next().unwrap_or_default();
     let count = |word: &str| -> Option<usize> {
@@ -77,9 +77,9 @@ mod tests {
 
     #[test]
     fn the_scripts_report_is_said_in_few_words() {
-        let report = "Created 5, updated 0, unchanged 2 (7 games played 30+ minutes)\nNew: Sifu; Hades II\n";
+        let report = "Created 5, updated 0, unchanged 2 (7 games in the Steam library)\nNew: Sifu; Hades II\n";
         assert_eq!(summary(report), "5 new");
-        assert_eq!(summary("Created 0, updated 0, unchanged 7 (7 games played 30+ minutes)\n"), "7 unchanged");
+        assert_eq!(summary("Created 0, updated 0, unchanged 7 (7 games in the Steam library)\n"), "7 unchanged");
         let gone = "Created 0, updated 3, unchanged 4 (7 games)\nNo longer in the Steam library, left as is: Sifu.md\n";
         assert_eq!(summary(gone), "3 updated; 1 no longer in the library, left as they are");
         assert_eq!(summary("Something else"), "Something else");
