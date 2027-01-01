@@ -33,7 +33,7 @@ pub struct Bitwarden {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { vault: "~/projects/hhk-vault".to_owned(), anilist: AniList::default(), bitwarden: Bitwarden::default() }
+        Self { vault: "~/projects/vault".to_owned(), anilist: AniList::default(), bitwarden: Bitwarden::default() }
     }
 }
 
@@ -106,6 +106,6 @@ mod tests {
         let config = Config { vault: "/srv/vault".to_owned(), ..Config::default() };
         assert_eq!(config.vault_folder(), PathBuf::from("/srv/vault"));
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        assert_eq!(Config::default().vault_folder(), home.join("projects/hhk-vault"));
+        assert_eq!(Config::default().vault_folder(), home.join("projects/vault"));
     }
 }

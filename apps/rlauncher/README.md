@@ -285,7 +285,7 @@ says it took too long. This notes an expense in the vault:
 key = "spend"
 title = "Expenses"
 hint = "12k food lunch, or 5 USD tech cable"
-run = "python3 ~/projects/hhk-vault/.claude/scripts/expenses.py add \"$(date +%F)\" {query}"
+run = "python3 ~/projects/vault/.claude/scripts/expenses.py add \"$(date +%F)\" {query}"
 ```
 
 ## Passwords and tasks

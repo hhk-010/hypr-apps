@@ -147,7 +147,7 @@ run and read at each start.
 | `notify.waiting` | `true` | Whether phones hear of a session that waits for you. |
 | `notify.waiting_after_seconds` | `30` | How long it waits first, so one you answer at the PC stays quiet. |
 | `notify.downloads` | `true` | Whether phones hear of a finished download. |
-| `vault.folder` | `"~/projects/hhk-vault"` | The Obsidian vault the page shows. |
+| `vault.folder` | `"~/projects/vault"` | The Obsidian vault the page shows. |
 | `guests.logins` | `[]` | Tailscale logins of people who may see the servers and the library. |
 | `agents.state_file` | `""` | rAgents' state file. Empty: where rAgents writes it, `~/.local/state/rAgents/state.json` or in `RAGENTS_HOME`. |
 

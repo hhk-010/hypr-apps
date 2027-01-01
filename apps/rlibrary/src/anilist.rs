@@ -849,7 +849,7 @@ pub mod tests {
     /// Every anime and manga note in a real vault, written back from its own values as
     /// the sync writes them, comes out byte for byte as the Python sync left it.
     #[test]
-    #[ignore = "needs the vault: RLIBRARY_VAULT=~/projects/hhk-vault"]
+    #[ignore = "needs the vault: RLIBRARY_VAULT=~/projects/vault"]
     fn the_vaults_anilist_notes_are_written_back_byte_for_byte() {
         let vault = PathBuf::from(std::env::var_os("RLIBRARY_VAULT").expect("RLIBRARY_VAULT"));
         let raw = [

@@ -99,7 +99,7 @@ rLibrary: it uses the defaults and says what was wrong.
 
 | Option                    | Default                | What it is                                    |
 | ------------------------- | ---------------------- | --------------------------------------------- |
-| `vault`                   | `~/projects/hhk-vault` | The vault whose `03 Library` is shown         |
+| `vault`                   | `~/projects/vault`     | The vault whose `03 Library` is shown         |
 | `anilist.user`            | `hhk01`                | Whose AniList lists a sync reads              |
 | `bitwarden.anilist_item`  | `AniList API token`    | The secret in Secrets Manager with AniList's token |
 
@@ -132,7 +132,7 @@ development copy.
 
 ```sh
 cargo test -p rlibrary
-RLIBRARY_VAULT=~/projects/hhk-vault cargo test -p rlibrary -- --ignored
+RLIBRARY_VAULT=~/projects/vault cargo test -p rlibrary -- --ignored
 ```
 
 AniList is stood in for by `crates/fake-server`. The ignored

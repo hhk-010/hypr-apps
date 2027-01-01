@@ -59,7 +59,7 @@ pub struct Vault {
 
 impl Default for Vault {
     fn default() -> Self {
-        Self { folder: "~/projects/hhk-vault".to_owned() }
+        Self { folder: "~/projects/vault".to_owned() }
     }
 }
 

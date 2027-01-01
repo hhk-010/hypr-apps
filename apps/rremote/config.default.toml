@@ -21,7 +21,7 @@ downloads = true
 
 [vault]
 # The Obsidian vault whose notes and library the page shows. `~` is your home folder.
-folder = "~/projects/hhk-vault"
+folder = "~/projects/vault"
 
 [guests]
 # Tailscale logins, such as ["someone@example.com"], of people you shared this
