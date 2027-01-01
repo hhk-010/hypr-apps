@@ -17,6 +17,7 @@ use eframe::egui::{
 };
 use viewer::bars::{self, ACCENT, Areas, BACKGROUND, BAR, MUTED, PROBLEM, SELECTED, Status, TEXT};
 use viewer::keys::{LineOutcome, TypedLine, keys_in};
+use viewer::palette::Fixed;
 
 use crate::anilist;
 use crate::config::Config;
@@ -578,13 +579,7 @@ impl Library {
                 1,
             ));
             painter.galley(caption.min + vec2(0.0, 5.0), title, TEXT.get());
-            let about = painter.layout_job(wrapped(
-                &card_line(record),
-                FontId::proportional(12.0),
-                MUTED.get(),
-                caption.width(),
-                1,
-            ));
+            let about = painter.layout_job(card_job(record, caption.width()));
             painter.galley(caption.min + vec2(0.0, 23.0), about, MUTED.get());
         }
     }
@@ -742,6 +737,31 @@ fn card_line(record: &Record) -> String {
     parts.join(" · ")
 }
 
+/// The card's line with its status in the status's own colour, the rest muted.
+fn card_job(record: &Record, width: f32) -> LayoutJob {
+    let font = FontId::proportional(12.0);
+    let line = card_line(record);
+    let (status, rest) = line.split_at(line.find(" · ").unwrap_or(line.len()));
+    let mut job = wrapped(status, font.clone(), status_colour(record.status), width, 1);
+    job.append(rest, 0.0, TextFormat::simple(font, MUTED.get()));
+    job
+}
+
+/// The colour a status is written in, so cards can be told apart at a glance.
+fn status_colour(status: Option<record::Status>) -> Color32 {
+    let Some(status) = status else { return MUTED.get() };
+    let fixed = Fixed(match status {
+        record::Status::Current => 0x7aa2f7,
+        record::Status::Planning => 0xbb9af7,
+        record::Status::Completed => 0x9ece6a,
+        record::Status::Paused => 0xe0af68,
+        record::Status::Dropped => 0xf7768e,
+        record::Status::Repeating => 0x7dcfff,
+    });
+    let [_, red, green, blue] = fixed.get().to_be_bytes();
+    Color32::from_rgb(red, green, blue)
+}
+
 /// The status line's words about the selected record.
 fn record_line(record: &Record) -> String {
     let mut parts = vec![record.title.clone(), record.kind.name().to_owned()];
@@ -891,6 +911,21 @@ mod tests {
         let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
         assert_eq!(card_line(&record), "current · 120/412");
         assert!(record_line(&record).starts_with("Dune  ·  book  ·  Frank Herbert  ·  120 of 412 pages"));
+    }
+
+    #[test]
+    fn only_the_status_on_a_card_has_a_colour_and_each_status_its_own() {
+        let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
+        let job = card_job(&record, 150.0);
+        assert_eq!(job.text, card_line(&record));
+        let parts: Vec<_> = job
+            .sections
+            .iter()
+            .map(|part| (&job.text[part.byte_range.start.0..part.byte_range.end.0], part.format.color))
+            .collect();
+        assert_eq!(parts, [("current", status_colour(Some(Status::Current))), (" · 120/412", MUTED.get())]);
+        let colours: HashSet<_> = Status::ALL.into_iter().map(|status| status_colour(Some(status))).collect();
+        assert_eq!(colours.len(), Status::ALL.len());
     }
 
     #[test]
