@@ -9,8 +9,8 @@ the history.
 hhk is still thinking about these (2026-12-31): ask before starting.
 
 - [ ] Let rDictate use the desktop's RTX 4080 with `large-v3`. whisper-rs has `cuda` and `vulkan` features, both off now,
-  so whisper.cpp runs on the CPU everywhere. With `whisper-cli` on an 11-second clip, `large-v3` on CUDA took about
-  0.3 to 0.4 s once loaded, and `base.en` on the CPU about 0.45 s.
+      so whisper.cpp runs on the CPU everywhere. With `whisper-cli` on an 11-second clip, `large-v3` on CUDA took about
+      0.3 to 0.4 s once loaded, and `base.en` on the CPU about 0.45 s.
   - CUDA rather than Vulkan: it is already on the desktop, for jmr-quarto's `whisper-cli` (`ggml-cuda` in the dotfiles'
     `packages/desktop.txt`). A Cargo feature of rDictate's turns on whisper-rs's `cuda`, and `install.sh` builds with it
     on the desktop only. The laptop stays on the CPU with `base.en`.
@@ -23,34 +23,11 @@ hhk is still thinking about these (2026-12-31): ask before starting.
   - Check that the GPU is used, time a short dictation, compare the medical words with `base.en`'s, and see how much
     video memory the running copy holds (`whisper-cli` took about 3.8 GB).
 - [ ] Use fewer threads on the CPU. `threads = 0` takes all 24 on the desktop, and `--transcribe` then took 1.2 to 1.5 s,
-  against about 0.65 s with 8. Set 8 in the desktop's config, or make 0 choose better, timing the laptop too.
+      against about 0.65 s with 8. Set 8 in the desktop's config, or make 0 choose better, timing the laptop too.
 - [ ] A glow that follows the voice along the bottom edge of the window dictated into, in the desktop's colours, instead of
-  only the "Listening…" pill. Omarchy's overlay is the model (`shell/plugins/dictation/Dictation.qml` and `effect.frag`
-  in omacom/omarchy). rDictate already has the sound, so it could draw this itself on a click-through layer surface,
-  with no Noctalia plugin.
-
-## The apps on the desktop
-
-- [x] rView: next and previous image with `Space` and `b`, as in rPDF
-- [x] rLauncher: remove tmux sessions from its shortcuts: the `tmux` keyword in dotfiles'
-      `home/.config/rLauncher/config.toml`
-- [x] rLauncher: a way to search apps only, and one to search JMR only (due 2026-12-21). Config only, no code: two more
-      keywords in the same file, then `app zen` and `jmr table`:
-
-  ```toml
-  [[keywords]]
-  key = "app"
-  title = "Apps"
-  scope = "apps"
-
-  [[keywords]]
-  key = "jmr"
-  title = "JMR"
-  list = "find ~/projects/jmr-quarto -type f -not -path '*/.git/*'"
-  run = "xdg-open {item}"
-  ```
-
-- [x] Add icons to the r apps
+      only the "Listening…" pill. Omarchy's overlay is the model (`shell/plugins/dictation/Dictation.qml` and `effect.frag`
+      in omacom/omarchy). rDictate already has the sound, so it could draw this itself on a click-through layer surface,
+      with no Noctalia plugin.
 
 ## Later: system updates in a window
 
