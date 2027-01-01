@@ -109,7 +109,7 @@ fn list_query(kind: Kind) -> String {
         "query ($user: String, $chunk: Int) {{
   MediaListCollection(userName: $user, type: {list}, chunk: $chunk, perChunk: 500) {{
     hasNextChunk
-    lists {{ isCustomList entries {{ {entry} }} }}
+    lists {{ entries {{ {entry} }} }}
   }}
 }}"
     )
@@ -406,9 +406,10 @@ impl Client {
         Err(Problem::Said("AniList is asking to slow down; try again in a minute".to_owned()))
     }
 
-    /// Every entry on `user`'s anime or manga lists, custom lists aside.
+    /// Every entry on `user`'s anime or manga lists, once. One hidden from the
+    /// status lists is only in its custom lists, so those count too.
     pub fn list(&self, kind: Kind, user: &str) -> Result<Vec<ListEntry>, Problem> {
-        let mut entries = Vec::new();
+        let (mut entries, mut seen) = (Vec::new(), HashSet::new());
         for chunk in 1.. {
             let data = self.call(&list_query(kind), json!({ "user": user, "chunk": chunk }), None)?;
             let page = &data["MediaListCollection"];
@@ -418,12 +419,9 @@ impl Client {
                 return Err(Problem::Said("AniList sent no list; try again later".to_owned()));
             }
             for list in page["lists"].as_array().into_iter().flatten() {
-                if list["isCustomList"].as_bool() == Some(true) {
-                    continue;
-                }
                 let found: Vec<ListEntry> = serde_json::from_value(list["entries"].clone())
                     .map_err(|error| Problem::Said(format!("AniList's list was not as expected: {error}")))?;
-                entries.extend(found);
+                entries.extend(found.into_iter().filter(|entry| seen.insert(entry.anilist_id())));
             }
             if page["hasNextChunk"].as_bool() != Some(true) {
                 break;
@@ -749,17 +747,17 @@ pub mod tests {
     }
 
     #[test]
-    fn the_list_is_read_in_chunks_without_custom_lists() {
+    fn the_list_is_read_in_chunks_with_each_title_once() {
         let first = json!({ "data": { "MediaListCollection": { "hasNextChunk": true, "lists": [
-            { "isCustomList": false, "entries": [entry_json(1, "A", "CURRENT", 1)] },
-            { "isCustomList": true, "entries": [entry_json(1, "A", "CURRENT", 1)] }
+            { "entries": [entry_json(1, "A", "CURRENT", 1)] },
+            { "entries": [entry_json(1, "A", "CURRENT", 1), entry_json(3, "Custom only", "CURRENT", 1)] }
         ] } } });
         let second = json!({ "data": { "MediaListCollection": { "hasNextChunk": false, "lists": [
-            { "isCustomList": false, "entries": [entry_json(2, "B", "COMPLETED", 22)] }
+            { "entries": [entry_json(2, "B", "COMPLETED", 22)] }
         ] } } });
         let server = FakeServer::start(vec![Reply::json(200, first), Reply::json(200, second)]);
         let entries = Client::new(&server.address()).list(Kind::Anime, "hhk01").unwrap();
-        assert_eq!(entries.iter().map(ListEntry::anilist_id).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(entries.iter().map(ListEntry::anilist_id).collect::<Vec<_>>(), [1, 3, 2]);
         let asked: Json = serde_json::from_str(&server.requests()[1].body).unwrap();
         assert_eq!(
             (asked["variables"]["user"].as_str(), asked["variables"]["chunk"].as_i64()),
