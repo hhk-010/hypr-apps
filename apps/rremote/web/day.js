@@ -104,7 +104,7 @@ function text(name, options = {}, className) {
   return field(name, input, className);
 }
 
-const amount = () => text("Amount", { inputMode: "decimal", required: true, pattern: "[0-9][0-9,]*(\\.[0-9]+)?", title: "Digits only" });
+const amount = () => text("Amount", { inputMode: "decimal", required: true, pattern: "([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\\.[0-9]+)?", title: "A number, such as 12,000 or 12.5" });
 
 function dayField() {
   const input = make("input");

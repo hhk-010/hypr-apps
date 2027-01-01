@@ -220,14 +220,19 @@ impl Change {
     }
 }
 
-/// An amount over nothing, in digits. Commas between them are a phone
-/// keyboard's or a pasted number's.
+/// An amount over nothing, in digits. A comma only parts thousands, as in
+/// `expenses.py`: dropping any other would log 12,5 as 125.
 fn number(text: &str) -> Result<String, String> {
-    let digits = text.trim().replace(',', "");
-    let (whole, part) = digits.split_once('.').unwrap_or((&digits, "0"));
+    let text = text.trim();
+    let (whole, part) = text.split_once('.').unwrap_or((text, "0"));
     let all = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    if !all(whole) || !all(part) || digits.len() > 15 || !digits.contains(|digit: char| ('1'..='9').contains(&digit)) {
-        return Err(format!("“{}” is not an amount.", text.trim()));
+    let parted = whole
+        .split_once(',')
+        .is_none_or(|(first, rest)| first.len() <= 3 && rest.split(',').all(|group| group.len() == 3));
+    let (whole, digits) = (whole.replace(',', ""), text.replace(',', ""));
+    let over_nothing = digits.contains(|digit: char| ('1'..='9').contains(&digit));
+    if text.starts_with(',') || !parted || !all(&whole) || !all(part) || digits.len() > 15 || !over_nothing {
+        return Err(format!("“{text}” is not an amount."));
     }
     Ok(digits)
 }
@@ -303,6 +308,7 @@ pub mod tests {
         let keeper = keeper(folder.path());
         for (at, change) in [
             expense("12,000", "food", " lunch; $(rm) \"x\" "),
+            expense("1,234,567.5", "food", ""),
             json!({"change": "expense", "day": "2027-01-01", "amount": "25.5", "currency": "USD", "category": "tech", "note": ""}),
             json!({"change": "savings", "day": "2027-01-01", "who": "Ayat", "kind": "taken", "amount": "500", "currency": "USD", "note": "gold"}),
             json!({"change": "savings", "day": "2027-01-01", "who": "HHK", "kind": "counted", "amount": "500", "currency": "IQD", "note": ""}),
@@ -320,6 +326,7 @@ pub mod tests {
             asked(folder.path()),
             [
                 "expenses.py|add|2027-01-01|12000 food lunch; $(rm) \"x\"",
+                "expenses.py|add|2027-01-01|1234567.5 food",
                 "expenses.py|add|2027-01-01|25.5 USD tech",
                 "expenses.py|savings|2027-01-01|-500 USD|gold|--wife",
                 "expenses.py|savings|2027-01-01|500 IQD|",
@@ -351,6 +358,11 @@ pub mod tests {
             expense("", "food", ""),
             expense("1e9", "food", ""),
             expense("5 USD", "food", ""),
+            expense("12,5", "food", ""),
+            expense("1234,567", "food", ""),
+            expense(",500", "food", ""),
+            expense("1,,000", "food", ""),
+            expense("1.5,000", "food", ""),
             expense("5", "food\n- 9 food", ""),
             expense("5", "", ""),
             expense("5", "food", "--wife"),
