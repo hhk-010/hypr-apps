@@ -89,7 +89,9 @@ The Today page and the two behind it are the only ones that write in the vault:
   the slips are marked. Each has its streak, its best, and its last five weeks to
   correct; it can be paused, dropped and taken up again.
 - **Money**: a month's expenses by category and day, to add to or take a line
-  from, and the savings, to add to, take from or count anew.
+  from, and the savings, to add to, take from or count anew. Everything is shown in IQD,
+  dollars at the rate kept in the vault's `Savings.md`, with the dollars beside it.
+  The notes keep what was paid. Without a rate, dollars stay dollars.
 
 rRemote runs the vault's own scripts for this, `expenses.py` and `habits.py` in
 its `.claude/scripts`, with `python3`. They check what is typed, write the notes

@@ -265,8 +265,8 @@ function drawMoney({ month, months, by, days, errors, categories, who, balances,
   const select = make("select", "", ...all.map((name) => new Option(spoken(`${name}-01`, { month: "long", year: "numeric" }), name, false, name === month)));
   select.setAttribute("aria-label", "Month");
   select.addEventListener("change", () => location.replace(`#today/money?${new URLSearchParams({ month: select.value })}`));
-  const line = (day, { line: written, amount, currency, category, note }) => make("li", "spent",
-    make("div", "", plain("strong", note || capital(category)), make("p", "muted", note ? capital(category) : "")),
+  const line = (day, { line: written, amount, currency, was, category, note }) => make("li", "spent",
+    make("div", "", plain("strong", note || capital(category)), make("p", "muted", [note ? capital(category) : "", was].filter(Boolean).join(" · "))),
     make("span", "", `${amount} ${currency}`),
     carefully("plain", "Remove", "Really?", { change: "remove_expense", day, line: written }));
   const past = (key, rows) => rows.map((row) => ({ name: row.label, value: row[key], says: row[`${key}_shown`] || "–" }));
@@ -274,7 +274,7 @@ function drawMoney({ month, months, by, days, errors, categories, who, balances,
     make("p", "crumbs", link("#today", "‹ Today")),
     select,
     errors.length ? make("p", "warning-line", `These lines cannot be read, and are in no sum: ${errors.join("; ")}`) : null,
-    make("p", "sum", ...sums({ total }).map((sum) => make("strong", "", sum)), make("span", "muted", "spent")),
+    make("p", "sum", ...sums({ total }).map((sum) => make("strong", "", sum)), make("span", "muted", rate ? `spent, dollars at ${rate.shown} IQD` : "spent")),
     fold("Add an expense", expenseForm(categories)),
     ...Object.keys(CURRENCIES).flatMap((currency) => {
       const some = by.filter((one) => one.currency === currency).toSorted((a, b) => b.amount - a.amount);
@@ -284,10 +284,10 @@ function drawMoney({ month, months, by, days, errors, categories, who, balances,
     ...days.map(({ day, lines }) => make("section", "", make("h3", "day", spoken(day)), make("ul", "", ...lines.map((one) => line(day, one))))),
     make("h2", "", "Savings"),
     worth ? make("p", "sum", make("strong", "", `${worth} IQD`), make("span", "muted", `together, at ${rate.shown} IQD for a dollar (${spoken(rate.day)})`)) : null,
-    make("dl", "facts", ...balances.flatMap(({ who: whose, currency, shown: says }) => [make("dt", "", whose), make("dd", "", `${says} ${currency}`)])),
+    make("dl", "facts", ...balances.flatMap(({ who: whose, currency, shown: says, was }) => [make("dt", "", whose, was ? make("p", "muted", was) : null), make("dd", "", `${says} ${currency}`)])),
     fold("Change the savings", savingsForm(who)),
     savings.length ? fold("Every change", make("ul", "", ...savings.map((row) => make("li", "spent",
-      make("div", "", make("strong", "", `${row.who}, ${row.kind}`), plain("p", [spoken(row.day), row.note].filter(Boolean).join(" · "))),
+      make("div", "", make("strong", "", `${row.who}, ${row.kind}`), plain("p", [spoken(row.day), row.was, row.note].filter(Boolean).join(" · "))),
       make("span", "", `${row.change || row.balance} ${row.currency}`))))) : null,
     make("h2", "", "Over time, in IQD, up to today"),
     fold("Savings by month", bars(past("saved", history.month))),
