@@ -2,7 +2,7 @@
 name = "resident"
 version = "0.1.0"
 edition = "2024"
-description = "One running copy per user, reached through a Unix socket: rAgents, rDictate, rTasks, rServers, rProjects, rKeys and rWalls."
+description = "One running copy per user, reached through a Unix socket: rAgents, rDictate, rTasks, rServers, rProjects and rWalls."
 
 [features]
 # `resident::popup`: a later start of a popup hands over to the running copy,

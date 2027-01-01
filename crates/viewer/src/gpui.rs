@@ -1,5 +1,5 @@
 //! The status line, the key hints and the key reader for the apps drawn with
-//! GPUI (rTasks, rServers, rProjects, rKeys, rWalls), so their windows look
+//! GPUI (rTasks, rServers, rProjects, rWalls), so their windows look
 //! and answer keys alike, as `bars` does for the egui viewers.
 //!
 //! GPUI hands the window one `Keystroke` per key pressed, typed characters

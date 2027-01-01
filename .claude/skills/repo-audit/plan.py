@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 # Apps whose fixes one reviewer checks together, because they are alike.
-GROUPS = [["rlauncher"], ["rpdf", "rview"], ["rtasks", "rlibrary"], ["rservers", "rprojects", "rremote"], ["rkeys", "rwalls"],
+GROUPS = [["rlauncher"], ["rpdf", "rview"], ["rtasks", "rlibrary"], ["rservers", "rprojects", "rremote"], ["rwalls"],
           ["ragents", "rdictate", "rmatrix"]]
 
 

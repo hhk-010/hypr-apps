@@ -5557,22 +5557,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rkeys"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "gpui",
- "gpui_platform_linux",
- "hyprland",
- "resident",
- "serde",
- "serde_json",
- "settings",
- "tempfile",
- "viewer",
-]
-
-[[package]]
 name = "rlauncher"
 version = "0.1.0"
 dependencies = [

@@ -16,14 +16,13 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rDictate](apps/rdictate/)   | The dictate script   | Hold a key, talk, and it is typed                   |
 | [rServers](apps/rservers/)   | media-stack's status | The servers, Moonshine and the download stack       |
 | [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state and Claude Code sessions  |
-| [rKeys](apps/rkeys/)         | The keybinds plugin  | Every Hyprland, leader and tmux key, searchable     |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
 | [rRemote](apps/rremote/)     | Walking to the PC    | Claude Code's sessions, the servers and the vault on your phone |
 | [rMatrix](apps/rmatrix/)     | cmatrix              | The Matrix's falling characters, in the terminal    |
 | [rToday](apps/rtoday/)       | Opening them in turn | Tasks, sessions, projects, servers and disks on one screen |
 
 Each is named r, for Rust, followed by what it does: `rLauncher`, `rPDF`, `rView`, `rTasks`, `rLibrary`,
-`rAgents`, `rDictate`, `rServers`, `rProjects`, `rKeys`, `rWalls`, `rRemote`, `rMatrix`, `rToday`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
+`rAgents`, `rDictate`, `rServers`, `rProjects`, `rWalls`, `rRemote`, `rMatrix`, `rToday`. The program file is spelled that way (`rPDF`); its folder and Cargo package are
 the same name in lower case, as Cargo requires.
 
 Their windows take the desktop's colours when Noctalia is the shell and rLauncher is installed: they read
@@ -41,15 +40,15 @@ Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
 status line, dialogs and window that rPDF and rView share, whose egui half
 rLibrary draws with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
-GPUI (rTasks, rServers, rProjects, rKeys, rWalls).
+GPUI (rTasks, rServers, rProjects, rWalls).
 [crates/bitwarden](crates/bitwarden/) reads the apps' API tokens from Bitwarden
 Secrets Manager (rTasks, rLibrary, rLauncher) and the vault through `bw serve`
 (rLauncher's `pw`); [crates/todoist](crates/todoist/) is Todoist's client, for rTasks and
 rLauncher's `todo`; [crates/fake-server](crates/fake-server/) stands in for `bw serve`, Todoist and
 AniList in their tests. [crates/resident](crates/resident/) is the socket to the one
-running copy that rAgents, rDictate, rTasks, rServers, rProjects, rKeys and
+running copy that rAgents, rDictate, rTasks, rServers, rProjects and
 rWalls each keep, [crates/hyprland](crates/hyprland/) is Hyprland's sockets, for
-rLauncher, rTasks, rServers, rProjects, rKeys, rWalls, rAgents and rDictate,
+rLauncher, rTasks, rServers, rProjects, rWalls, rAgents and rDictate,
 [crates/picture-cache](crates/picture-cache/) is the folder rLibrary keeps its
 covers in and rWalls its thumbnails, and [crates/servers](crates/servers/) asks this PC's servers and
 [crates/agents](crates/agents/) reads rAgents' state file, so rRemote says what

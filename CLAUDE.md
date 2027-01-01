@@ -19,8 +19,7 @@ Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rLibrary` (replaces
 browsing the vault's records in Obsidian Bases), `rAgents` (replaces the dotfiles' Claude Code hook scripts and a
 usage plugin), `rDictate` (replaces the dotfiles' `dictate` script), `rServers` (replaces `media-stack status` and the bar's
-`servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rKeys` (replaces the Noctalia
-keybinds plugin), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rRemote` (this PC on the phone), `rMatrix` (replaces `cmatrix`), `rToday` (replaces opening rTasks, rProjects and rServers in turn). The `[[bin]]` name keeps that spelling; the folder
+`servers.py`), `rProjects` (replaces `tmux-sessionizer` and the bar's `repos.py`), `rWalls` (replaces the forked Noctalia wallhaven plugin), `rRemote` (this PC on the phone), `rMatrix` (replaces `cmatrix`), `rToday` (replaces opening rTasks, rProjects and rServers in turn). The `[[bin]]` name keeps that spelling; the folder
 `apps/<name>` and the package are lowercase. Name a new app by its job, never after the app it replaces.
 
 ## Commands
@@ -49,12 +48,11 @@ RLIBRARY_HOME=/tmp/rlibrary cargo run -p rlibrary     # a copy with its own conf
 RAGENTS_HOME=/tmp/ragents cargo run -p ragents  # a copy with its own config, state file and running copy
 ./apps/rdictate/install.sh                      # install to ~/.local, fetch the model, stop the running copy
 RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle   # a copy with its own config and running copy
-./apps/rservers/install.sh                      # install to ~/.local, a desktop entry (same for rprojects, rkeys, rwalls)
+./apps/rservers/install.sh                      # install to ~/.local, a desktop entry (same for rprojects, rwalls)
 ./apps/rtasks/install.sh --download             # any app: install GitHub's build instead of building here
 ./update.sh                                     # the same for every installed app that differs from the release
 RSERVERS_HOME=/tmp/rservers cargo run -p rservers   # a copy with its own config and running copy; --status for the bar
 RPROJECTS_HOME=/tmp/rprojects cargo run -p rprojects
-RKEYS_HOME=/tmp/rkeys cargo run -p rkeys
 RWALLS_HOME=/tmp/rwalls cargo run -p rwalls -- --wallhaven
 ./apps/rremote/install.sh                       # install to ~/.local, restart rremote.service if it runs
 RREMOTE_HOME=/tmp/rremote cargo run -p rremote  # a copy with its own config: give it another port there
@@ -305,12 +303,12 @@ The parts that span several files:
   microphone through PipeWire, with WirePlumber and a `pw-loopback` virtual source fed by `pw-play`, for the
   ignored test and a `--start`/`--stop` run.
 
-## The GPUI popups: rServers, rProjects, rKeys, rWalls
+## The GPUI popups: rServers, rProjects, rWalls
 
 Popups drawn with GPUI as rTasks is, built side by side in December 2026. Each is shown and hidden by the
 dotfiles' `popup()` by its app id (the bin name), takes its status line, hints and key reader from `viewer::gpui`,
 keeps its logic in pure modules (`board.rs` or `sheet.rs`, `keys.rs`, `footer.rs`) with `app.rs` as glue, and does
-every network call and process on a thread. A later start of any of the four hands over to the running copy
+every network call and process on a thread. A later start of any of the three hands over to the running copy
 through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 
@@ -327,11 +325,6 @@ test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys
   `crates/agents`, shared with rRemote, reads rAgents' state file and turns its limits into the header's meters. The list is
   `Board::lines`: each project, its sessions under it by name, then the sessions in no project; the selection is kept by
   its `Subject`, since sessions come and go by themselves. `rProjects --status` is `repos.py`'s JSON. One copy per home. Tests make real repositories with a bare remote.
-- **rKeys** (`apps/rkeys`): `loader.rs` reads Hyprland's `j/binds`, the bind files' `-- N. Name` headings and the leader
-  submaps (`hypr.rs`, as `hypr-keybind-index`'s list mode), and tmux's noted keys from the running server
-  (`list-keys -F`, else `-N` table by table) or the config (`tmux.rs`); `merge.rs` folds runs (Super 1–9) into one
-  row. `sheet.rs`'s search ranks a description's first word above the rest, so `/sc` finds "Screenshot region". The
-  tests read `fixtures/`, copies of parts of the dotfiles' files.
 - **rWalls** (`apps/rwalls`): the wallpaper folder with the folders in it (`local.rs`) and Wallhaven's search (`wallhaven.rs`, the plugin's options and API
   key) as a grid (`grid.rs`); thumbnails come through `thumbs.rs`, a thread like rLibrary's covers, cached by FNV-1a
   hash in `crates/picture-cache`. `crop.rs` is `crop_stream.py`'s crop to the pixel, pure; `monitor.rs` reads Hyprland's `j/monitors`, and
@@ -405,7 +398,7 @@ The middle three are pure.
 What rPDF, rView and the GPUI apps share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
 a waiting prefix such as `g`, the key; Escape after a count or prefix only drops it) and holds the typed line, but each
 app's own `keys.rs` decides what a press does, the list moves aside: `Press::list_motion` (j k, Ctrl+d/u, `gg`, `G`,
-`12G` to row 12) is shared by rServers, rProjects, rKeys and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
+`12G` to row 12) is shared by rServers, rProjects and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the
 palette; `dialog.rs` is the file dialog and crash message; `run` opens the window. The palette is in
 `palette.rs` as `0xRRGGBB`, which `bars` turns into egui colours. It follows the desktop: each app calls `palette::refresh`
 at the top of its frame, which reads the file Noctalia fills in for rLauncher (`~/.config/rLauncher/system-colours.toml`)

@@ -114,10 +114,10 @@ const UNITS = {
     scope: `rServers (apps/rservers), rProjects (apps/rprojects), rRemote (apps/rremote) and the crates crates/servers and crates/agents.`,
     extra: `rServers --status must print servers.py's line byte for byte, and rProjects --status repos.py's JSON, since the bar runs them: check their edge cases (a server down, a timeout, odd characters in names). Both run many processes and requests: check time limits, processes that could hang or be left behind, and work done on the window's thread. rRemote serves private data to a phone through Tailscale Serve: check that no request gets past access.rs, and that web/app.js never puts text in as HTML.`,
   },
-  keysWalls: {
-    key: 'keys-walls',
-    scope: `rKeys (apps/rkeys) and rWalls (apps/rwalls).`,
-    extra: `rKeys parses Hyprland's binds, the bind files and tmux's keys: check the parsers against odd input (missing headings, unusual modifiers, no tmux server running). rWalls downloads from Wallhaven and caches thumbnails: check the cache's growth, partial downloads, the API key's handling, the crop arithmetic in crop.rs (off-by-one, overflow, odd monitor sizes and scales), and the keys held while a preview loads.`,
+  walls: {
+    key: 'walls',
+    scope: `rWalls (apps/rwalls).`,
+    extra: `rWalls downloads from Wallhaven and caches thumbnails: check the cache's growth, partial downloads, the API key's handling, the crop arithmetic in crop.rs (off-by-one, overflow, odd monitor sizes and scales), and the keys held while a preview loads.`,
   },
   agentsDictate: {
     key: 'agents-dictate',
@@ -168,7 +168,7 @@ ${JSON.stringify(findings, null, 1)}`
 const PAIRS = [
   [UNITS.launcherUi, UNITS.launcherServices],
   [UNITS.viewers, UNITS.tasksShelf],
-  [UNITS.serversProjects, UNITS.keysWalls],
+  [UNITS.serversProjects, UNITS.walls],
   [UNITS.agentsDictate, CROSS],
 ]
 

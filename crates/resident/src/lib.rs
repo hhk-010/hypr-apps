@@ -9,7 +9,7 @@
 //! `popup::take_over` (feature `popup`) adds the window's side, shown through
 //! Hyprland.
 //!
-//! rAgents, rDictate, rTasks, rServers, rProjects, rKeys and rWalls share this
+//! rAgents, rDictate, rTasks, rServers, rProjects and rWalls share this
 //! (`grep -l resident apps/*/Cargo.toml` lists them), so a change here needs all
 //! their tests.
 
