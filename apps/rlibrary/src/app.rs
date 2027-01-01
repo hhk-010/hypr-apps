@@ -142,9 +142,9 @@ impl Library {
         // Changes AniList has not answered keep showing until it does.
         pending_shown(&mut self.records, &self.saving);
         self.message = match (self.records.is_empty(), problems.len()) {
-            (true, _) if !self.vault.join("03 Library").is_dir() => Some(Message::Problem(format!(
+            (true, _) if !self.vault.join("02 Library").is_dir() => Some(Message::Problem(format!(
                 "No library at {}; set vault in rLibrary's config.toml",
-                self.vault.join("03 Library").display()
+                self.vault.join("02 Library").display()
             ))),
             (_, 0) => None,
             (_, count) => Some(Message::Problem(format!("{count} notes could not be read: {}", problems[0]))),
@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn a_note_path_is_sent_to_obsidian_with_its_spaces_and_accents_encoded() {
-        assert_eq!(percent_encoded("/v/03 Library/Pokémon.md"), "/v/03%20Library/Pok%C3%A9mon.md");
+        assert_eq!(percent_encoded("/v/02 Library/Pokémon.md"), "/v/02%20Library/Pok%C3%A9mon.md");
     }
 
     #[test]
@@ -859,7 +859,7 @@ mod tests {
     #[test]
     fn a_change_to_a_book_is_merged_into_its_note_and_said_in_words() {
         let vault = vault();
-        let path = vault.path().join("03 Library/Books/Dune.md");
+        let path = vault.path().join("02 Library/Books/Dune.md");
         let record = Record::read(&path).unwrap();
         let before = Entry::of(&record);
         let after = edit::apply(

@@ -865,7 +865,7 @@ pub mod tests {
         ];
         let mut checked = 0;
         let notes = |kind: Kind| {
-            let folder = fs::read_dir(vault.join("03 Library").join(kind.folder()));
+            let folder = fs::read_dir(vault.join("02 Library").join(kind.folder()));
             folder.into_iter().flatten().map(move |entry| (kind, entry.unwrap().path()))
         };
         for (kind, path) in notes(Kind::Anime).chain(notes(Kind::Manga)) {

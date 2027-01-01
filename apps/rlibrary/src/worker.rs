@@ -23,7 +23,7 @@ pub struct Setup {
     pub secrets: Secrets,
     /// The secret that holds AniList's token.
     pub token_name: String,
-    /// The vault's `03 Library`, whose folders a sync writes into.
+    /// The vault's `02 Library`, whose folders a sync writes into.
     pub library: PathBuf,
     /// The vault's own Steam sync.
     pub steam_script: PathBuf,

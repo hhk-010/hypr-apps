@@ -415,7 +415,7 @@ mod tests {
 
     fn find(name: &str) -> Option<String> {
         let name = name.split('#').next().unwrap_or_default().trim_end_matches(".md");
-        ["Dune", "Linux - Mounting"].contains(&name).then(|| format!("02 Notes/{name}.md"))
+        ["Dune", "Linux - Mounting"].contains(&name).then(|| format!("03 Notes/{name}.md"))
     }
 
     fn seen(text: &str) -> Value {
@@ -458,14 +458,14 @@ mod tests {
 
     #[test]
     fn a_link_to_a_note_leads_there_and_a_missing_one_says_so() {
-        let dune = "02 Notes/Dune.md";
+        let dune = "03 Notes/Dune.md";
         assert_eq!(line("[[Dune]]"), json!([{"tag": "a", "note": dune, "children": ["Dune"]}]));
         assert_eq!(line("[[Dune#Plot|the book]]"), json!([{"tag": "a", "note": dune, "children": ["the book"]}]));
         assert_eq!(line("[[Nowhere]]"), json!([{"tag": "missing", "children": ["Nowhere"]}]));
         assert_eq!(line("[a](Dune.md)"), json!([{"tag": "a", "note": dune, "children": ["a"]}]));
         assert_eq!(
             line("[m](Linux%20-%20Mounting.md)"),
-            json!([{"tag": "a", "note": "02 Notes/Linux - Mounting.md", "children": ["m"]}])
+            json!([{"tag": "a", "note": "03 Notes/Linux - Mounting.md", "children": ["m"]}])
         );
     }
 
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(
             line("![[Dune]] ![[All.base]]"),
             json!([
-                {"tag": "embed", "note": "02 Notes/Dune.md", "children": ["Dune"]}, " ",
+                {"tag": "embed", "note": "03 Notes/Dune.md", "children": ["Dune"]}, " ",
                 {"tag": "embed", "children": ["All.base"]},
             ])
         );
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(
             seen("![[Dune#Plot]]\n\n![[Gone]]\n"),
             json!([
-                {"tag": "embedded", "note": "02 Notes/Dune.md", "children": [{"tag": "p", "children": ["Sand."]}]},
+                {"tag": "embedded", "note": "03 Notes/Dune.md", "children": [{"tag": "p", "children": ["Sand."]}]},
                 {"tag": "p", "children": [{"tag": "embed", "children": ["Gone"]}]},
             ])
         );

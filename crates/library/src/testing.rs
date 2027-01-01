@@ -15,7 +15,7 @@ pub fn vault() -> tempfile::TempDir {
         ("Books", "Dune.md", BOOK),
         ("Books", "Reading list.md", "Just words\n"),
     ] {
-        let folder = vault.path().join("03 Library").join(folder);
+        let folder = vault.path().join("02 Library").join(folder);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join(name), text).unwrap();
     }

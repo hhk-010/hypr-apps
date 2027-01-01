@@ -39,7 +39,7 @@ fn main() {
             user: config.anilist.user.clone(),
             secrets: Secrets::default(),
             token_name: config.bitwarden.anilist_item.clone(),
-            library: config.vault_folder().join("03 Library"),
+            library: config.vault_folder().join("02 Library"),
             steam_script: config.vault_folder().join(steam::SCRIPT),
         };
         let wake = cc.egui_ctx.clone();

@@ -1,5 +1,5 @@
 //! The records: one note per anime, manga, book, game,
-//! movie or series in the vault's `03 Library/`, read from its frontmatter as `.claude/schema.md`
+//! movie or series in the vault's `02 Library/`, read from its frontmatter as `.claude/schema.md`
 //! describes it. Reading never changes a note.
 
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ impl Kind {
         Kind::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
-    /// Its folder in the vault's `03 Library`.
+    /// Its folder in the vault's `02 Library`.
     pub fn folder(self) -> &'static str {
         match self {
             Kind::Anime => "Anime",
@@ -209,7 +209,7 @@ pub fn library(vault: &Path, seen: &mut Seen) -> (Vec<Record>, Vec<String>) {
     let mut problems = Vec::new();
     let mut now = HashMap::new();
     for kind in Kind::ALL {
-        let folder = vault.join("03 Library").join(kind.folder());
+        let folder = vault.join("02 Library").join(kind.folder());
         let Ok(entries) = fs::read_dir(&folder) else { continue };
         let mut paths: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -311,8 +311,8 @@ mod tests {
         let vault = vault();
         let mut seen = Seen::default();
         library(vault.path(), &mut seen);
-        let dune = vault.path().join("03 Library/Books/Dune.md");
-        let lion = vault.path().join("03 Library/Anime/3 gatsu no Lion.md");
+        let dune = vault.path().join("02 Library/Books/Dune.md");
+        let lion = vault.path().join("02 Library/Anime/3 gatsu no Lion.md");
         // Dune is changed but keeps its time, so it is not read again; the lion's time moves on.
         let kept = fs::metadata(&dune).unwrap().modified().unwrap();
         fs::write(&dune, BOOK.replace("progress: 120", "progress: 121")).unwrap();

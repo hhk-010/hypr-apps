@@ -531,7 +531,7 @@ mod tests {
     fn a_guest_sees_the_servers_and_the_library_and_nothing_else() {
         let recorder = Recorder::answering(201);
         let (folder, port, remote) = start_with(&recorder);
-        let library = folder.path().join("vault/03 Library/Books");
+        let library = folder.path().join("vault/02 Library/Books");
         fs::create_dir_all(&library).unwrap();
         fs::write(library.join("Dune.md"), "---\ntype: book\ntitle: Dune\n---\nsecret\n").unwrap();
         fs::write(folder.path().join("vault/Diary.md"), "secret\n").unwrap();
@@ -550,12 +550,12 @@ mod tests {
             "/api/vault/find?q=secret",
             "/api/vault/folder?path=",
             "/api/vault/note?path=Diary.md",
-            "/api/vault/note?path=03+Library%2FBooks%2FDune.md",
+            "/api/vault/note?path=02+Library%2FBooks%2FDune.md",
             "/api/vault/library/../note?path=Diary.md",
             "/api/vault/today",
             "/api/vault/money",
             "/api/vault/habits",
-            "/api/vault/base?path=04+Personal%2FPersonal.base",
+            "/api/vault/base?path=01+Personal%2FPersonal.base",
             "/api/added/later",
         ] {
             let (status, answer) = ask(port, "GET", path, &guest);
@@ -574,11 +574,11 @@ mod tests {
     #[test]
     fn my_phone_reads_a_note_by_its_path() {
         let (folder, port) = start();
-        let note = folder.path().join("vault/02 Notes/C++ & Rust/سلام.md");
+        let note = folder.path().join("vault/03 Notes/C++ & Rust/سلام.md");
         fs::create_dir_all(note.parent().unwrap()).unwrap();
         fs::write(&note, "Hello\n").unwrap();
         fs::write(folder.path().join("outside.md"), "secret").unwrap();
-        let path = "02+Notes%2FC%2B%2B+%26+Rust%2F%D8%B3%D9%84%D8%A7%D9%85.md";
+        let path = "03+Notes%2FC%2B%2B+%26+Rust%2F%D8%B3%D9%84%D8%A7%D9%85.md";
         let (status, answer) = ask(port, "GET", &format!("/api/vault/note?path={path}"), PHONE);
         assert!(status == 200 && answer.contains(r#""children":["Hello"]"#), "{answer}");
         for path in ["..%2Foutside.md", "../outside.md", ""] {

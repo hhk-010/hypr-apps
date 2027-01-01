@@ -1,7 +1,7 @@
 # rLibrary's settings. rLibrary wrote this file on its first run; a mistake in it
 # never stops rLibrary, which then uses the defaults and says what was wrong.
 
-# The Obsidian vault whose `03 Library` rLibrary shows. `~` is your home folder.
+# The Obsidian vault whose `02 Library` rLibrary shows. `~` is your home folder.
 vault = "~/projects/vault"
 
 [anilist]

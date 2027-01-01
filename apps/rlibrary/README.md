@@ -2,7 +2,7 @@
 
 The vault's anime, manga, books, games, movies and series as a grid of covers,
 for Linux under Hyprland. It was called rShelf until December 2026; its
-`install.sh` takes the old config and covers over. It reads the records in `03 Library/` of the Obsidian vault and
+`install.sh` takes the old config and covers over. It reads the records in `02 Library/` of the Obsidian vault and
 changes them with Vim keys: a status, a score, one more episode. It replaces
 browsing them through Obsidian Bases in the Obsidian popup, which is slow for
 the everyday changes.
@@ -105,7 +105,7 @@ rLibrary: it uses the defaults and says what was wrong.
 
 | Option                    | Default                | What it is                                    |
 | ------------------------- | ---------------------- | --------------------------------------------- |
-| `vault`                   | `~/projects/vault`     | The vault whose `03 Library` is shown         |
+| `vault`                   | `~/projects/vault`     | The vault whose `02 Library` is shown         |
 | `anilist.user`            | `hhk01`                | Whose AniList lists a sync reads              |
 | `bitwarden.anilist_item`  | `AniList API token`    | The secret in Secrets Manager with AniList's token |
 

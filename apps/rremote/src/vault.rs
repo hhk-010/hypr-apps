@@ -572,17 +572,17 @@ pub mod tests {
         for (path, text) in [
             ("todo.md", TODO_LIST),
             (
-                "02 Notes/Linux/Mounting.md",
+                "03 Notes/Linux/Mounting.md",
                 "---\naliases:\n  - Drives\n---\n# Mounting\nUse `lsblk` first, see [[Dune]].\n",
             ),
-            ("02 Notes/Linux/Index.md", "Linux notes\n"),
-            ("02 Notes/Music/Index.md", "Music notes\n"),
-            ("02 Notes/Music/Scales.md", "[[Index]] and [[Linux/Index]]\n"),
-            ("03 Library/Anime/3 gatsu no Lion.md", ANIME),
-            ("03 Library/Books/Dune.md", BOOK),
+            ("03 Notes/Linux/Index.md", "Linux notes\n"),
+            ("03 Notes/Music/Index.md", "Music notes\n"),
+            ("03 Notes/Music/Scales.md", "[[Index]] and [[Linux/Index]]\n"),
+            ("02 Library/Anime/3 gatsu no Lion.md", ANIME),
+            ("02 Library/Books/Dune.md", BOOK),
             (".git/secret.md", "lsblk secret\n"),
             (".claude/schema.md", "lsblk secret\n"),
-            ("02 Notes/plain.txt", "lsblk secret\n"),
+            ("03 Notes/plain.txt", "lsblk secret\n"),
             ("../outside.md", "lsblk secret\n"),
         ] {
             let path = root.join(path);
@@ -609,12 +609,12 @@ pub mod tests {
         assert_eq!(
             home["unread"],
             json!([
-                [{"tag": "a", "note": "02 Notes/Linux/Mounting.md", "children": ["Mounting"]}, " · new"],
+                [{"tag": "a", "note": "03 Notes/Linux/Mounting.md", "children": ["Mounting"]}, " · new"],
                 [{"tag": "missing", "children": ["Gone"]}, " · new"],
             ])
         );
         assert_eq!(home["todo"], json!([["Turn on ", {"tag": "code", "children": ["x"]}, " · 2026-12-19"]]));
-        assert_eq!(home["folders"][0], json!({"path": "02 Notes", "name": "02 Notes", "notes": 4}));
+        assert_eq!(home["folders"][1], json!({"path": "03 Notes", "name": "03 Notes", "notes": 4}));
     }
 
     #[test]
@@ -627,16 +627,16 @@ pub mod tests {
     #[test]
     fn only_notes_in_the_vault_can_be_opened() {
         let (_folder, vault) = vault();
-        assert!(vault.note("02 Notes/Linux/Mounting.md").is_some());
+        assert!(vault.note("03 Notes/Linux/Mounting.md").is_some());
         for path in [
             "../outside.md",
-            "02 Notes/../../outside.md",
+            "03 Notes/../../outside.md",
             "linked.md",
             ".git/secret.md",
             ".claude/schema.md",
-            "02 Notes/plain.txt",
+            "03 Notes/plain.txt",
             "/etc/passwd",
-            "02 Notes",
+            "03 Notes",
             "",
         ] {
             assert!(vault.note(path).is_none(), "{path}");
@@ -648,13 +648,13 @@ pub mod tests {
     fn a_link_finds_its_note_by_name_path_or_alias() {
         let (_folder, vault) = vault();
         let index = vault.index();
-        let find = |target: &str| index.find(target, "02 Notes/Music/Scales.md");
-        assert_eq!(find("mounting").as_deref(), Some("02 Notes/Linux/Mounting.md"));
-        assert_eq!(find("Mounting#Drives").as_deref(), Some("02 Notes/Linux/Mounting.md"));
-        assert_eq!(find("Drives").as_deref(), Some("02 Notes/Linux/Mounting.md"));
-        assert_eq!(find("Index").as_deref(), Some("02 Notes/Music/Index.md"), "the one beside it");
-        assert_eq!(find("Linux/Index").as_deref(), Some("02 Notes/Linux/Index.md"));
-        assert_eq!(find("02 Notes/Linux/Index.md").as_deref(), Some("02 Notes/Linux/Index.md"));
+        let find = |target: &str| index.find(target, "03 Notes/Music/Scales.md");
+        assert_eq!(find("mounting").as_deref(), Some("03 Notes/Linux/Mounting.md"));
+        assert_eq!(find("Mounting#Drives").as_deref(), Some("03 Notes/Linux/Mounting.md"));
+        assert_eq!(find("Drives").as_deref(), Some("03 Notes/Linux/Mounting.md"));
+        assert_eq!(find("Index").as_deref(), Some("03 Notes/Music/Index.md"), "the one beside it");
+        assert_eq!(find("Linux/Index").as_deref(), Some("03 Notes/Linux/Index.md"));
+        assert_eq!(find("03 Notes/Linux/Index.md").as_deref(), Some("03 Notes/Linux/Index.md"));
         assert_eq!(find("nux/Index"), None);
         assert_eq!((find("Nowhere"), find(""), find("#Here")), (None, None, None));
     }
@@ -681,10 +681,10 @@ pub mod tests {
     #[test]
     fn a_folder_lists_its_folders_and_notes() {
         let (_folder, vault) = vault();
-        let notes = seen(&vault.folder("02 Notes").unwrap());
-        assert_eq!(notes["folders"][1], json!({"path": "02 Notes/Music", "name": "Music", "notes": 2}));
+        let notes = seen(&vault.folder("03 Notes").unwrap());
+        assert_eq!(notes["folders"][1], json!({"path": "03 Notes/Music", "name": "Music", "notes": 2}));
         assert_eq!(notes["notes"], json!([]));
-        let music = vault.folder("02 Notes/Music").unwrap();
+        let music = vault.folder("03 Notes/Music").unwrap();
         assert_eq!(music.notes.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["Index", "Scales"]);
         assert!(vault.folder("02 Not").is_none() && vault.folder("..").is_none());
     }
@@ -692,8 +692,8 @@ pub mod tests {
     #[test]
     fn a_record_shows_its_facts_and_body() {
         let (_folder, vault) = vault();
-        let page = seen(&vault.note("03 Library/Anime/3 gatsu no Lion.md").unwrap());
-        assert_eq!((&page["name"], &page["folder"]), (&json!("3 gatsu no Lion"), &json!("03 Library/Anime")));
+        let page = seen(&vault.note("02 Library/Anime/3 gatsu no Lion.md").unwrap());
+        assert_eq!((&page["name"], &page["folder"]), (&json!("3 gatsu no Lion"), &json!("02 Library/Anime")));
         assert_eq!(page["cover"], json!(true));
         assert_eq!(page["facts"][0], json!(["type", ["anime"]]));
         assert!(!page["facts"].to_string().contains("example.com"));
@@ -716,13 +716,13 @@ pub mod tests {
     #[test]
     fn a_cover_comes_from_the_folder_rlibrary_keeps() {
         let (_folder, vault) = vault();
-        let lion = "03 Library/Anime/3 gatsu no Lion.md";
+        let lion = "02 Library/Anime/3 gatsu no Lion.md";
         let mut png = Cursor::new(Vec::new());
         image::RgbaImage::new(720, 1000).write_to(&mut png, image::ImageFormat::Png).unwrap();
         picture_cache::keep(&vault.covers, "https://example.com/lion.jpg", png.get_ref());
         let jpeg = vault.cover(lion).unwrap().unwrap();
         assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), cover::WIDTH);
-        assert!(vault.cover("03 Library/Books/Dune.md").is_none(), "it has none");
+        assert!(vault.cover("02 Library/Books/Dune.md").is_none(), "it has none");
         assert!(vault.cover("https://example.com/other.jpg").is_none());
     }
 
@@ -741,11 +741,11 @@ pub mod tests {
             "---\nyear: 1965\n---\n![[Books.base#Ours]]\n\n![[Part#Two]]\n\n[[Books.base#All|all]]\n",
         );
         put(
-            "02 Notes/Part.md",
+            "03 Notes/Part.md",
             "# Part\n## One\nfirst\n## Two\nsecond\n```sh\n# no heading\n```\n### Under\nthird ![[Home]]\n## Three\nfourth\n",
         );
-        put("03 Library/Books/Dune.md", "---\ntype: book\nyear: 1965\n---\n");
-        put("03 Library/Books/Emma.md", "---\ntype: book\nyear: 1815\n---\n");
+        put("02 Library/Books/Dune.md", "---\ntype: book\nyear: 1965\n---\n");
+        put("02 Library/Books/Emma.md", "---\ntype: book\nyear: 1815\n---\n");
         let page = seen(&vault.note("Dashboards/Home.md").unwrap())["blocks"].clone();
         let ours = page[0].to_string();
         assert!(ours.contains("Dune") && !ours.contains("Emma"), "{ours}");
@@ -770,8 +770,8 @@ pub mod tests {
     fn a_changed_note_is_read_again_and_a_deleted_one_goes() {
         let (_folder, vault) = vault();
         assert_eq!(vault.search("lsblk").found.len(), 1);
-        fs::write(vault.folder.join("02 Notes/Linux/Index.md"), "lsblk too\n").unwrap();
-        fs::remove_file(vault.folder.join("02 Notes/Linux/Mounting.md")).unwrap();
+        fs::write(vault.folder.join("03 Notes/Linux/Index.md"), "lsblk too\n").unwrap();
+        fs::remove_file(vault.folder.join("03 Notes/Linux/Mounting.md")).unwrap();
         vault.index.lock().unwrap().at = None;
         assert_eq!(names(&vault.search("lsblk")), ["Index"]);
         assert_eq!(vault.index().find("Drives", ""), None);

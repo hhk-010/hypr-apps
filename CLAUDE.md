@@ -243,7 +243,7 @@ The parts that span several files:
 
 ## rLibrary architecture
 
-- **The vault's records, its rules.** rLibrary shows the notes in `03 Library/` of the vault and follows
+- **The vault's records, its rules.** rLibrary shows the notes in `02 Library/` of the vault and follows
   its `.claude/schema.md`. The records, the shelf and fetching a cover are in `crates/library`, shared with rRemote, which
   only reads them; every change to a note is made here. The crate's `frontmatter.rs` is `records.py` in Rust, quoting and all: `merge` replaces only the
   changed keys where they stand (books, games, movies, series, whose fields are hhk's), `compose` writes the sync's owned

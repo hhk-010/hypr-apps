@@ -897,9 +897,9 @@ mod tests {
     fn with<T>(run: impl FnOnce(Around) -> T) -> T {
         let read = |text: &str| frontmatter::read(text);
         let notes = [
-            ("03 Library/Books/Dune.md", "Dune", read(DUNE)),
-            ("03 Library/Anime/Lion.md", "Lion", read(LION)),
-            ("04 Personal/Plan.md", "Plan", read("year: 2027\n")),
+            ("02 Library/Books/Dune.md", "Dune", read(DUNE)),
+            ("02 Library/Anime/Lion.md", "Lion", read(LION)),
+            ("01 Personal/Plan.md", "Plan", read("year: 2027\n")),
         ];
         let files: Vec<File> = notes.iter().map(|(path, name, properties)| File { path, name, properties }).collect();
         run(Around { files: &files, this: Some(files[2]), today: NaiveDate::from_ymd_opt(2027, 1, 5).unwrap() })
@@ -944,7 +944,7 @@ mod tests {
             ("!missing || nonsense()", "true"),
             ("if(finished, date(finished).year == this.year, false)", "true"),
             ("if(missing, nonsense(), 'no')", "no"),
-            ("file.inFolder(\"03 Library\")", "true"),
+            ("file.inFolder(\"02 Library\")", "true"),
             ("file.inFolder(\"03 Lib\")", "false"),
             ("file.ext + file.basename.slice(0, 2)", "mdDu"),
             ("list(meal).contains(\"lunch\")", "true"),
@@ -975,7 +975,7 @@ mod tests {
 
     #[test]
     fn a_table_is_filtered_sorted_and_summed() {
-        let base = "filters:\n  and:\n    - file.inFolder(\"03 Library\")\n    - not:\n        - type == \"movie\"\nproperties:\n  note.pages:\n    displayName: Long\nviews:\n  - type: table\n    name: All\n    sort:\n      - property: score\n        direction: DESC\n    order: [file.name, score, pages, missing]\n    summaries:\n      score: Average\n";
+        let base = "filters:\n  and:\n    - file.inFolder(\"02 Library\")\n    - not:\n        - type == \"movie\"\nproperties:\n  note.pages:\n    displayName: Long\nviews:\n  - type: table\n    name: All\n    sort:\n      - property: score\n        direction: DESC\n    order: [file.name, score, pages, missing]\n    summaries:\n      score: Average\n";
         let table = show(base, Some("all"));
         let places =
             ["Lion", "9.5", "Dune", "41,200", "9.25"].map(|text| table.find(&format!("\"{text}\"")).expect(text));
@@ -1000,7 +1000,7 @@ mod tests {
             None,
         );
         let cards: serde_json::Value = serde_json::from_str(&cards).unwrap();
-        let dune = json!({"tag": "card", "kind": "cover", "note": "03 Library/Books/Dune.md", "children": ["Dune", "book · Score 9"]});
+        let dune = json!({"tag": "card", "kind": "cover", "note": "02 Library/Books/Dune.md", "children": ["Dune", "book · Score 9"]});
         assert!(holds(&cards, &dune), "{cards}");
         assert!(show("views:\n  - type: list\n    filters: type == \"movie\"\n", None).contains("Nothing yet."));
     }
