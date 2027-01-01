@@ -77,11 +77,6 @@ hhk is still thinking about these (2026-12-31): ask before starting.
 
 - [ ] Add icons to the r apps
 
-## Claude Code
-
-- [x] Run `/doctor prompt-audit` once. Type it in a Claude Code session here: it checks `CLAUDE.md` and the skills for
-  outdated or conflicting instructions.
-
 ## Later: system updates in a window
 
 `system-update` runs yay, then lists the `.pacnew` files and says whether to reboot. A window could show what will
