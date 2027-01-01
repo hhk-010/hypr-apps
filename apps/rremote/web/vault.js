@@ -3,7 +3,9 @@
 
 const hash = (part, asked) => `#vault/${part}?${new URLSearchParams(asked)}`;
 const feed = (part, asked) => `/api/vault/${part}?${new URLSearchParams(asked)}`;
-const noteLink = (path, ...children) => link(hash("note", { path }), ...children);
+// A Base is a page of its own; a link to one may name its view.
+const noteHash = (path, view) => (path.endsWith(".base") ? hash("base", view ? { path, view } : { path }) : hash("note", { path }));
+const noteLink = (path, ...children) => link(noteHash(path), ...children);
 
 function link(to, ...children) {
   const element = make("a", "", ...children);
@@ -36,6 +38,11 @@ const VAULT = {
       const path = asked.get("path") ?? "";
       const name = path.split("/").at(-1).replace(/\.md$/, "");
       return { address: feed("note", { path }), draw: (data) => drawNote(path, data), title: name };
+    },
+    base: (asked) => {
+      const path = asked.get("path") ?? "";
+      const name = path.split("/").at(-1).replace(/\.base$/, "");
+      return { address: feed("base", { path, view: asked.get("view") ?? "" }), draw: (data) => drawBase(path, data), title: name };
     },
     library: (asked) => {
       const all = Object.fromEntries(asked);
@@ -98,6 +105,47 @@ function drawFound({ found, more }) {
 
 const drawFolder = (path, { folders: some, notes }) => [crumbs(path.split("/").slice(0, -1).join("/")), folders(some), rows(notes)];
 
+function drawBase(path, { folder, views, view, blocks }) {
+  const choices = make("p", "views", ...views.map((name) => {
+    const choice = link(noteHash(path, name), name);
+    if (name === view) choice.setAttribute("aria-current", "true");
+    // In place of the last view, so back leaves the Base at once.
+    choice.addEventListener("click", (event) => {
+      event.preventDefault();
+      location.replace(choice.href);
+    });
+    return choice;
+  }));
+  return [crumbs(folder), views.length > 1 ? choices : "", make("article", "", ...blocks.map(build))];
+}
+
+// What is done while cooking is struck out with a tap, on this phone only.
+function forCooking(article) {
+  article.classList.add("recipe");
+  article.addEventListener("click", ({ target }) => {
+    if (!target.closest("a")) target.closest("li")?.classList.toggle("struck");
+  });
+}
+
+const isRecipe = (data) => data?.facts?.some(([key, [value]]) => key === "type" && value === "recipe");
+
+// A recipe is read with wet hands: the screen stays on while one is in view.
+let awake = null;
+async function keepAwake(data) {
+  const wanted = Boolean(isRecipe(data)) && !document.hidden;
+  if (wanted === Boolean(awake)) return;
+  if (!wanted) {
+    awake.then((lock) => lock?.release());
+    awake = null;
+    return;
+  }
+  const mine = navigator.wakeLock?.request("screen").catch(() => null) ?? null;
+  awake = mine;
+  const lock = await mine;
+  // The phone takes it back when the page is out of view.
+  lock?.addEventListener("release", () => awake === mine && (awake = null));
+}
+
 function drawNote(path, { name, folder, facts, cover, blocks }) {
   const drawn = [crumbs(folder)];
   if (cover) drawn.push(picture(path, "cover"));
@@ -108,7 +156,9 @@ function drawNote(path, { name, folder, facts, cover, blocks }) {
   const pieces = blocks.map(build);
   // Most notes open with their name, which the page's heading says already.
   if (pieces[0]?.tagName === "H2" && pieces[0].textContent === name) pieces.shift();
-  drawn.push(make("article", "", ...pieces));
+  const article = make("article", "", ...pieces);
+  if (isRecipe({ facts })) forCooking(article);
+  drawn.push(article);
   return drawn;
 }
 
@@ -159,7 +209,7 @@ function build(node) {
   }
   switch (tag) {
     case "a": {
-      if (node.note) return noteLink(node.note, ...inside());
+      if (node.note) return link(noteHash(node.note, kind), ...inside());
       const element = link(node.href, ...inside());
       element.target = "_blank";
       element.rel = "noopener";
@@ -180,12 +230,50 @@ function build(node) {
     // Wide ones scroll on their own, not the page.
     case "table": return make("div", "wide", make("table", "", ...inside()));
     case "pre": return make("pre", "", ...inside());
-    case "math": return make("pre", "", ...inside());
+    case "c": return make("span", `code-${kind}`, ...inside());
+    case "count": return make("p", "muted", ...inside());
+    case "maths": return maths(children[0]);
+    // At its own size, as a wide one shrunk to a phone cannot be read.
+    case "diagram": return make("div", "wide diagram", drawing(children[0]));
+    case "bars": return bars(children.map(({ children: [name], kind: value }) => ({ name, value: Number(value), says: Number(value).toLocaleString() })), kind);
+    case "embedded": return make("div", "embedded", ...inside());
+    case "here": {
+      const button = make("button", "here", ...inside());
+      button.type = "button";
+      button.addEventListener("click", () => {
+        const headings = [...document.querySelectorAll("article :is(h2, h3, h4, h5, h6)")];
+        headings.find((heading) => heading.textContent.trim().toLowerCase() === kind.toLowerCase())?.scrollIntoView({ behavior: "smooth" });
+      });
+      return button;
+    }
+    case "cards": return make("ul", "covers", ...children.map(({ note, kind: cover, children: [name, about] }) =>
+      make("li", "", noteLink(note,
+        make("span", "art", make("span", "", name), cover ? picture(note, "") : null),
+        make("strong", "", name),
+        make("span", "muted", about)))));
     case "callout": return make("blockquote", `callout ${kind}`, ...inside());
     case "title": return make("p", "callout-title", ...inside());
     case "svg": return drawing(children[0]);
     default: return make("span", "", ...inside());
   }
+}
+
+// MathML made anew from the names it may have, so nothing else comes with it.
+const MATHS = new Set("math mrow mi mn mo mtext mspace msup msub msubsup mfrac msqrt mroot munder mover munderover mtable mtr mtd mstyle mpadded mphantom menclose merror".split(" "));
+const ITS = new Set("display displaystyle scriptlevel stretchy symmetric fence separator form lspace rspace width height depth voffset linethickness accent accentunder mathvariant minsize maxsize movablelimits largeop columnspan rowspan dir".split(" "));
+
+function maths(source) {
+  const copy = (from) => {
+    if (from.nodeType === Node.TEXT_NODE) return from.data;
+    if (!MATHS.has(from.localName)) return from.textContent;
+    const to = document.createElementNS("http://www.w3.org/1998/Math/MathML", from.localName);
+    for (const { name, value } of from.attributes) if (ITS.has(name)) to.setAttribute(name, value);
+    to.append(...[...from.childNodes].map(copy));
+    return to;
+  };
+  const found = new DOMParser().parseFromString(source, "text/html").querySelector("math");
+  if (!found) return source;
+  return found.getAttribute("display") === "block" ? make("div", "wide maths", copy(found)) : copy(found);
 }
 
 // As a picture, a drawing runs no script and asks for nothing. It then stands

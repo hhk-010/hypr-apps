@@ -1,0 +1,298 @@
+// The day: habits to tick, money to log, and the ways to the dashboards and
+// the recipes. Loaded before app.js, whose helpers it uses once something is
+// drawn. What is written goes to the vault's own scripts (keeper.rs), which
+// also work out every sum and streak shown here.
+
+const TODAY = {
+  title: "Today",
+  parts: {
+    "": () => ({ address: "/api/vault/today", draw: drawDay }),
+    money: (asked) => {
+      const month = asked.get("month");
+      return { address: month ? `/api/vault/money?${new URLSearchParams({ month })}` : "/api/vault/money", draw: drawMoney, title: "Money" };
+    },
+    habits: () => ({ address: "/api/vault/habits", draw: drawHabits, title: "Habits" }),
+  },
+};
+
+const CURRENCIES = { IQD: "IQD", USD: "USD" };
+const two = (number) => String(number).padStart(2, "0");
+// By this phone's clock: near midnight, UTC has another day.
+const isoDay = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+const ofDay = (day) => new Date(`${day}T12:00`);
+const spoken = (day, options = { weekday: "short", day: "numeric", month: "short" }) => ofDay(day).toLocaleDateString([], options);
+const counted = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+
+// One thing to change, sent once: the number tells a second try of the same from a new one.
+const change = (id, what) => tell("/api/vault/change", { id, ...what });
+
+// A button that makes a change, and then the page as it is after it.
+function changer(className, says, what) {
+  const button = make("button", className, says);
+  button.type = "button";
+  const id = crypto.randomUUID();
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    refused = null;
+    try {
+      await change(id, what);
+    } catch (error) {
+      refused = `That was not saved: ${error.message}`;
+    }
+    ask();
+  });
+  return button;
+}
+
+// The same for what is not easily put back: the first tap only asks.
+function carefully(className, says, sure, what) {
+  const button = make("button", className, says);
+  button.type = "button";
+  button.addEventListener("click", () => {
+    const really = changer(`${className} sure`, sure, what);
+    button.replaceWith(really);
+    really.focus();
+    setTimeout(() => really.disabled || really.replaceWith(button), 4000);
+  });
+  return button;
+}
+
+// Fields by name, and what they make. While something is typed in one, the
+// page is not drawn anew, which would empty it.
+function form(says, fields, what) {
+  const warning = make("p", "warning-line");
+  warning.setAttribute("role", "alert");
+  const button = make("button", "main", says);
+  const all = make("form", "entry", ...Object.values(fields).map(({ whole }) => whole), button, warning);
+  const values = () => Object.fromEntries(Object.entries(fields).map(([name, { value }]) => [name, value()]));
+  let id = crypto.randomUUID();
+  all.addEventListener("input", () => {
+    holding = true;
+    id = crypto.randomUUID();
+  });
+  all.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    warning.textContent = "";
+    try {
+      await change(id, what(values()));
+    } catch (error) {
+      const lost = ["TimeoutError", "TypeError"].includes(error.name);
+      // Tapped again unchanged it has the same number, so it is not counted twice.
+      warning.textContent = lost ? "Your PC did not answer. Try again: it is saved only once." : error.message;
+      button.disabled = false;
+      return;
+    }
+    if (!all.isConnected) return;
+    document.activeElement?.blur();
+    holding = false;
+    ask();
+  });
+  return all;
+}
+
+function field(name, control, className = "") {
+  const whole = make("label", className, make("span", "", name), control);
+  return { whole, value: () => control.value };
+}
+
+function text(name, options = {}, className) {
+  const input = make("input");
+  Object.assign(input, { type: "text", autocomplete: "off", maxLength: 200, ...options });
+  input.dir = "auto";
+  return field(name, input, className);
+}
+
+const amount = () => text("Amount", { inputMode: "decimal", required: true, pattern: "[0-9][0-9,]*(\\.[0-9]+)?", title: "Digits only" });
+
+function dayField() {
+  const input = make("input");
+  const today = isoDay(new Date());
+  Object.assign(input, { type: "date", value: today, max: today, required: true });
+  return field("Day", input);
+}
+
+function choice(name, options, className) {
+  const select = make("select", "", ...Object.entries(options).map(([value, says]) => new Option(says, value)));
+  return field(name, select, className);
+}
+
+const named = (names) => Object.fromEntries(names.map((name) => [name, capital(name)]));
+
+function expenseForm(categories) {
+  const fields = {
+    amount: amount(),
+    currency: choice("Currency", CURRENCIES),
+    category: choice("Category", named(categories)),
+    day: dayField(),
+    note: text("Note", {}, "across"),
+  };
+  return form("Add expense", fields, (values) => ({ change: "expense", ...values }));
+}
+
+function savingsForm(who) {
+  const fields = {
+    amount: amount(),
+    currency: choice("Currency", CURRENCIES),
+    kind: choice("This is", { added: "Added", taken: "Taken out", counted: "The whole balance" }),
+    who: choice("Whose", Object.fromEntries(who.map((name) => [name, name]))),
+    day: dayField(),
+    note: text("Note"),
+  };
+  return form("Save", fields, (values) => ({ change: "savings", ...values }));
+}
+
+// One closed until it is wanted, which a new drawing leaves as it was.
+const unfolded = new Set();
+function fold(says, ...inside) {
+  const whole = make("details", "", make("summary", "", says), ...inside);
+  whole.open = unfolded.has(says);
+  whole.addEventListener("toggle", () => (whole.open ? unfolded.add(says) : unfolded.delete(says)));
+  return whole;
+}
+
+const way = (to, name, says) => make("li", "whole", link(to, make("strong", "", name), says ? make("span", "muted", says) : null));
+const sums = ({ total }) => Object.entries(total).filter(([currency, sum]) => sum !== "0" || currency === "IQD").map(([currency, sum]) => `${sum} ${currency}`);
+
+function drawDay({ habits, money, dashboards, recipes }) {
+  const drawn = [];
+  const active = habits?.habits.filter((habit) => habit.status === "active") ?? [];
+  if (habits) {
+    drawn.push(make("h2", "", "Habits"));
+    drawn.push(active.length
+      ? make("ul", "", ...active.map((habit) => drawTick(habit)))
+      : make("p", "muted", "None yet."));
+    drawn.push(make("ul", "rows", way("#today/habits", active.length ? "All habits" : "Add a habit", active.length ? "Past days, pauses and new ones" : null)));
+  }
+  if (money) {
+    drawn.push(
+      make("h2", "", "Money"),
+      make("p", "sum", ...sums(money).map((sum) => make("strong", "", sum)), make("span", "muted", "spent this month")),
+      expenseForm(money.categories),
+      make("ul", "rows", way("#today/money", "Spending and savings", money.worth ? `${money.worth} IQD saved` : null)));
+  }
+  const ways = dashboards.map(({ note, name }) => make("li", "whole", noteLink(note, make("strong", "", name), make("span", "muted", "Dashboard"))));
+  if (recipes) ways.push(make("li", "whole", noteLink(recipes, make("strong", "", "Recipes"))));
+  if (ways.length) drawn.push(make("h2", "", "Open"), make("ul", "rows", ...ways));
+  return drawn;
+}
+
+// How it goes, in words: streaks are days, or weeks for one with so many a week.
+function going({ kind, unit, streak, best, times, week, month, of, total }) {
+  if (kind === "quit") return [`${counted(streak, "day")} without`, `best ${best}`, total ? counted(total, "slip") : null];
+  const now = streak ? `${counted(streak, unit)} in a row` : null;
+  return [times ? `${week} of ${times} this week` : null, now, best > streak ? `best ${best}` : null, of >= 7 ? `${month} of the last ${of} days` : null];
+}
+
+const says = (habit) => going(habit).filter(Boolean).join(" · ");
+
+function drawTick(habit) {
+  const today = isoDay(new Date());
+  const on = habit.days.includes(today);
+  const quit = habit.kind === "quit";
+  const what = { change: "mark", name: habit.name, day: today, on: !on };
+  const button = quit
+    ? on ? changer("plain", "Undo slip", what) : carefully("plain", "I slipped", "Log a slip?", what)
+    : changer("tick", "", what);
+  if (!quit) {
+    button.setAttribute("aria-pressed", on);
+    button.setAttribute("aria-label", `${habit.name} done today`);
+  }
+  return make("li", "habit", make("div", "", plain("strong", habit.name), make("p", "muted", says(habit))), button);
+}
+
+const WEEKS = 5;
+
+// The last weeks, from Saturday as the vault's are, each day a button.
+function calendar(habit) {
+  const now = ofDay(isoDay(new Date()));
+  const start = new Date(now);
+  start.setDate(now.getDate() - ((now.getDay() + 1) % 7) - 7 * (WEEKS - 1));
+  const days = new Set(habit.days);
+  const cells = Array.from({ length: 7 * WEEKS }, (_, at) => {
+    const date = new Date(start);
+    date.setDate(start.getDate() + at);
+    const day = isoDay(date);
+    if (date > now) return make("span");
+    const on = days.has(day);
+    const cell = changer(on ? "on" : "", String(date.getDate()), { change: "mark", name: habit.name, day, on: !on });
+    cell.setAttribute("aria-pressed", on);
+    cell.setAttribute("aria-label", `${spoken(day)}, ${habit.kind === "quit" ? "slipped" : "done"}`);
+    return cell;
+  });
+  const names = Array.from({ length: 7 }, (_, at) => {
+    const date = new Date(start);
+    date.setDate(start.getDate() + at);
+    return make("span", "muted", date.toLocaleDateString([], { weekday: "narrow" }));
+  });
+  return make("div", `calendar ${habit.kind}`, ...names, ...cells);
+}
+
+function drawHabits({ habits }) {
+  const way = { active: [["Pause", "paused"], ["Drop", "dropped"]], paused: [["Resume", "active"], ["Drop", "dropped"]], dropped: [["Resume", "active"]] };
+  const drawn = habits.map((habit) => make("section", `habit-card ${habit.status}`,
+    make("h3", "", noteLink(habit.note, habit.name), habit.status === "active" ? null : make("span", "muted", capital(habit.status))),
+    make("p", "muted", says(habit)),
+    habit.status === "active" ? calendar(habit) : null,
+    make("p", "pair", ...(way[habit.status] ?? []).map(([name, status]) => changer("", name, { change: "habit_status", name: habit.name, status })))));
+  // Not plain numbers, which an object puts before its other keys.
+  const often = { daily: "Every day", ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((times) => [`week-${times}`, `${counted(times, "day")} a week`])), quit: "Never: I am stopping it" };
+  const fields = { name: text("Habit", { required: true, maxLength: 60 }, "across"), often: choice("How often", often, "across") };
+  const add = form("Add habit", fields, ({ name, often }) => ({
+    change: "new_habit", name, quit: often === "quit", times: Number(often.split("-")[1]) || null,
+  }));
+  return [
+    make("p", "crumbs", link("#today", "‹ Today")),
+    habits.some((habit) => habit.kind === "quit") ? make("p", "muted", "For one you are stopping, mark only the days you slipped.") : null,
+    ...drawn,
+    make("h2", "", "New habit"),
+    add,
+  ].filter(Boolean);
+}
+
+// One series, each bar with its name and its value: nothing is left to guess from a length.
+function bars(rows, unit) {
+  const most = Math.max(...rows.map(({ value }) => value ?? 0), 0);
+  return make("figure", "bars",
+    unit ? make("figcaption", "muted", unit) : null,
+    ...rows.map(({ name, value, says }) =>
+      make("div", "", make("p", "", make("span", "", name), make("strong", "", says)), bar(most ? (value ?? 0) / most : 0))));
+}
+
+function drawMoney({ month, months, by, days, errors, categories, who, balances, worth, rate, savings, history, total }) {
+  const all = [...new Set([...months, isoDay(new Date()).slice(0, 7), month])].sort().reverse();
+  const select = make("select", "", ...all.map((name) => new Option(spoken(`${name}-01`, { month: "long", year: "numeric" }), name, false, name === month)));
+  select.setAttribute("aria-label", "Month");
+  select.addEventListener("change", () => location.replace(`#today/money?${new URLSearchParams({ month: select.value })}`));
+  const line = (day, { line: written, amount, currency, category, note }) => make("li", "spent",
+    make("div", "", plain("strong", note || capital(category)), make("p", "muted", note ? capital(category) : "")),
+    make("span", "", `${amount} ${currency}`),
+    carefully("plain", "Remove", "Really?", { change: "remove_expense", day, line: written }));
+  const past = (key, rows) => rows.map((row) => ({ name: row.label, value: row[key], says: row[`${key}_shown`] || "–" }));
+  return [
+    make("p", "crumbs", link("#today", "‹ Today")),
+    select,
+    errors.length ? make("p", "warning-line", `These lines cannot be read, and are in no sum: ${errors.join("; ")}`) : null,
+    make("p", "sum", ...sums({ total }).map((sum) => make("strong", "", sum)), make("span", "muted", "spent")),
+    fold("Add an expense", expenseForm(categories)),
+    ...Object.keys(CURRENCIES).flatMap((currency) => {
+      const some = by.filter((one) => one.currency === currency).toSorted((a, b) => b.amount - a.amount);
+      return some.length ? [make("h2", "", `By category, ${currency}`), bars(some.map(({ category, amount, shown: says }) => ({ name: capital(category), value: amount, says })))] : [];
+    }),
+    ...(days.length ? [make("h2", "", "Day by day")] : []),
+    ...days.map(({ day, lines }) => make("section", "", make("h3", "day", spoken(day)), make("ul", "", ...lines.map((one) => line(day, one))))),
+    make("h2", "", "Savings"),
+    worth ? make("p", "sum", make("strong", "", `${worth} IQD`), make("span", "muted", `together, at ${rate.shown} IQD for a dollar (${spoken(rate.day)})`)) : null,
+    make("dl", "facts", ...balances.flatMap(({ who: whose, currency, shown: says }) => [make("dt", "", whose), make("dd", "", `${says} ${currency}`)])),
+    fold("Change the savings", savingsForm(who)),
+    savings.length ? fold("Every change", make("ul", "", ...savings.map((row) => make("li", "spent",
+      make("div", "", make("strong", "", `${row.who}, ${row.kind}`), plain("p", [spoken(row.day), row.note].filter(Boolean).join(" · "))),
+      make("span", "", `${row.change || row.balance} ${row.currency}`))))) : null,
+    make("h2", "", "Over time, in IQD, up to today"),
+    fold("Savings by month", bars(past("saved", history.month))),
+    fold("Savings by week", bars(past("saved", history.week))),
+    fold("Spending by month", bars(past("spent", history.month))),
+    fold("Spending by week", bars(past("spent", history.week))),
+  ].filter(Boolean);
+}

@@ -12,6 +12,7 @@ const ALL = {
   now: { title: "Now", address: "/api/now", every: 3000, draw: drawNow },
   servers: { title: "Servers", address: "/api/servers", every: 6000, draw: drawServers },
   projects: { title: "Projects", address: "/api/projects", every: 10000, draw: drawProjects },
+  today: TODAY,
   vault: VAULT,
   pc: { title: "PC", address: "/api/pc", every: 3000, draw: drawPc },
 };
@@ -170,6 +171,7 @@ function draw() {
     if (link.hash === `#${name}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  keepAwake(seen?.data);
   $("view").replaceChildren(...(seen ? drawn(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
   $("fresh").textContent = seen && problem ? `As of ${seen.at.toLocaleTimeString([], { timeStyle: "short" })}` : "";
   const says = refused ?? problem ?? seen?.data.problem;
@@ -274,10 +276,10 @@ document.addEventListener("visibilitychange", () => (document.hidden ? clearTime
 
 const bytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 
-async function tell(address, subscription) {
+async function tell(address, what) {
   const answer = await fetch(address, {
     method: "POST",
-    body: JSON.stringify(subscription),
+    body: JSON.stringify(what),
     signal: AbortSignal.timeout(LONGEST),
   });
   if (!answer.ok) throw new Error(await answer.text());

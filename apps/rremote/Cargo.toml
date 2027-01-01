@@ -14,18 +14,24 @@ path = "src/main.rs"
 agents = { path = "../../crates/agents" }
 # The keys and messages of web push are written in base64.
 base64 = "0.23.1"
-# When a limit resets, in local time.
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# When a limit resets, in local time, and the days the page names.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std"] }
 # How full the disks are, as rToday counts it.
 disks = { path = "../../crates/disks" }
+# `replace` in a Base's formulas, whose patterns look ahead.
+fancy-regex = "0.22.0"
 # The library's covers, sent smaller than they are kept.
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 # The library's records and covers, as rLibrary reads them.
 library = { path = "../../crates/library" }
+# Notes' diagrams as SVG, without a browser or Node.
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 # Links in notes, and what the page asks for, are written with %20 and the like.
 percent-encoding = "2.3.2"
 # The vault's notes: Markdown with Obsidian's [[links]].
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# Notes' maths as MathML, which browsers draw themselves.
+pulldown-latex = "0.8.0"
 # Every repository's git state, read as rProjects and rToday read it.
 projects = { path = "../../crates/projects" }
 # Web push's cryptography: rustls' own provider here, so nothing new to build.
@@ -35,13 +41,20 @@ ring = "0.17.14"
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# The vault's .base files are YAML.
+serde-saphyr = "3.2.0"
 # The servers and downloads, asked as rServers asks them.
 servers = { path = "../../crates/servers" }
 # Reading config.toml, shared with the other apps.
 settings = { path = "../../crates/settings" }
+# The colours of code in notes, with bat's languages: syntect's own lack
+# PowerShell, Dart and TOML. On Oniguruma, as the pure Rust patterns leave
+# PowerShell out.
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-onig"] }
 # Plain HTTP on 127.0.0.1 only: Tailscale Serve puts HTTPS in front of it.
 # Threads, not an async runtime, since one or two phones ask it.
 tiny_http = { version = "0.12.0", default-features = false }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-onig"] }
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
 [dev-dependencies]

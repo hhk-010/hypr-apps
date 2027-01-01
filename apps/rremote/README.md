@@ -10,6 +10,8 @@ home screen like an app:
 - **Projects**: every repository rProjects lists, with its branch, its uncommitted
   and unpushed work, how far it is behind and its last commit, the ones with work
   first. Nothing is fetched, so this is as the PC last saw the remotes.
+- **Today**: [habits](#habits-and-money) to tick, an expense to add, what this month
+  has cost, and the ways to the savings, the dashboards and the recipes.
 - **Vault**: the Obsidian vault, to read. The notes `todo.md` lists as unread, a
   search over names and text, and every note by folder with working `[[links]]`.
   The library is there as rLibrary shows it: covers by kind, status and sort.
@@ -19,7 +21,7 @@ home screen like an app:
 The bell at the top turns on notifications for that phone: it buzzes when a
 session has waited for you for 30 seconds, and when a download finishes.
 
-Beyond the bell and the switches it only shows things. While the page is in view it asks again every few seconds, and out of view it asks nothing.
+Beyond the bell, the switches, and habits and money it only shows things. While the page is in view it asks again every few seconds, and out of view it asks nothing.
 If the PC does not answer, the page still opens, says so, and shows what it last
 heard, with the time.
 
@@ -37,8 +39,8 @@ A browser on this PC can open <http://localhost:7710> as well.
 
 `guests.logins` in the config names people who may open the page too. They get two
 pages, **Servers** and **Library**, and rRemote refuses them everything else: the
-sessions, the projects, the notes behind the covers, the PC page, its switches and
-the bell. They can change nothing.
+sessions, the projects, the Today page, the notes behind the covers, the PC page, its
+switches and the bell. They can change nothing.
 
 Each guest needs a Tailscale account and this PC shared with it (admin console →
 Machines → Share). First limit what they reach on the PC under Access controls, as
@@ -65,10 +67,34 @@ On an iPhone the page has to be on the home screen first.
 ## The vault
 
 Every note outside hidden folders (`.obsidian`, `.claude`, `.git`) can be read, the
-personal ones included; notes cannot be changed from here. Tables, callouts,
-highlights, checkboxes and SVG drawings are drawn. Mathematics and diagrams
-written as code stay as they are written, and a Base, a canvas, a PDF or a picture
-file is only named, since those need the PC.
+personal ones included. Tables, callouts, highlights, checkboxes, SVG drawings,
+Mermaid diagrams, LaTeX and the colours of code are drawn, and so is a note, or a
+part of one, that another embeds. ABC notation stays as it is written, and a
+canvas, a PDF or a picture file is only named, since those need the PC.
+
+Obsidian's Bases are drawn from their own files, as tables, cards and lists, each
+with its views along the top, and so are those that a note embeds: a dashboard
+changed in Obsidian is changed here. A board is shown as a table for each column.
+A Base that uses something `src/bases.rs` does not know says that it can only be
+seen in Obsidian.
+
+A recipe keeps the screen on while it is in view, and a tap strikes out an
+ingredient or a step, on that phone only.
+
+## Habits and money
+
+The Today page and the two behind it are the only ones that write in the vault:
+
+- **Habits**: one to do, daily or so many days a week, or one to stop, where only
+  the slips are marked. Each has its streak, its best, and its last five weeks to
+  correct; it can be paused, dropped and taken up again.
+- **Money**: a month's expenses by category and day, to add to or take a line
+  from, and the savings, to add to, take from or count anew.
+
+rRemote runs the vault's own scripts for this, `expenses.py` and `habits.py` in
+its `.claude/scripts`, with `python3`. They check what is typed, write the notes
+and work out every sum. A vault without them has the rest of the page. If the PC
+does not answer, tapping the button again saves the same thing only once.
 
 ## The switches
 
@@ -148,10 +174,13 @@ listen on another port and tells no real phone.
 | `src/notify.rs` | The thread that looks for news and sends it |
 | `src/push.rs` | Web push: the encryption, the signature, and the push services it may call |
 | `src/devices.rs` | The phones whose bell is on, in `push.json` |
-| `src/vault.rs` | The vault's notes, links, search and library, read again when they change |
+| `src/vault.rs` | The vault's notes, links, search, Bases and library, read again when they change |
+| `src/bases.rs` | Obsidian's Bases: their filters, formulas, views and sums |
+| `src/keeper.rs` | What the phone writes in the vault, each change one run of the vault's own script |
 | `src/markdown.rs` | A note as pieces the page builds, never as HTML |
+| `src/drawn.rs` | Diagrams as SVG, maths as MathML, and the colours of code |
 | `src/config.rs`, `src/paths.rs` | The config, and where the files are, both through `crates/settings` |
-| `web/app.js`, `web/vault.js`, `web/pc.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
+| `web/app.js`, `web/vault.js`, `web/day.js`, `web/pc.js`, `web/style.css`, `web/index.html` | The page: plain JavaScript and CSS, no build step |
 | `web/worker.js` | Shows the notifications. Keeps the page's files on the phone, never what the PC said |
 
 `icon-192.png` and `icon-512.png` are drawn from `icon.svg`:
@@ -165,4 +194,5 @@ internet and as a web page elsewhere would. A recorder stands in for the push
 service, and the encryption is held to the example in its standard (RFC 8291).
 To look at the page, run
 `RREMOTE_HOME=/tmp/rremote cargo run -p rremote` with another port in that
-folder's `config.toml`, and open it in a browser at a phone's size.
+folder's `config.toml`, and open it in a browser at a phone's size. Give it a copy of
+the vault in `vault.folder` too, as the Today page writes in it.

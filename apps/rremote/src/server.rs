@@ -1,7 +1,7 @@
 //! The HTTP side: each request through the door (`access`), then the page's
 //! files, which are part of the program, or a feed. What a page can change is
-//! whether its phone gets notifications (`/api/push`) and the switches listed in
-//! `switches`, each a POST that only rRemote's own page may send. A guest gets
+//! whether its phone gets notifications (`/api/push`), the switches listed in
+//! `switches`, and the expenses, savings and habits in `keeper`, each a POST that only rRemote's own page may send. A guest gets
 //! only what `is_for_guests` lists.
 
 use std::io::{Cursor, Read};
@@ -14,12 +14,13 @@ use tiny_http::{Header, Method, Request, Response, StatusCode};
 use crate::access::{self, Door, Sender, Who};
 use crate::devices::Devices;
 use crate::feed;
+use crate::keeper::{Asked, Keeper};
 use crate::news::Notice;
 use crate::notify::{self, Post};
 use crate::pc::{Pc, Watcher};
 use crate::push::Subscription;
 use crate::switches::{self, Switches};
-use crate::vault::Vault;
+use crate::vault::{Vault, Ways};
 
 /// Requests answered at once. Asking the servers can take a few seconds, as
 /// can a screen of covers not fetched before, and the sessions must not wait
@@ -38,10 +39,11 @@ const POLICY: &str =
 type Reply = Response<Cursor<Vec<u8>>>;
 
 /// The page's files: address, type, contents.
-const FILES: [(&str, &str, &[u8]); 10] = [
+const FILES: [(&str, &str, &[u8]); 11] = [
     ("/", "text/html; charset=utf-8", include_bytes!("../web/index.html")),
     ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app.js")),
     ("/vault.js", "text/javascript; charset=utf-8", include_bytes!("../web/vault.js")),
+    ("/day.js", "text/javascript; charset=utf-8", include_bytes!("../web/day.js")),
     ("/pc.js", "text/javascript; charset=utf-8", include_bytes!("../web/pc.js")),
     ("/style.css", "text/css; charset=utf-8", include_bytes!("../web/style.css")),
     ("/worker.js", "text/javascript; charset=utf-8", include_bytes!("../web/worker.js")),
@@ -57,6 +59,7 @@ pub struct Remote {
     pub servers: feed::Servers,
     pub projects: feed::Projects,
     pub vault: Vault,
+    pub keeper: Keeper,
     pub pc: Watcher,
     pub switches: Switches,
     pub devices: Devices,
@@ -75,6 +78,16 @@ struct Here {
     #[serde(flatten)]
     pc: Pc,
     switches: switches::State,
+}
+
+/// The Today page. Without one of the two scripts the rest still shows.
+#[derive(serde::Serialize)]
+struct Day {
+    habits: Option<serde_json::Value>,
+    money: Option<serde_json::Value>,
+    problem: Option<String>,
+    #[serde(flatten)]
+    ways: Ways,
 }
 
 /// A phone whose bell was turned off.
@@ -128,6 +141,11 @@ impl Remote {
             (Method::Post, "/api/pc/switch") => {
                 done(read(request).and_then(|change| self.switches.set(change).map_err(|problem| (500, problem))))
             }
+            (Method::Post, "/api/vault/change") => {
+                let result = read::<Asked>(request).and_then(|asked| self.keeper.make(asked));
+                self.vault.forget();
+                done(result)
+            }
             _ => text(405, "rRemote only shows this."),
         }
     }
@@ -147,6 +165,13 @@ impl Remote {
         Ok(())
     }
 
+    fn day(&self) -> Day {
+        let (habits, money) = (self.keeper.habits(), self.keeper.money(""));
+        let problem = [&habits, &money].into_iter().filter_map(|read| read.as_ref().err().cloned()).collect::<Vec<_>>();
+        let problem = (!problem.is_empty()).then(|| problem.join(" "));
+        Day { habits: habits.ok(), money: money.ok(), problem, ways: self.vault.ways() }
+    }
+
     fn show(&self, path: &str, query: &Query) -> Reply {
         match path {
             "/api/push" => json(&Push { key: self.devices.signer.public_key() }),
@@ -158,6 +183,10 @@ impl Remote {
             "/api/vault/find" => json(&self.vault.search(query.get("q"))),
             "/api/vault/folder" => found(self.vault.folder(query.get("path"))),
             "/api/vault/note" => found(self.vault.note(query.get("path"))),
+            "/api/vault/base" => found(self.vault.base(query.get("path"), query.get("view"))),
+            "/api/vault/today" => json(&self.day()),
+            "/api/vault/money" => scripted(self.keeper.money(query.get("month"))),
+            "/api/vault/habits" => scripted(self.keeper.habits()),
             "/api/vault/library" => {
                 json(&self.vault.library(query.get("kind"), query.get("status"), query.get("sort"), query.get("q")))
             }
@@ -220,6 +249,11 @@ fn found(value: Option<impl serde::Serialize>) -> Reply {
         Some(value) => json(&value),
         None => text(404, "The vault has no such note any more."),
     }
+}
+
+/// What a script of the vault says, or why it says nothing.
+fn scripted(value: Result<serde_json::Value, String>) -> Reply {
+    value.map_or_else(|problem| text(422, &problem), |value| json(&value))
 }
 
 fn sender(request: &Request) -> Sender {
@@ -291,6 +325,7 @@ mod tests {
     use fake_server::script;
 
     use super::*;
+    use crate::keeper::tests::asked;
     use crate::notify::tests::{Recorder, remote};
     use crate::push::tests::phone;
     use crate::switches::tests::log;
@@ -359,6 +394,10 @@ mod tests {
             "/api/pc",
             "/api/vault/home",
             "/api/vault/find?q=a",
+            "/api/vault/today",
+            "/api/vault/money",
+            "/api/vault/habits",
+            "/api/vault/base?path=a",
             "/nothing",
         ] {
             for headers in [
@@ -472,6 +511,24 @@ mod tests {
         assert!(status == 200 && answer.contains(r#""do_not_disturb":true"#), "{answer}");
     }
 
+    const LUNCH: &str = r#"{"id": "a", "change": "expense", "day": "2027-01-01", "amount": "12000", "currency": "IQD", "category": "food", "note": "lunch"}"#;
+
+    #[test]
+    fn only_my_own_page_writes_in_the_vault() {
+        let (folder, port) = start();
+        for headers in [PHONE.to_owned(), format!("{PHONE}Origin: https://evil.example\r\n")] {
+            assert_eq!(post(port, "/api/vault/change", &headers, LUNCH).0, 403, "{headers}");
+        }
+        assert_eq!(asked(folder.path()), Vec::<String>::new());
+        let page = format!("{PHONE}Origin: https://pc.tail1.ts.net\r\n");
+        assert_eq!(post(port, "/api/vault/change", &page, LUNCH).0, 204);
+        assert_eq!(asked(folder.path()), ["expenses.py|add|2027-01-01|12000 food lunch"]);
+        let (status, day) = ask(port, "GET", "/api/vault/today", PHONE);
+        assert!(status == 200 && day.contains(r#""habits":{"from":"habits.py"}"#), "{day}");
+        assert_eq!(ask(port, "GET", "/api/vault/money?month=2027-01", PHONE).0, 200);
+        assert_eq!(ask(port, "GET", "/api/vault/money?month=--help", PHONE).0, 422);
+    }
+
     #[test]
     fn a_guest_sees_the_servers_and_the_library_and_nothing_else() {
         let recorder = Recorder::answering(201);
@@ -498,6 +555,10 @@ mod tests {
             "/api/vault/note?path=Diary.md",
             "/api/vault/note?path=03+Library%2FBooks%2FDune.md",
             "/api/vault/library/../note?path=Diary.md",
+            "/api/vault/today",
+            "/api/vault/money",
+            "/api/vault/habits",
+            "/api/vault/base?path=04+Personal%2FPersonal.base",
             "/api/added/later",
         ] {
             let (status, answer) = ask(port, "GET", path, &guest);
@@ -508,6 +569,8 @@ mod tests {
         let page = format!("{guest}Origin: https://pc.tail1.ts.net\r\n");
         assert_eq!(post(port, "/api/pc/switch", &page, r#"{"switch": "caffeine", "to": "on"}"#).0, 403);
         assert_eq!(post(port, "/api/push", &page, &subscription()).0, 403);
+        assert_eq!(post(port, "/api/vault/change", &page, LUNCH).0, 403);
+        assert_eq!(asked(folder.path()), Vec::<String>::new());
         assert_eq!((log(folder.path()), remote.devices.phones().len(), recorder.sent()), (Vec::new(), 0, 0));
     }
 

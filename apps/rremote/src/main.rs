@@ -1,13 +1,17 @@
 //! rRemote: this PC on your phone. It serves one page, which the phone keeps
 //! on its home screen, with Claude Code's sessions and limits and the servers
 //! with their downloads, and tells the phone when a session waits or a download
-//! finishes. It listens on 127.0.0.1 only; Tailscale Serve brings
+//! finishes. It shows the Obsidian vault as well, and logs habits and money in
+//! it. It listens on 127.0.0.1 only; Tailscale Serve brings
 //! the phone's requests there, and `access` lets in nobody but this PC's owner.
 
 mod access;
+mod bases;
 mod config;
 mod devices;
+mod drawn;
 mod feed;
+mod keeper;
 mod markdown;
 mod news;
 mod notify;
@@ -71,6 +75,7 @@ fn serve() -> ExitCode {
         state_file: paths::agents_state_file(&config.agents.state_file),
         servers: feed::Servers::new(paths::servers_config_file()),
         projects: feed::Projects::new(paths::projects_config_file()),
+        keeper: keeper::Keeper::new("python3".into(), &settings::expand(&config.vault.folder)),
         vault: vault::Vault::new(settings::expand(&config.vault.folder), paths::covers_folder()),
         pc: pc::here(),
         switches: switches::Switches::new(switches::Programs::default()),

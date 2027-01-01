@@ -17,7 +17,7 @@ still expect that setup: a certain Obsidian vault, media stack or dotfiles.
 | [rServers](apps/rservers/)   | media-stack's status | The servers, Moonshine and the download stack       |
 | [rProjects](apps/rprojects/) | tmux-sessionizer     | Every project's git state and Claude Code sessions  |
 | [rWalls](apps/rwalls/)       | The wallhaven plugin | Wallpapers from the folder and Wallhaven, cropped   |
-| [rRemote](apps/rremote/)     | Walking to the PC    | Claude Code's sessions, the servers and the vault on your phone |
+| [rRemote](apps/rremote/)     | Walking to the PC    | Claude Code's sessions, the servers, the vault, habits and money on your phone |
 | [rMatrix](apps/rmatrix/)     | cmatrix              | The Matrix's falling characters, in the terminal    |
 | [rToday](apps/rtoday/)       | Opening them in turn | Tasks, sessions, projects, servers and disks on one screen |
 

@@ -1,10 +1,13 @@
 //! A note as pieces the page can build: a tree of plain tags and texts, which
 //! `app.js` makes elements of. Nothing in a note reaches the page as HTML, so
 //! whatever a note quotes from the web is only ever read, never run. Pure: who
-//! asks says where a `[[link]]` leads.
+//! asks says where a `[[link]]` leads and what an embed holds. Diagrams, maths
+//! and the colours of code are worked out in `drawn`.
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd, TextMergeStream};
 use serde::Serialize;
+
+use crate::drawn;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -31,21 +34,58 @@ pub struct Element {
 }
 
 impl Element {
-    fn new(tag: &'static str) -> Self {
+    pub fn new(tag: &'static str) -> Self {
         Self { tag, ..Self::default() }
     }
 
-    fn of(tag: &'static str, text: impl Into<String>) -> Self {
+    pub fn of(tag: &'static str, text: impl Into<String>) -> Self {
         Self { children: vec![Node::Text(text.into())], ..Self::new(tag) }
     }
 
-    fn kind(self, kind: impl Into<String>) -> Self {
+    /// One that holds these pieces.
+    pub fn with(tag: &'static str, children: Vec<Node>) -> Self {
+        Self { children, ..Self::new(tag) }
+    }
+
+    pub fn kind(self, kind: impl Into<String>) -> Self {
         Self { kind: Some(kind.into()), ..self }
+    }
+
+    /// One that leads to the note or Base at `path`.
+    pub fn to(self, path: impl Into<String>) -> Self {
+        Self { note: Some(path.into()), ..self }
     }
 }
 
-/// Finds the path of the note a link names.
-pub type Find<'a> = &'a dyn Fn(&str) -> Option<String>;
+impl From<Element> for Node {
+    fn from(element: Element) -> Self {
+        Node::Element(element)
+    }
+}
+
+/// What a note needs to know of the others.
+pub trait Notes {
+    /// The path of the note or Base a link names.
+    fn find(&self, target: &str) -> Option<String>;
+
+    /// What `![[target]]` shows in its place; `None` leaves a link there.
+    fn embed(&self, _target: &str) -> Option<Vec<Node>> {
+        None
+    }
+
+    /// What a Base written in the note itself shows.
+    fn base(&self, _text: &str) -> Option<Vec<Node>> {
+        None
+    }
+}
+
+impl<F: Fn(&str) -> Option<String>> Notes for F {
+    fn find(&self, target: &str) -> Option<String> {
+        self(target)
+    }
+}
+
+pub type Find<'a> = &'a dyn Notes;
 
 /// A note's text, without its frontmatter.
 pub fn read(text: &str, find: Find) -> Vec<Node> {
@@ -54,7 +94,8 @@ pub fn read(text: &str, find: Find) -> Vec<Node> {
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_MATH
         | Options::ENABLE_WIKILINKS;
-    let mut reader = Reader { find, open: vec![Element::new("note")], sides: Vec::new(), cell: 0, head: false };
+    let mut reader =
+        Reader { find, open: vec![Element::new("note")], embeds: Vec::new(), sides: Vec::new(), cell: 0, head: false };
     for event in TextMergeStream::new(Parser::new_ext(text, options)) {
         reader.take(event);
     }
@@ -78,6 +119,8 @@ struct Reader<'a> {
     find: Find<'a>,
     /// The pieces not closed yet, the note itself first.
     open: Vec<Element>,
+    /// What the embeds not closed yet name.
+    embeds: Vec<String>,
     /// The sides the open table's columns keep to, and the cell being read.
     sides: Vec<Alignment>,
     cell: usize,
@@ -94,9 +137,8 @@ impl Reader<'_> {
                 _ => self.highlighted(&text),
             },
             Event::Code(code) => self.put(Node::Element(Element::of("code", code.into_string()))),
-            // Shown as it is written: drawing it would take a program of its own.
-            Event::InlineMath(math) => self.put(Node::Element(Element::of("code", math.trim()))),
-            Event::DisplayMath(math) => self.put(Node::Element(Element::of("math", math.trim()))),
+            Event::InlineMath(math) => self.put(maths(&math, false)),
+            Event::DisplayMath(math) => self.put(maths(&math, true)),
             Event::Html(html) => self.put(Node::Text(html.into_string())),
             Event::InlineHtml(html) => {
                 let name = html.trim_matches(['<', '>', '/', ' ']);
@@ -161,7 +203,8 @@ impl Reader<'_> {
             Tag::Link { link_type: LinkType::WikiLink { .. }, dest_url, .. } => self.link(&dest_url),
             Tag::Link { dest_url, .. } => web(&dest_url, self.find),
             Tag::Image { link_type: LinkType::WikiLink { .. }, dest_url, .. } => {
-                Element { note: (self.find)(&dest_url), ..Element::new("embed") }
+                self.embeds.push(dest_url.to_string());
+                Element { note: self.find.find(&dest_url), ..Element::new("embed") }
             }
             // The page takes pictures from this PC only.
             Tag::Image { dest_url, .. } => web(&dest_url, self.find),
@@ -181,6 +224,28 @@ impl Reader<'_> {
                     self.put(Node::Element(Element::of("p", html)));
                 }
             }
+            TagEnd::CodeBlock => {
+                if let Some(code) = self.open.pop() {
+                    self.code(code);
+                }
+            }
+            TagEnd::Image if self.top().tag == "embed" => {
+                let target = self.embeds.pop().unwrap_or_default();
+                match self.find.embed(&target) {
+                    Some(shown) => {
+                        let from = self.open.pop().and_then(|link| link.note);
+                        self.put(Node::Element(Element { note: from, ..Element::with("embedded", shown) }));
+                    }
+                    None => self.close(),
+                }
+            }
+            // One that holds only an embed is no paragraph: what is embedded has its own.
+            TagEnd::Paragraph
+                if matches!(self.top().children.as_slice(), [Node::Element(Element { tag: "embedded", .. })]) =>
+            {
+                let paragraph = self.open.pop().map(|paragraph| paragraph.children).unwrap_or_default();
+                self.top().children.extend(paragraph);
+            }
             TagEnd::BlockQuote(_) => {
                 if let Some(quote) = self.open.pop() {
                     self.put(Node::Element(callout(quote)));
@@ -191,14 +256,37 @@ impl Reader<'_> {
     }
 
     fn link(&self, target: &str) -> Element {
-        // A heading of this same note: there is nowhere else to go.
-        if target.starts_with('#') {
-            return Element::new("span");
+        // A heading of this same note.
+        if let Some(heading) = target.strip_prefix('#') {
+            return Element::new("here").kind(heading.rsplit('#').next().unwrap_or(heading).trim());
         }
-        match (self.find)(target) {
-            Some(note) => Element { note: Some(note), ..Element::new("a") },
+        match self.find.find(target) {
+            // A Base opens at the view that is named.
+            Some(note) if note.ends_with(".base") => {
+                let link = Element::new("a").to(note);
+                match target.split_once('#') {
+                    Some((_, view)) => link.kind(view),
+                    None => link,
+                }
+            }
+            Some(note) => Element::new("a").to(note),
             None => Element::new("missing"),
         }
+    }
+
+    /// A block of code: drawn when it is a diagram or a Base, else with its colours.
+    fn code(&mut self, code: Element) {
+        let text = text_of(&code.children);
+        let language = code.kind.as_deref().and_then(|kind| kind.split([' ', ',', '{']).next()).unwrap_or_default();
+        let shown = match language {
+            "mermaid" => match drawn::bars(&text) {
+                Some(bars) => Some(chart(bars, drawn::unit(&text))),
+                None => drawn::diagram(&text).map(|svg| Element::of("diagram", svg)),
+            },
+            "base" => self.find.base(&text).map(|shown| Element::with("embedded", shown)),
+            _ => drawn::colours(language, &text).map(|children| Element { children, ..code.clone() }),
+        };
+        self.put(Node::Element(shown.unwrap_or(code)));
     }
 
     fn top(&mut self) -> &mut Element {
@@ -233,6 +321,26 @@ impl Reader<'_> {
     }
 }
 
+/// A bar chart: each bar its name and its value.
+fn chart(bars: Vec<(String, f64)>, unit: Option<&str>) -> Element {
+    let bar = |(name, value): (String, f64)| Element::of("bar", name).kind(value.to_string()).into();
+    let chart = Element::with("bars", bars.into_iter().map(bar).collect());
+    match unit {
+        Some(unit) => chart.kind(unit),
+        None => chart,
+    }
+}
+
+/// As MathML, or as it is written when it cannot be read.
+fn maths(math: &str, block: bool) -> Node {
+    let math = math.trim();
+    Node::Element(match (drawn::maths(math, block), block) {
+        (Some(drawn), _) => Element::of("maths", drawn),
+        (None, true) => Element::of("pre", math),
+        (None, false) => Element::of("code", math),
+    })
+}
+
 fn highlight(text: &str) -> Option<(&str, &str, &str)> {
     let start = text.find("==")?;
     let inside = &text[start + 2..];
@@ -250,7 +358,7 @@ fn web(target: &str, find: Find) -> Element {
         return Element { href: Some(target.to_owned()), ..Element::new("a") };
     }
     let file = percent_encoding::percent_decode_str(target).decode_utf8_lossy();
-    match find(&file).filter(|_| !lower.contains(':')) {
+    match find.find(&file).filter(|_| !lower.contains(':')) {
         Some(note) => Element { note: Some(note), ..Element::new("a") },
         None => Element::new("span"),
     }
@@ -322,14 +430,14 @@ mod tests {
     #[test]
     fn headings_lists_and_code_are_their_own_pieces() {
         assert_eq!(
-            seen("# One\n\n- [x] a\n- [ ] b\n\n```sh\nls <x>\n```\n\n3. c\n"),
+            seen("# One\n\n- [x] a\n- [ ] b\n\n```text\nls <x>\n```\n\n3. c\n"),
             json!([
                 {"tag": "h2", "children": ["One"]},
                 {"tag": "ul", "children": [
                     {"tag": "li", "children": [{"tag": "check", "kind": "done"}, "a"]},
                     {"tag": "li", "children": [{"tag": "check", "kind": "open"}, "b"]},
                 ]},
-                {"tag": "pre", "kind": "sh", "children": ["ls <x>\n"]},
+                {"tag": "pre", "kind": "text", "children": ["ls <x>\n"]},
                 {"tag": "ol", "kind": "3", "children": [{"tag": "li", "children": ["c"]}]},
             ])
         );
@@ -370,6 +478,51 @@ mod tests {
                 {"tag": "embed", "children": ["All.base"]},
             ])
         );
+    }
+
+    struct One;
+
+    impl Notes for One {
+        fn find(&self, target: &str) -> Option<String> {
+            find(target)
+        }
+
+        fn embed(&self, target: &str) -> Option<Vec<Node>> {
+            (target == "Dune#Plot").then(|| vec![Element::of("p", "Sand.").into()])
+        }
+
+        fn base(&self, text: &str) -> Option<Vec<Node>> {
+            text.contains("views").then(|| vec![Element::of("p", "Rows.").into()])
+        }
+    }
+
+    #[test]
+    fn an_embed_and_a_base_are_shown_in_their_place() {
+        let seen = |text: &str| serde_json::to_value(read(text, &One)).unwrap();
+        assert_eq!(
+            seen("![[Dune#Plot]]\n\n![[Gone]]\n"),
+            json!([
+                {"tag": "embedded", "note": "02 Notes/Dune.md", "children": [{"tag": "p", "children": ["Sand."]}]},
+                {"tag": "p", "children": [{"tag": "embed", "children": ["Gone"]}]},
+            ])
+        );
+        assert_eq!(seen("```base\nviews:\n```\n")[0]["children"][0]["children"], json!(["Rows."]));
+        assert_eq!(seen("```base\nx\n```\n"), json!([{"tag": "pre", "kind": "base", "children": ["x\n"]}]));
+    }
+
+    #[test]
+    fn a_diagram_is_drawn_and_code_has_its_colours() {
+        let drawn = seen("```mermaid\nflowchart LR\n  A --> B\n```\n");
+        assert_eq!(drawn[0]["tag"], "diagram");
+        assert!(drawn[0]["children"][0].as_str().unwrap().starts_with("<svg"));
+        let code = seen("```python\nx = 'a' # b\n```\n");
+        assert_eq!(code[0]["kind"], "python");
+        assert!(code.to_string().contains(r##"{"children":["# b\n"],"kind":"comment","tag":"c"}"##), "{code}");
+    }
+
+    #[test]
+    fn a_link_to_a_heading_of_the_same_note_stays_in_it() {
+        assert_eq!(line("[[#Plot|the plot]]"), json!([{"tag": "here", "kind": "Plot", "children": ["the plot"]}]));
     }
 
     #[test]
@@ -422,8 +575,11 @@ mod tests {
     }
 
     #[test]
-    fn maths_is_shown_as_it_is_written_and_prices_are_not_maths() {
-        assert_eq!(line("$a_1 * b_2$"), json!([{"tag": "code", "children": ["a_1 * b_2"]}]));
+    fn maths_is_drawn_and_prices_are_not_maths() {
+        let drawn = line("$a_1$");
+        assert_eq!(drawn[0]["tag"], "maths");
+        assert!(drawn[0]["children"][0].as_str().unwrap().contains("<msub>"), "{drawn}");
+        assert_eq!(line("$a # b$"), json!([{"tag": "code", "children": ["a # b"]}]), "one that cannot be read");
         assert_eq!(line("$5 and $10"), json!(["$5 and $10"]));
     }
 

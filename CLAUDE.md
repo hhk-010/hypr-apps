@@ -346,8 +346,8 @@ in those crates.
   header is only true because Serve writes it.
 - **A guest** (`guests.logins`) gets only what `is_for_guests` in `server.rs` lists, so a new feed is the owner's until it is
   added there. `data-guest` on the page only hides the rest; it guards nothing.
-- **It is read-only but for the bell and the switches.** `/api/push`, `/api/push/off` and `/api/pc/switch` are its only
-  POSTs, and `answer` lets none through without `access::is_own_page`: other pages can forge a POST that carries the
+- **It is read-only but for the bell, the switches and the vault's money and habits.** `/api/push`, `/api/push/off`,
+  `/api/pc/switch` and `/api/vault/change` are its only POSTs, and `answer` lets none through without `access::is_own_page`: other pages can forge a POST that carries the
   owner's login, and `Origin` says which page sent it. Everything else stays GET-only.
 - **The PC page** reads in `pc.rs` and switches in `switches.rs`. The page sends a `Change`, a switch and a value from its
   enums, never a command; each is set, never toggled. Caffeine is read from logind's locks. Night light cannot be read,
@@ -358,6 +358,13 @@ in those crates.
   (RFC 8291, on ring) and signs, and calls only the push services it lists, since the address comes from the page.
   `devices.rs` keeps the phones and the signing key in `push.json`: a lost key means every phone subscribes again, which
   `app.js`'s `renew` does at the next opening. The tests replace the sending through the `Post` trait.
+- **What the phone writes in the vault** goes through `keeper.rs`, which writes nothing itself: it runs the vault's own
+  `expenses.py` and `habits.py` (`.claude/scripts`), and their `json` commands give the Today, Money and Habits pages
+  (`day.js`) every sum and streak. A rule about money or habits belongs in those scripts, which Claude Code uses too.
+  Each change carries the page's own number, so one sent again after a lost answer is made once.
+- **Bases** (`bases.rs`, pure) evaluates the vault's `.base` files and `base` blocks, so Obsidian and the phone share one
+  definition of each dashboard. What it does not understand is an error that is shown, never a wrong list: a function a
+  Base newly uses needs adding there. `drawn.rs` makes Mermaid into SVG, LaTeX into MathML and colours code, all on the PC.
 - **The vault** (`vault.rs`) is read only. It walks the folder, hidden ones and symlinks left out, and answers only for
   paths it found, so a path from the page is a key to look up and never a file to open. `markdown.rs` is pure and turns a
   note into a tree of tags that `vault.js` (`build`) makes elements of; a new kind of piece needs both. The library is

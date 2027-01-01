@@ -1,6 +1,6 @@
 //! The Obsidian vault on the phone: which notes there are, what a `[[link]]`
-//! leads to, search, the reading list in `todo.md`, and the library's records.
-//! It only reads. A note is asked for by its path, and only the paths found by
+//! leads to, search, the reading list in `todo.md`, the library's records and
+//! its Bases. It only reads; what the phone changes goes through `keeper`. A note is asked for by its path, and only the paths found by
 //! walking the vault are answered, so no request reaches another file; hidden
 //! folders (`.git`, `.obsidian`, `.claude`) are not walked.
 
@@ -11,13 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use chrono::{Local, NaiveDate};
 use library::cover;
 use library::frontmatter::{self, Read};
 use library::record::{self, Kind, Record, Seen, Status};
 use library::shelf::{Shelf, Sort};
 use serde::Serialize;
 
-use crate::markdown::{self, Node};
+use crate::bases::{self, Around, Base, File};
+use crate::markdown::{self, Node, Notes};
 
 /// How long one look at the folder serves: a note and its links are one tap apart.
 const KEEP: Duration = Duration::from_secs(3);
@@ -27,6 +29,11 @@ const MOST: usize = 60;
 const LINE: usize = 160;
 /// The reading list, kept by the vault's own rules.
 const TODO: &str = "todo.md";
+/// Where the dashboards are, and the Base that lists the recipes.
+const DASHBOARDS: &str = "Dashboards";
+const RECIPES: &str = "Recipes.base";
+/// How deep notes may show others in them, as two may show each other.
+const DEEPEST: usize = 3;
 /// JPEG, from 1 to 100: a cover is a few fingers wide.
 const QUALITY: u8 = 80;
 
@@ -42,6 +49,8 @@ struct Index {
     at: Option<Instant>,
     /// By path within the vault, with `/` between folders.
     notes: BTreeMap<String, Note>,
+    /// The `.base` files' texts, by path.
+    bases: BTreeMap<String, String>,
     /// Lower-case names, then other titles, to the paths that have them.
     names: HashMap<String, Vec<String>>,
     aliases: HashMap<String, Vec<String>>,
@@ -54,6 +63,7 @@ struct Note {
     size: u64,
     name: String,
     aliases: Vec<String>,
+    properties: Vec<(String, Read)>,
     text: String,
 }
 
@@ -106,6 +116,23 @@ pub struct Page {
     blocks: Vec<Node>,
 }
 
+/// A Base, at one of its views.
+#[derive(Debug, Serialize)]
+pub struct Table {
+    name: String,
+    folder: String,
+    views: Vec<String>,
+    view: String,
+    blocks: Vec<Node>,
+}
+
+/// Where the day's page leads.
+#[derive(Debug, Serialize)]
+pub struct Ways {
+    dashboards: Vec<Entry>,
+    recipes: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Library {
     records: Vec<Card>,
@@ -147,37 +174,61 @@ impl Vault {
     pub fn folder(&self, path: &str) -> Option<Folder> {
         let index = self.index();
         let folders = index.folders(path);
-        let notes: Vec<Entry> = index
-            .notes
-            .iter()
-            .filter(|(note, _)| folder_of(note) == path)
-            .map(|(path, note)| entry(path, note))
-            .collect();
+        let bases = index.bases.keys().filter(|base| folder_of(base) == path).map(|path| base_entry(path));
+        let notes =
+            index.notes.iter().filter(|(note, _)| folder_of(note) == path).map(|(path, note)| entry(path, note));
+        let notes: Vec<Entry> = bases.chain(notes).collect();
         (!folders.is_empty() || !notes.is_empty()).then_some(Folder { folders, notes })
     }
 
     pub fn note(&self, path: &str) -> Option<Page> {
         let index = self.index();
         let note = index.notes.get(path)?;
-        let find = |name: &str| index.find(name, path);
-        let (properties, body) = frontmatter::split(&note.text);
-        let properties = properties.map(frontmatter::read).unwrap_or_default();
-        let has_cover = properties.iter().any(|(key, _)| key == "cover");
+        let inside = Inside { index: &index, from: path, this: path, today: Local::now().date_naive(), depth: 0 };
+        let body = frontmatter::split(&note.text).1;
+        let has_cover = note.properties.iter().any(|(key, _)| key == "cover");
         // The cover is shown, and the title is the note's name or close to it.
-        let facts = properties
-            .into_iter()
+        let facts = note
+            .properties
+            .iter()
             .filter(|(key, _)| key != "cover" && key != "title")
-            .map(|(key, value)| (key, facts(&value).join(", ")))
+            .map(|(key, value)| (key.clone(), facts(value).join(", ")))
             .filter(|(_, value)| !value.is_empty())
-            .map(|(key, value)| (key, markdown::read_line(&value, &find)))
+            .map(|(key, value)| (key, markdown::read_line(&value, &inside)))
             .collect();
         Some(Page {
             name: note.name.clone(),
             folder: folder_of(path).to_owned(),
             facts,
             cover: has_cover && index.record(&self.folder, path).is_some_and(|record| record.cover.is_some()),
-            blocks: markdown::read(body, &find),
+            blocks: markdown::read(body, &inside),
         })
+    }
+
+    /// The Base at `path`, at the view called `view` or its first.
+    pub fn base(&self, path: &str, view: &str) -> Option<Table> {
+        let index = self.index();
+        let text = index.bases.get(path)?;
+        let inside = Inside { index: &index, from: path, this: "", today: Local::now().date_naive(), depth: 0 };
+        let Entry { name, folder, .. } = base_entry(path);
+        let (views, blocks) = match Base::read(text) {
+            Ok(base) => (base.views(), inside.show(&base, Some(view).filter(|view| !view.is_empty()))),
+            Err(problem) => (Vec::new(), bases::says(format!("This Base cannot be read: {problem}"))),
+        };
+        let view = views.iter().find(|name| name.eq_ignore_ascii_case(view)).or(views.first()).cloned();
+        Some(Table { name, folder, view: view.unwrap_or_default(), views, blocks })
+    }
+
+    pub fn ways(&self) -> Ways {
+        let index = self.index();
+        let dashboards = index.notes.iter().filter(|(path, _)| folder_of(path) == DASHBOARDS);
+        let dashboards = dashboards.map(|(path, note)| entry(path, note)).collect();
+        Ways { dashboards, recipes: index.find(RECIPES, "") }
+    }
+
+    /// The vault was changed from here: the next look is a fresh one.
+    pub fn forget(&self) {
+        self.index.lock().unwrap_or_else(PoisonError::into_inner).at = None;
     }
 
     /// The notes with every word of `query`: in the name or another title
@@ -260,12 +311,91 @@ impl Vault {
     }
 }
 
+/// The vault as a note sees it: its links, what it embeds, and its Bases.
+struct Inside<'a> {
+    index: &'a Index,
+    /// The note that is read, whose links start from it.
+    from: &'a str,
+    /// The note that is open, which is `this` in every Base it shows.
+    this: &'a str,
+    today: NaiveDate,
+    depth: usize,
+}
+
+impl Inside<'_> {
+    fn show(&self, base: &Base, view: Option<&str>) -> Vec<Node> {
+        let files: Vec<File> = self.index.notes.iter().map(|(path, note)| note.file(path)).collect();
+        let this = self.index.notes.get_key_value(self.this).map(|(path, note)| note.file(path));
+        base.show(view, Around { files: &files, this, today: self.today }, self)
+    }
+}
+
+impl Notes for Inside<'_> {
+    fn find(&self, target: &str) -> Option<String> {
+        self.index.find(target, self.from)
+    }
+
+    fn embed(&self, target: &str) -> Option<Vec<Node>> {
+        let path = self.find(target).filter(|_| self.depth < DEEPEST)?;
+        let part = target.split_once('#').map(|(_, part)| part.trim());
+        if let Some(text) = self.index.bases.get(&path) {
+            return Some(self.show(&Base::read(text).ok()?, part));
+        }
+        let body = frontmatter::split(&self.index.notes.get(&path)?.text).1;
+        let text = match part {
+            Some(heading) => section(body, heading.rsplit('#').next().unwrap_or(heading))?,
+            None => body,
+        };
+        Some(markdown::read(text, &Inside { from: &path, depth: self.depth + 1, ..*self }))
+    }
+
+    fn base(&self, text: &str) -> Option<Vec<Node>> {
+        Some(self.show(&Base::read(text).ok()?, None))
+    }
+}
+
+/// What stands under a heading, up to the next one as high. The heading itself
+/// is left out: what embeds it has one of its own.
+fn section<'a>(text: &'a str, heading: &str) -> Option<&'a str> {
+    let level = |line: &str| {
+        let level = line.bytes().take_while(|byte| *byte == b'#').count();
+        ((1..=6).contains(&level) && line[level..].starts_with(' ')).then_some(level)
+    };
+    let (mut at, mut fenced, mut found) = (0, false, None);
+    for line in text.split_inclusive('\n') {
+        fenced ^= line.trim_start().starts_with("```");
+        if let Some(high) = level(line).filter(|_| !fenced) {
+            match found {
+                Some((start, top)) if high <= top => return Some(&text[start..at]),
+                None if line[high..].trim().eq_ignore_ascii_case(heading.trim()) => {
+                    found = Some((at + line.len(), high))
+                }
+                _ => {}
+            }
+        }
+        at += line.len();
+    }
+    found.map(|(start, _)| &text[start..])
+}
+
+impl Note {
+    fn file<'a>(&'a self, path: &'a str) -> File<'a> {
+        File { path, name: &self.name, properties: &self.properties }
+    }
+}
+
 impl Index {
     /// Reads the notes that changed since the last look.
     fn look(&mut self, folder: &Path) {
         let mut known = std::mem::take(&mut self.notes);
+        self.bases.clear();
         for path in notes_in(folder) {
             let Some(name) = within(folder, &path) else { continue };
+            if name.ends_with(".base") {
+                // Few and small, so each is read at every look.
+                self.bases.extend(fs::read_to_string(&path).ok().map(|text| (name, text)));
+                continue;
+            }
             let Ok(metadata) = fs::metadata(&path) else { continue };
             let (changed, size) = (metadata.modified().ok(), metadata.len());
             let same = known.remove(&name).filter(|note| note.changed == changed && note.size == size);
@@ -279,6 +409,11 @@ impl Index {
             for alias in &note.aliases {
                 self.aliases.entry(alias.to_lowercase()).or_default().push(path.clone());
             }
+        }
+        // A link names a Base with its extension.
+        for path in self.bases.keys() {
+            let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+            self.names.entry(name).or_default().push(path.clone());
         }
         self.records = record::library(folder, &mut self.seen).0;
         self.at = Some(Instant::now());
@@ -330,7 +465,7 @@ impl Index {
     }
 }
 
-/// Every Markdown file under `folder`, hidden ones and links to elsewhere left out.
+/// Every Markdown file and Base under `folder`, hidden ones and links to elsewhere left out.
 fn notes_in(folder: &Path) -> Vec<PathBuf> {
     let mut notes = Vec::new();
     let mut folders = vec![folder.to_owned()];
@@ -341,7 +476,10 @@ fn notes_in(folder: &Path) -> Vec<PathBuf> {
             match entry.file_type() {
                 _ if name.to_string_lossy().starts_with('.') => {}
                 Ok(kind) if kind.is_dir() => folders.push(path),
-                Ok(kind) if kind.is_file() && path.extension().is_some_and(|extension| extension == "md") => {
+                Ok(kind)
+                    if kind.is_file()
+                        && path.extension().is_some_and(|extension| extension == "md" || extension == "base") =>
+                {
                     notes.push(path);
                 }
                 _ => {}
@@ -353,9 +491,10 @@ fn notes_in(folder: &Path) -> Vec<PathBuf> {
 
 fn read(path: &Path, changed: Option<SystemTime>, size: u64) -> Option<Note> {
     let text = fs::read_to_string(path).ok()?;
-    let aliases = frontmatter::split(&text).0.map(frontmatter::read).unwrap_or_default();
-    let aliases = aliases.iter().find(|(key, _)| key == "aliases").map(|(_, value)| value.many()).unwrap_or_default();
-    Some(Note { changed, size, name: path.file_stem()?.to_string_lossy().into_owned(), aliases, text })
+    let properties = frontmatter::split(&text).0.map(frontmatter::read).unwrap_or_default();
+    let aliases =
+        properties.iter().find(|(key, _)| key == "aliases").map(|(_, value)| value.many()).unwrap_or_default();
+    Some(Note { changed, size, name: path.file_stem()?.to_string_lossy().into_owned(), aliases, properties, text })
 }
 
 fn within(folder: &Path, path: &Path) -> Option<String> {
@@ -368,6 +507,11 @@ fn folder_of(path: &str) -> &str {
 
 fn entry(path: &str, note: &Note) -> Entry {
     Entry { note: path.to_owned(), name: note.name.clone(), folder: folder_of(path).to_owned(), line: None }
+}
+
+fn base_entry(path: &str) -> Entry {
+    let name = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".base").to_owned();
+    Entry { note: path.to_owned(), name, folder: folder_of(path).to_owned(), line: None }
 }
 
 fn facts(value: &Read) -> Vec<String> {
@@ -580,6 +724,46 @@ pub mod tests {
         assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), cover::WIDTH);
         assert!(vault.cover("03 Library/Books/Dune.md").is_none(), "it has none");
         assert!(vault.cover("https://example.com/other.jpg").is_none());
+    }
+
+    #[test]
+    fn a_dashboard_shows_what_it_embeds() {
+        let (_folder, vault) = vault();
+        let put = |path: &str, text: &str| {
+            let path = vault.folder.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let base = "filters: type == \"book\"\nviews:\n  - type: table\n    name: Ours\n    filters: year == this.year\n    order: [file.name]\n  - type: table\n    name: All\n    order: [file.name]\n";
+        put("Dashboards/Books.base", base);
+        put(
+            "Dashboards/Home.md",
+            "---\nyear: 1965\n---\n![[Books.base#Ours]]\n\n![[Part#Two]]\n\n[[Books.base#All|all]]\n",
+        );
+        put(
+            "02 Notes/Part.md",
+            "# Part\n## One\nfirst\n## Two\nsecond\n```sh\n# no heading\n```\n### Under\nthird ![[Home]]\n## Three\nfourth\n",
+        );
+        put("03 Library/Books/Dune.md", "---\ntype: book\nyear: 1965\n---\n");
+        put("03 Library/Books/Emma.md", "---\ntype: book\nyear: 1815\n---\n");
+        let page = seen(&vault.note("Dashboards/Home.md").unwrap())["blocks"].clone();
+        let ours = page[0].to_string();
+        assert!(ours.contains("Dune") && !ours.contains("Emma"), "{ours}");
+        let part = page[1].to_string();
+        assert!(part.contains("second") && part.contains("no heading") && part.contains("third"), "{part}");
+        assert!(!part.contains("first") && !part.contains("fourth"), "{part}");
+        assert_eq!(
+            page[2]["children"],
+            json!([{"tag": "a", "note": "Dashboards/Books.base", "kind": "All", "children": ["all"]}])
+        );
+        let all = seen(&vault.base("Dashboards/Books.base", "all").unwrap());
+        assert_eq!(
+            (&all["name"], &all["view"], &all["views"]),
+            (&json!("Books"), &json!("All"), &json!(["Ours", "All"]))
+        );
+        assert!(all["blocks"].to_string().contains("Emma"));
+        assert!(vault.base("Dashboards/Home.md", "").is_none() && vault.note("Dashboards/Books.base").is_none());
+        assert_eq!(seen(&vault.ways())["dashboards"][0]["name"], "Home");
     }
 
     #[test]
