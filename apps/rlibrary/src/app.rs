@@ -15,9 +15,8 @@ use eframe::egui::{
     self, Align2, Color32, ColorImage, Context, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, TextFormat,
     TextureHandle, TextureOptions, Ui, ViewportCommand, pos2, vec2,
 };
-use viewer::bars::{self, ACCENT, Areas, BACKGROUND, BAR, MUTED, PROBLEM, SELECTED, Status, TEXT};
+use viewer::bars::{self, ACCENT, Areas, BACKGROUND, BAR, MUTED, PROBLEM, SELECTED, TEXT};
 use viewer::keys::{LineOutcome, TypedLine, keys_in};
-use viewer::palette::Fixed;
 
 use crate::anilist;
 use crate::config::Config;
@@ -25,6 +24,7 @@ use crate::covers;
 use crate::edit::{self, Edit, Entry};
 use crate::footer;
 use crate::keys::{self, Action, Keys};
+use crate::status::{self, Left, StatusLine, record_spans, status_colour};
 use crate::worker::{Reply, Request};
 use library::frontmatter;
 use library::record::{self, Kind, Record};
@@ -585,29 +585,32 @@ impl Library {
     }
 
     fn paint_status(&self, ui: &Ui, bar: Rect) {
-        let (left, colour) = match (&self.line, &self.message) {
-            (Some(line), _) => (line_text(line), TEXT.get()),
-            (None, Some(Message::Problem(problem))) => (problem.clone(), PROBLEM.get()),
-            (None, Some(Message::Note(note))) => (note.clone(), MUTED.get()),
-            (None, None) => (self.selected_record().map(record_line).unwrap_or_default(), MUTED.get()),
+        let left = match (&self.line, &self.message) {
+            (Some(line), _) => Left::Typed(line_text(line)),
+            (None, Some(Message::Problem(problem))) => Left::Said(problem.clone(), PROBLEM.get()),
+            (None, Some(Message::Note(note))) => Left::Said(note.clone(), TEXT.get()),
+            (None, None) => Left::Record(
+                self.selected_record()
+                    .map(|record| record_spans(record, self.shelf.kind, self.shelf.status))
+                    .unwrap_or_default(),
+            ),
         };
-        let mut right = vec![self.keys.pending()];
-        if self.syncing > 0 {
-            right.push("syncing…".to_owned());
-        } else if !self.saving.is_empty() {
-            right.push("AniList…".to_owned());
-        }
+        let mut right = vec![(self.shelf.sort_words(), MUTED.get())];
         if !self.shelf.query.is_empty() && !matches!(self.line, Some(TypedLine { kind: Line::Search, .. })) {
-            right.push(format!("/{}", self.shelf.query));
+            right.push((format!("/{}", self.shelf.query), ACCENT.get()));
         }
-        right.push(self.shelf.kind.map_or("everything", Kind::name).to_owned());
-        right.extend(self.shelf.status.map(|status| status.name().to_owned()));
-        right.push(self.shelf.sort_words());
-        if !self.shown.is_empty() {
-            right.push(format!("{} / {}", self.selected + 1, self.shown.len()));
+        if self.syncing > 0 {
+            right.push(("syncing…".to_owned(), ACCENT.get()));
+        } else if !self.saving.is_empty() {
+            right.push(("AniList…".to_owned(), ACCENT.get()));
         }
-        let right = right.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("   ");
-        bars::paint_status(ui, bar, Status { left, colour, typing: self.line.is_some(), right });
+        let pending = self.keys.pending();
+        if !pending.is_empty() {
+            right.push((pending, TEXT.get()));
+        }
+        let place = if self.shown.is_empty() { 0 } else { self.selected + 1 };
+        right.push((format!("{place} / {}", self.shown.len()), TEXT.get()));
+        status::paint(ui, bar, &StatusLine { page: self.shelf.kind, filter: self.shelf.status, left, right });
     }
 
     fn footer_context(&self) -> footer::Context {
@@ -616,7 +619,10 @@ impl Library {
             Some(Line::Score) => footer::Context::Scoring,
             Some(Line::Command) => footer::Context::Command,
             None if self.records.is_empty() => footer::Context::Empty,
-            None => footer::Context::Grid,
+            None => match self.selected_record() {
+                Some(record) => footer::Context::Grid { kind: record.kind, plays: play_address(record).is_some() },
+                None => footer::Context::Nothing,
+            },
         }
     }
 }
@@ -747,41 +753,6 @@ fn card_job(record: &Record, width: f32) -> LayoutJob {
     job
 }
 
-/// The colour a status is written in, so cards can be told apart at a glance.
-fn status_colour(status: Option<record::Status>) -> Color32 {
-    let Some(status) = status else { return MUTED.get() };
-    let fixed = Fixed(match status {
-        record::Status::Current => 0x7aa2f7,
-        record::Status::Planning => 0xbb9af7,
-        record::Status::Completed => 0x9ece6a,
-        record::Status::Paused => 0xe0af68,
-        record::Status::Dropped => 0xf7768e,
-        record::Status::Repeating => 0x7dcfff,
-    });
-    let [_, red, green, blue] = fixed.get().to_be_bytes();
-    Color32::from_rgb(red, green, blue)
-}
-
-/// The status line's words about the selected record.
-fn record_line(record: &Record) -> String {
-    let mut parts = vec![record.title.clone(), record.kind.name().to_owned()];
-    parts.extend(record.details.iter().cloned());
-    if let Some(progress) = record.progress {
-        let of = record.total.map(|total| format!(" of {total}")).unwrap_or_default();
-        parts.push(format!("{progress}{of} {}", record.kind.unit()));
-    }
-    if let Some(started) = record.started {
-        parts.push(format!("started {started}"));
-    }
-    if let Some(finished) = record.finished {
-        parts.push(format!("finished {finished}"));
-    }
-    if let Some(repeat) = record.repeat {
-        parts.push(format!("{repeat}× again"));
-    }
-    parts.join("  ·  ")
-}
-
 fn line_text(line: &TypedLine<Line>) -> String {
     match line.kind {
         Line::Search => format!("/{}", line.text),
@@ -910,11 +881,10 @@ mod tests {
     fn a_card_says_its_status_and_how_far_along_it_is() {
         let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
         assert_eq!(card_line(&record), "current · 120/412");
-        assert!(record_line(&record).starts_with("Dune  ·  book  ·  Frank Herbert  ·  120 of 412 pages"));
     }
 
     #[test]
-    fn only_the_status_on_a_card_has_a_colour_and_each_status_its_own() {
+    fn only_the_status_on_a_card_has_a_colour() {
         let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
         let job = card_job(&record, 150.0);
         assert_eq!(job.text, card_line(&record));
@@ -924,8 +894,6 @@ mod tests {
             .map(|part| (&job.text[part.byte_range.start.0..part.byte_range.end.0], part.format.color))
             .collect();
         assert_eq!(parts, [("current", status_colour(Some(Status::Current))), (" · 120/412", MUTED.get())]);
-        let colours: HashSet<_> = Status::ALL.into_iter().map(|status| status_colour(Some(status))).collect();
-        assert_eq!(colours.len(), Status::ALL.len());
     }
 
     #[test]

@@ -72,6 +72,12 @@ key itself with the dotfiles' `desktop-secret`.
 | `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
 | `q`                       | Quit                                                    |
 
+The status line starts with the page that is open (Games, Books, Everything) and the
+status it is filtered on, then says what the selected record's kind has: hours for a
+game, the author and page for a book, episodes for an anime. The hints under it show
+only keys that do something to that record: `+` `-` where there is something to
+count, `p` for a Steam game.
+
 The notes are also read again whenever the window comes back into focus, so a
 change made in Obsidian shows up; only the notes whose time changed are read.
 
@@ -120,12 +126,13 @@ development copy.
 | `src/edit.rs`       | What a status, score or progress change sets (pure)            |
 | `crates/library`: `shelf.rs` | Filters, sorts, search and moving in the grid (pure)          |
 | `src/keys.rs`       | What each key does (pure)                                      |
-| `src/footer.rs`     | The key hints                                                  |
+| `src/footer.rs`     | The key hints, for the kind of record selected                 |
+| `src/status.rs`     | The status line: the open page, its filter and the record      |
 | `src/anilist.rs`    | AniList: the lists, the sync, and saving one change            |
 | `src/steam.rs`      | Runs the vault's `steam_sync.py` and reads its report          |
 | `src/worker.rs`     | The thread for AniList, and the one a Steam sync runs on       |
 | `src/covers.rs`     | The thread that brings covers in; `cover.rs` in `crates/library` fetches and shrinks one, kept through `crates/picture-cache` |
-| `src/app.rs`        | The window: the grid, the status line, and the glue            |
+| `src/app.rs`        | The window: the grid, and the glue                             |
 | `src/config.rs`, `src/paths.rs` | The config file, and where rLibrary keeps its files, both through `crates/settings` |
 
 ## Tests

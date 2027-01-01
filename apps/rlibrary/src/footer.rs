@@ -1,13 +1,20 @@
 //! Which key hints the row under the status line shows, most useful first;
 //! `viewer::bars` paints them and drops those that do not fit.
 
+use library::record::Kind;
 use viewer::bars::Hint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Context {
     /// No records: the vault is missing or empty.
     Empty,
-    Grid,
+    /// The search or the filters leave no card.
+    Nothing,
+    /// A record is selected: its kind, and whether Steam can start it.
+    Grid {
+        kind: Kind,
+        plays: bool,
+    },
     Searching,
     Scoring,
     Command,
@@ -16,27 +23,49 @@ pub enum Context {
 pub fn hints(context: Context) -> Vec<Hint> {
     match context {
         Context::Empty => vec![("R", "read again"), ("S", "sync AniList, Steam"), ("q", "quit")],
-        Context::Grid => vec![
-            ("h j k l", "move"),
+        Context::Nothing => vec![
+            ("Esc", "clear the search"),
+            ("ff", "every status"),
+            ("tt", "every kind"),
             ("/", "search"),
-            ("+ -", "one more, less"),
-            ("8s", "score 8"),
-            ("md mc", "done, current"),
-            ("ta tM tb tg tm ts", "kind"),
-            ("fc fd", "status"),
-            ("os od ot", "sort"),
-            ("Enter", "Obsidian"),
-            ("p", "play"),
             ("S", "sync"),
             ("q", "quit"),
-            // The rarer keys come last, for a wide window: the bar drops what does not fit.
-            ("R", "read again"),
-            (":", "command"),
-            ("Esc", "clear"),
         ],
+        Context::Grid { kind, plays } => {
+            let mut hints = vec![("h j k l", "move"), ("/", "search")];
+            hints.extend(counted(kind).map(|unit| ("+ -", unit)));
+            if plays {
+                hints.push(("p", "play"));
+            }
+            hints.extend([
+                ("8s", "score 8"),
+                ("md mc", "done, current"),
+                ("ta tM tb tg tm ts", "kind"),
+                ("fc fd", "status"),
+                ("os od ot", "sort"),
+                ("Enter", "Obsidian"),
+                ("S", "sync"),
+                ("q", "quit"),
+                // The rarer keys come last, for a wide window: the bar drops what does not fit.
+                ("R", "read again"),
+                (":", "command"),
+                ("Esc", "clear"),
+            ]);
+            hints
+        }
         Context::Searching => vec![("Enter", "keep the search"), ("Esc", "cancel")],
         Context::Scoring => vec![("Enter", "set the score, 0 for none"), ("Esc", "cancel")],
         Context::Command => vec![("Enter", "run"), ("sync", "AniList, Steam"), ("q", "quit"), ("Esc", "cancel")],
+    }
+}
+
+/// What `+` and `-` count for a kind; `None` for one with nothing to count.
+fn counted(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Anime | Kind::Series => Some("episode"),
+        Kind::Manga => Some("chapter"),
+        Kind::Book => Some("page"),
+        Kind::Game | Kind::Movie => None,
     }
 }
 
@@ -46,10 +75,22 @@ mod tests {
 
     #[test]
     fn the_grid_starts_with_moving_and_names_quit_before_the_rarer_keys() {
-        let keys: Vec<&str> = hints(Context::Grid).into_iter().map(|(key, _)| key).collect();
+        let keys: Vec<&str> =
+            hints(Context::Grid { kind: Kind::Anime, plays: false }).into_iter().map(|(key, _)| key).collect();
         let quit = keys.iter().position(|key| *key == "q").unwrap();
         assert_eq!(keys[0], "h j k l");
         assert!(["R", ":", "Esc"].iter().all(|key| keys[quit..].contains(key)));
+    }
+
+    #[test]
+    fn only_keys_that_do_something_to_the_record_are_shown() {
+        for kind in Kind::ALL {
+            let hints = hints(Context::Grid { kind, plays: false });
+            assert_eq!(hints.iter().any(|(key, _)| *key == "+ -"), kind.total_field().is_some(), "{kind:?}");
+            assert!(!hints.iter().any(|(key, _)| *key == "p"), "{kind:?}");
+        }
+        assert!(hints(Context::Grid { kind: Kind::Game, plays: true }).contains(&("p", "play")));
+        assert!(hints(Context::Grid { kind: Kind::Book, plays: false }).contains(&("+ -", "page")));
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod edit;
 mod footer;
 mod keys;
 mod paths;
+mod status;
 mod steam;
 mod worker;
 
