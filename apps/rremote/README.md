@@ -93,6 +93,9 @@ The Today page and the two behind it are the only ones that write in the vault:
   dollars at the rate kept in the vault's `Savings.md`, with the dollars beside it.
   Each one's savings have a column of their own, here and on Today.
   The notes keep what was paid. Without a rate, dollars stay dollars.
+  Dinars can be typed in thousands: an expense under 1,000 and savings under 100,000
+  are taken so, so `50` is 50,000 IQD spent and `20 000` is 20,000,000 IQD saved. The
+  form shows what it will save under the amount. Dollars are always as typed.
 
 rRemote runs the vault's own scripts for this, `expenses.py` and `habits.py` in
 its `.claude/scripts`, with `python3`. They check what is typed, write the notes

@@ -177,8 +177,11 @@ impl Change {
         let text = |text: &str| text.to_owned();
         Ok(match self {
             Change::Expense { day, amount, currency, category, note } => {
-                let usd = if matches!(currency, Currency::Usd) { "USD " } else { "" };
-                let line = format!("{} {usd}{} {}", number(&amount)?, word(&category)?, plain(&note)?);
+                let (amount, usd) = match currency {
+                    Currency::Usd => (number(&amount)?, "USD "),
+                    Currency::Iqd => (dinars(number(&amount)?, SHORT_EXPENSE), ""),
+                };
+                let line = format!("{amount} {usd}{} {}", word(&category)?, plain(&note)?);
                 (MONEY, vec![text("add"), day.to_string(), text(line.trim_end())])
             }
             Change::RemoveExpense { day, line } => (MONEY, vec![text("remove"), day.to_string(), plain(&line)?]),
@@ -188,13 +191,15 @@ impl Change {
                     Kind::Added => "+",
                     Kind::Taken => "-",
                 };
-                let currency = if matches!(currency, Currency::Usd) { "USD" } else { "IQD" };
                 // Counted, it may well be nothing.
                 let amount = match (kind, amount.trim()) {
                     (Kind::Counted, "0") => "0".to_owned(),
                     (_, amount) => number(amount)?,
                 };
-                let amount = format!("{sign}{amount} {currency}");
+                let amount = match currency {
+                    Currency::Usd => format!("{sign}{amount} USD"),
+                    Currency::Iqd => format!("{sign}{} IQD", dinars(amount, SHORT_SAVINGS)),
+                };
                 let mut all = vec![text("savings"), day.to_string(), amount, plain(&note)?];
                 if who == Who::Ayat {
                     all.push(text("--wife"));
@@ -220,10 +225,34 @@ impl Change {
     }
 }
 
-/// An amount over nothing, in digits. A comma only parts thousands, as in
-/// `expenses.py`: dropping any other would log 12,5 as 125.
+/// Dinars are said in thousands: 50 is 50,000. Below these an amount is taken
+/// so. Savings are larger, and 20,000 of them is 20 million. `day.js` has the
+/// same two, to show what will be saved while it is typed.
+const SHORT_EXPENSE: u64 = 1_000;
+const SHORT_SAVINGS: u64 = 100_000;
+
+/// `digits` of `number`, as thousands when they are `under` that. The point is
+/// moved in the text, as a float would not keep every amount.
+fn dinars(digits: String, under: u64) -> String {
+    let (whole, part) = digits.split_once('.').unwrap_or((&digits, ""));
+    if whole.parse::<u64>().is_ok_and(|whole| whole >= under) {
+        return digits;
+    }
+    let part = format!("{part:0<3}");
+    let (thousands, rest) = part.split_at(3);
+    let whole = format!("{whole}{thousands}");
+    let whole = match whole.trim_start_matches('0') {
+        "" => "0",
+        whole => whole,
+    };
+    if rest.is_empty() { whole.to_owned() } else { format!("{whole}.{rest}") }
+}
+
+/// An amount over nothing, in digits. A comma or a space only parts thousands,
+/// as the comma does in `expenses.py`: dropping any other would log 12,5 as 125.
 fn number(text: &str) -> Result<String, String> {
-    let text = text.trim();
+    let text = text.trim().replace(char::is_whitespace, ",");
+    let text = text.as_str();
     let (whole, part) = text.split_once('.').unwrap_or((text, "0"));
     let all = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let parted = whole
@@ -309,6 +338,7 @@ pub mod tests {
         for (at, change) in [
             expense("12,000", "food", " lunch; $(rm) \"x\" "),
             expense("1,234,567.5", "food", ""),
+            expense("12 000", "food", ""),
             json!({"change": "expense", "day": "2027-01-01", "amount": "25.5", "currency": "USD", "category": "tech", "note": ""}),
             json!({"change": "savings", "day": "2027-01-01", "who": "Ayat", "kind": "taken", "amount": "500", "currency": "USD", "note": "gold"}),
             json!({"change": "savings", "day": "2027-01-01", "who": "HHK", "kind": "counted", "amount": "500", "currency": "IQD", "note": ""}),
@@ -327,15 +357,44 @@ pub mod tests {
             [
                 "expenses.py|add|2027-01-01|12000 food lunch; $(rm) \"x\"",
                 "expenses.py|add|2027-01-01|1234567.5 food",
+                "expenses.py|add|2027-01-01|12000 food",
                 "expenses.py|add|2027-01-01|25.5 USD tech",
                 "expenses.py|savings|2027-01-01|-500 USD|gold|--wife",
-                "expenses.py|savings|2027-01-01|500 IQD|",
+                "expenses.py|savings|2027-01-01|500000 IQD|",
                 "habits.py|new|Exercise|--times|3",
                 "habits.py|new|Smoking|--quit",
                 "habits.py|mark|Exercise|2027-01-01",
                 "habits.py|status|Exercise|paused",
             ]
         );
+    }
+
+    #[test]
+    fn a_short_amount_of_dinars_is_in_thousands() {
+        let expense = |text: &str| dinars(number(text).unwrap(), SHORT_EXPENSE);
+        for (typed, meant) in [
+            ("50", "50000"),
+            ("50,000", "50000"),
+            ("50 000", "50000"),
+            ("999", "999000"),
+            ("1,000", "1000"),
+            ("12.5", "12500"),
+            ("0.25", "250"),
+            ("1.2345", "1234.5"),
+        ] {
+            assert_eq!(expense(typed), meant, "{typed}");
+        }
+        let savings = |text: &str| dinars(number(text).unwrap(), SHORT_SAVINGS);
+        for (typed, meant) in [
+            ("20 000", "20000000"),
+            ("20,000", "20000000"),
+            ("20\u{a0}000\u{a0}000", "20000000"),
+            ("99,999", "99999000"),
+            ("100,000", "100000"),
+        ] {
+            assert_eq!(savings(typed), meant, "{typed}");
+        }
+        assert_eq!(dinars("0".to_owned(), SHORT_SAVINGS), "0", "a balance counted as nothing");
     }
 
     #[test]
@@ -363,6 +422,8 @@ pub mod tests {
             expense(",500", "food", ""),
             expense("1,,000", "food", ""),
             expense("1.5,000", "food", ""),
+            expense("12 5", "food", ""),
+            expense("1  000", "food", ""),
             expense("5", "food\n- 9 food", ""),
             expense("5", "", ""),
             expense("5", "food", "--wife"),

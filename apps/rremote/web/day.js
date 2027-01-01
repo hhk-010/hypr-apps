@@ -104,7 +104,28 @@ function text(name, options = {}, className) {
   return field(name, input, className);
 }
 
-const amount = () => text("Amount", { inputMode: "decimal", required: true, pattern: "([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\\.[0-9]+)?", title: "A number, such as 12,000 or 12.5" });
+// Dinars under these are in thousands, as keeper.rs reads them: 50 spent is
+// 50,000, and 20,000 saved is 20 million.
+const SHORT = { expense: 1000, savings: 100000 };
+
+// What an amount will be saved as, in words; nothing while it is not one.
+function meant(typed, currency, under) {
+  if (!/^\s*([0-9]{1,3}([,\s][0-9]{3})+|[0-9]+)(\.[0-9]+)?\s*$/.test(typed)) return "";
+  const number = Number(typed.replace(/[,\s]/g, ""));
+  const whole = currency === "IQD" && number < under ? number * 1000 : number;
+  return `= ${whole.toLocaleString("en", { maximumFractionDigits: 3 })} ${currency}`;
+}
+
+const amount = () => text("Amount", { inputMode: "decimal", required: true, pattern: "\\s*([0-9]{1,3}([,\\s][0-9]{3})+|[0-9]+)(\\.[0-9]+)?\\s*", title: "A number, such as 12,000 or 12.5" });
+
+// Shows under the amount what will be saved, as it is typed.
+function spelled(entry, { amount, currency }, under) {
+  const says = make("span", "meant");
+  says.setAttribute("aria-live", "polite");
+  amount.whole.append(says);
+  entry.addEventListener("input", () => (says.textContent = meant(amount.value(), currency.value(), under)));
+  return entry;
+}
 
 function dayField() {
   const input = make("input");
@@ -128,7 +149,7 @@ function expenseForm(categories) {
     day: dayField(),
     note: text("Note", {}, "across"),
   };
-  return form("Add expense", fields, (values) => ({ change: "expense", ...values }));
+  return spelled(form("Add expense", fields, (values) => ({ change: "expense", ...values })), fields, SHORT.expense);
 }
 
 function savingsForm(who) {
@@ -140,7 +161,7 @@ function savingsForm(who) {
     day: dayField(),
     note: text("Note"),
   };
-  return form("Save", fields, (values) => ({ change: "savings", ...values }));
+  return spelled(form("Save", fields, (values) => ({ change: "savings", ...values })), fields, SHORT.savings);
 }
 
 // One closed until it is wanted, which a new drawing leaves as it was.
