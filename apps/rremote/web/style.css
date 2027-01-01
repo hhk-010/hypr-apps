@@ -215,6 +215,11 @@ article .covers li { margin: 0; }
 /* The day: habits and money. */
 .sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; margin-block: .5rem; }
 .sum strong { font-size: 1.5rem; line-height: 1.2; }
+.apart { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-block: .5rem; }
+.apart > div { min-width: 0; }
+.apart > div + div { padding-left: 1rem; border-left: 1px solid var(--edge); }
+.apart strong { font-size: 1.125rem; overflow-wrap: anywhere; }
+.apart span { display: block; }
 .entry { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-block: .75rem; }
 .entry label { display: grid; gap: .25rem; min-width: 0; }
 .entry label span { color: var(--muted); font-size: .875rem; }

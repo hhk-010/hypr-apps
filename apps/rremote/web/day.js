@@ -155,6 +155,18 @@ function fold(says, ...inside) {
 const way = (to, name, says) => make("li", "whole", link(to, make("strong", "", name), says ? make("span", "muted", says) : null));
 const sums = ({ total }) => Object.entries(total).filter(([currency, sum]) => sum !== "0" || currency === "IQD").map(([currency, sum]) => `${sum} ${currency}`);
 
+// Each one's savings in a column of their own, with what they are made of.
+// Without a rate someone has a sum for each currency.
+function apart(balances) {
+  const whose = [...new Set(balances.map(({ who }) => who))];
+  return whose.length ? make("div", "apart", ...whose.map((name) => make("div", "",
+    make("p", "muted", name),
+    ...balances.filter(({ who }) => who === name).flatMap(({ shown, currency, was }) => [
+      make("strong", "", `${shown} ${currency}`),
+      was ? make("p", "muted", ...was.split(" + ").map((part) => make("span", "", part))) : null,
+    ])))) : null;
+}
+
 function drawDay({ habits, money, dashboards, recipes }) {
   const drawn = [];
   const active = habits?.habits.filter((habit) => habit.status === "active") ?? [];
@@ -170,7 +182,8 @@ function drawDay({ habits, money, dashboards, recipes }) {
       make("h2", "", "Money"),
       make("p", "sum", ...sums(money).map((sum) => make("strong", "", sum)), make("span", "muted", "spent this month")),
       expenseForm(money.categories),
-      make("ul", "rows", way("#today/money", "Spending and savings", money.worth ? `${money.worth} IQD saved` : null)));
+      ...(money.balances.length ? [make("h2", "", "Savings"), apart(money.balances)] : []),
+      make("ul", "rows", way("#today/money", "Spending and savings")));
   }
   const ways = dashboards.map(({ note, name }) => make("li", "whole", noteLink(note, make("strong", "", name), make("span", "muted", "Dashboard"))));
   if (recipes) ways.push(make("li", "whole", noteLink(recipes, make("strong", "", "Recipes"))));
@@ -283,8 +296,8 @@ function drawMoney({ month, months, by, days, errors, categories, who, balances,
     ...(days.length ? [make("h2", "", "Day by day")] : []),
     ...days.map(({ day, lines }) => make("section", "", make("h3", "day", spoken(day)), make("ul", "", ...lines.map((one) => line(day, one))))),
     make("h2", "", "Savings"),
-    worth ? make("p", "sum", make("strong", "", `${worth} IQD`), make("span", "muted", `together, at ${rate.shown} IQD for a dollar (${spoken(rate.day)})`)) : null,
-    make("dl", "facts", ...balances.flatMap(({ who: whose, currency, shown: says, was }) => [make("dt", "", whose, was ? make("p", "muted", was) : null), make("dd", "", `${says} ${currency}`)])),
+    apart(balances),
+    worth ? make("p", "muted", `${worth} IQD together, at ${rate.shown} IQD for a dollar (${spoken(rate.day)})`) : null,
     fold("Change the savings", savingsForm(who)),
     savings.length ? fold("Every change", make("ul", "", ...savings.map((row) => make("li", "spent",
       make("div", "", make("strong", "", `${row.who}, ${row.kind}`), plain("p", [spoken(row.day), row.was, row.note].filter(Boolean).join(" · "))),
