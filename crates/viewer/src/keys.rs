@@ -170,6 +170,11 @@ impl Pending {
         }
     }
 
+    /// The key that waits for a second one, once it is typed.
+    pub fn prefix(&self) -> Option<char> {
+        self.prefix
+    }
+
     /// What has been typed so far, for the status line, as Vim shows it.
     pub fn shown(&self) -> String {
         let mut shown = self.count.map(|count| count.to_string()).unwrap_or_default();

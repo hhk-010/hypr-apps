@@ -70,6 +70,7 @@ key itself with the dotfiles' `desktop-secret`.
 | `R`                       | Read the notes again                                    |
 | `Esc`                     | Clear the search and any message; after a count or a waiting letter, only drop it |
 | `:12`, `:q`, `:reload`    | Go to card 12, quit, read the notes again               |
+| `Space`                   | Show every key at the lower right; the next key does its job and closes it, `Esc` only closes it |
 | `q`                       | Quit                                                    |
 
 The status line starts with the page that is open (Games, Books, Everything), the
@@ -77,6 +78,10 @@ status it is filtered on and the sort, then says what the selected record's kind
 game, the author and page for a book, episodes for an anime. The hints under it show
 only keys that do something to that record: `+` `-` where there is something to
 count, `p` for a Steam game, `ff` while one status is shown.
+
+The key menu works as which-key does in LazyVim: after `Space`, or a moment after
+`f`, `t`, `o`, `m` or `g`, it lists the letters that can follow, with what is on now
+in the accent colour. `Backspace` goes from a group to every key.
 
 The notes are also read again whenever the window comes back into focus, so a
 change made in Obsidian shows up; only the notes whose time changed are read.
@@ -127,6 +132,7 @@ development copy.
 | `crates/library`: `shelf.rs` | Filters, sorts, search and moving in the grid (pure)          |
 | `src/keys.rs`       | What each key does (pure)                                      |
 | `src/footer.rs`     | The key hints, for the kind of record selected                 |
+| `src/menu.rs`       | The key menu: what it lists, and drawing it                    |
 | `src/status.rs`     | The status line: the open page, its filter and the record      |
 | `src/anilist.rs`    | AniList: the lists, the sync, and saving one change            |
 | `src/steam.rs`      | Runs the vault's `steam_sync.py` and reads its report          |

@@ -9,6 +9,7 @@ mod covers;
 mod edit;
 mod footer;
 mod keys;
+mod menu;
 mod paths;
 mod status;
 mod steam;

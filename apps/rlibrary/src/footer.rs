@@ -26,6 +26,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
     match context {
         Context::Empty => vec![("R", "read again"), ("S", "sync AniList, Steam"), ("q", "quit")],
         Context::Nothing => vec![
+            ("Space", "every key"),
             ("Esc", "clear the search"),
             ("ff", "every status"),
             ("tt", "every kind"),
@@ -34,7 +35,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("q", "quit"),
         ],
         Context::Grid { kind, plays, filtered } => {
-            let mut hints = vec![("h j k l", "move"), ("/", "search")];
+            let mut hints = vec![("h j k l", "move"), ("Space", "every key"), ("/", "search")];
             // Early, so a narrow window keeps the way back from a filter.
             if filtered {
                 hints.push(("ff", "every status"));
@@ -66,7 +67,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
 }
 
 /// What `+` and `-` count for a kind; `None` for one with nothing to count.
-fn counted(kind: Kind) -> Option<&'static str> {
+pub fn counted(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::Anime | Kind::Series => Some("episode"),
         Kind::Manga => Some("chapter"),
@@ -104,7 +105,7 @@ mod tests {
     #[test]
     fn a_filtered_grid_says_how_to_show_every_status() {
         let back = ("ff", "every status");
-        assert!(hints(Context::Grid { kind: Kind::Game, plays: true, filtered: true })[..3].contains(&back));
+        assert!(hints(Context::Grid { kind: Kind::Game, plays: true, filtered: true })[..4].contains(&back));
         assert!(!hints(Context::Grid { kind: Kind::Game, plays: true, filtered: false }).contains(&back));
     }
 

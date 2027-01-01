@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
@@ -24,6 +25,7 @@ use crate::covers;
 use crate::edit::{self, Edit, Entry};
 use crate::footer;
 use crate::keys::{self, Action, Keys};
+use crate::menu;
 use crate::status::{self, Left, StatusLine, record_spans, status_colour};
 use crate::worker::{Reply, Request};
 use library::frontmatter;
@@ -83,6 +85,8 @@ pub struct Library {
     columns: usize,
     rows_on_screen: usize,
     keys: Keys,
+    /// The key that waits for a letter and when it was typed, for the menu's delay.
+    waiting: Option<(char, f64)>,
     line: Option<TypedLine<Line>>,
     /// The search as it was when `/` was pressed, for Escape to go back to.
     search_before: String,
@@ -115,6 +119,7 @@ impl Library {
             columns: 1,
             rows_on_screen: 1,
             keys: Keys::default(),
+            waiting: None,
             line: None,
             search_before: String::new(),
             message: None,
@@ -494,6 +499,10 @@ impl Library {
                 self.selected = self.selected.clamp(first, last.max(first));
             }
         }
+        if response.clicked() && self.keys.menu_open() {
+            self.keys.close_menu();
+            return;
+        }
         if let Some(pointer) =
             response.interact_pointer_pos().filter(|_| response.clicked() || response.double_clicked())
         {
@@ -614,6 +623,31 @@ impl Library {
         status::paint(ui, bar, &StatusLine { page: self.shelf.kind, filter: self.shelf.status, sort, left, right });
     }
 
+    /// The key menu: at once when Space opened it, and a moment after a key
+    /// that waits for a letter.
+    fn paint_menu(&mut self, ui: &Ui, view: Rect) {
+        let prefix = self.keys.prefix();
+        let now = ui.input(|input| input.time);
+        self.waiting = prefix.map(|prefix| match self.waiting {
+            Some((before, since)) if before == prefix => (prefix, since),
+            _ => (prefix, now),
+        });
+        if !self.keys.menu_open() {
+            let Some((_, since)) = self.waiting else { return };
+            let left = since + menu::DELAY - now;
+            if left > 0.0 {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
+                return;
+            }
+        }
+        let selected = self.selected_record().map(|record| menu::Selected {
+            kind: record.kind,
+            status: record.status,
+            plays: play_address(record).is_some(),
+        });
+        menu::paint(ui, view, prefix, &menu::rows(prefix, selected, &self.shelf));
+    }
+
     fn footer_context(&self) -> footer::Context {
         match self.line.as_ref().map(|line| line.kind) {
             Some(Line::Search) => footer::Context::Searching,
@@ -653,6 +687,7 @@ impl eframe::App for Library {
         self.use_mouse(ui, areas.view, &grid);
         self.ask_for_covers();
         self.paint_grid(ui, areas.view, &grid);
+        self.paint_menu(ui, areas.view);
         self.paint_status(ui, areas.status);
         bars::paint_hints(ui, areas.footer, &footer::hints(self.footer_context()));
     }

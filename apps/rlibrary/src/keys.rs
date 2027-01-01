@@ -1,7 +1,7 @@
 //! What each Vim key does in rLibrary. A count repeats a move or gives the
 //! number of episodes for `+` and the score for `s`; `t`, `f`, `o` and `m`
 //! wait for a letter that names a kind, a status or a sort; `/` and `:` open
-//! a line at the bottom of the window.
+//! a line at the bottom of the window. Space opens the menu of every key.
 
 use viewer::keys::{Key, Pending};
 
@@ -55,17 +55,34 @@ pub fn status_letter(letter: char) -> Option<Status> {
 }
 
 #[derive(Debug)]
-pub struct Keys(Pending);
+pub struct Keys {
+    pending: Pending,
+    /// Space opened the menu, and no key has closed it yet.
+    menu: bool,
+}
 
 impl Default for Keys {
     fn default() -> Self {
-        Self(Pending::new(&['g', 't', 'f', 'o', 'm']))
+        Self { pending: Pending::new(&['g', 't', 'f', 'o', 'm']), menu: false }
     }
 }
 
 impl Keys {
+    /// With the menu open, a key does what it always does and closes it. A
+    /// count or a key that waits for a letter keeps it open, Backspace goes
+    /// back from such a key, and Escape only closes it.
     pub fn press(&mut self, key: Key) -> Option<Action> {
-        let press = self.0.press(key)?;
+        let (menu, prefix) = (self.menu, self.pending.prefix());
+        if key == Key::Space && prefix.is_none() {
+            self.menu = !menu;
+            return None;
+        }
+        let press = self.pending.press(key);
+        self.menu = menu && !self.pending.shown().is_empty() || key == Key::Backspace && prefix.is_some();
+        if menu && key == Key::Escape {
+            return None;
+        }
+        let press = press?;
         let (count, times) = (press.count, i64::from(press.times()));
         if let Some(prefix) = press.prefix {
             let Key::Char(letter) = press.key else { return None };
@@ -118,7 +135,21 @@ impl Keys {
     }
 
     pub fn pending(&self) -> String {
-        self.0.shown()
+        self.pending.shown()
+    }
+
+    /// The key that waits for a letter.
+    pub fn prefix(&self) -> Option<char> {
+        self.pending.prefix()
+    }
+
+    pub fn menu_open(&self) -> bool {
+        self.menu
+    }
+
+    /// Closes the menu, and forgets what was typed in it.
+    pub fn close_menu(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -183,6 +214,42 @@ mod tests {
         assert_eq!(chars("mdmh"), [Action::Mark(Status::Completed), Action::Mark(Status::Paused)]);
         assert_eq!(chars("+3+-"), [Action::Progress(1), Action::Progress(3), Action::Progress(-1)]);
         assert_eq!(chars("8ss"), [Action::Score(Some(8)), Action::Score(None)]);
+    }
+
+    #[test]
+    fn space_opens_the_menu_and_the_next_key_still_works() {
+        let mut keys = Keys::default();
+        assert_eq!(keys.press(Key::Space), None);
+        assert!(keys.menu_open());
+        assert_eq!(keys.press(Key::Char('f')), None);
+        assert!(keys.menu_open() && keys.prefix() == Some('f'));
+        assert_eq!(keys.press(Key::Char('c')), Some(Action::Filter(Some(Status::Current))));
+        assert!(!keys.menu_open());
+        keys.press(Key::Space);
+        keys.press(Key::Char('3'));
+        assert!(keys.menu_open());
+        assert_eq!(keys.press(Key::Char('+')), Some(Action::Progress(3)));
+        assert!(!keys.menu_open());
+    }
+
+    #[test]
+    fn space_and_escape_close_the_menu_and_backspace_goes_back() {
+        let mut keys = Keys::default();
+        for close in [Key::Space, Key::Escape] {
+            keys.press(Key::Space);
+            assert_eq!(keys.press(close), None, "Escape does not clear the search too");
+            assert!(!keys.menu_open());
+        }
+        keys.press(Key::Space);
+        keys.press(Key::Char('o'));
+        assert_eq!(keys.press(Key::Backspace), None);
+        assert!(keys.menu_open() && keys.prefix().is_none());
+        keys.press(Key::Char('o'));
+        assert_eq!(keys.press(Key::Escape), None);
+        assert!(!keys.menu_open() && keys.prefix().is_none());
+        keys.press(Key::Char('o'));
+        keys.press(Key::Backspace);
+        assert!(keys.menu_open(), "from letters shown without Space too");
     }
 
     #[test]
