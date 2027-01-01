@@ -50,31 +50,6 @@ hhk is still thinking about these (2026-12-31): ask before starting.
   run = "xdg-open {item}"
   ```
 
-- [ ] rLauncher: check what dmenu is and whether to build it in. A dmenu mode lets any script show a menu: it pipes in lines,
-      you pick one, and the choice is printed back, as in `git branch | rofi -dmenu`. It is rofi's main strength and the
-      main thing rLauncher lacks.
-  - What there is today: a `[[keywords]]` entry with `list` and `run` is a fixed menu, set in the config and opened from
-    the launcher. A script can't open one and wait for the answer.
-  - How it could work: `rLauncher --dmenu [--prompt text]` reads stdin, hands the lines to the running copy, waits, prints
-    the choice and exits 0, or exits 1 on `Esc`.
-  - What changes, in `apps/rlauncher`: `src/main.rs` (`Request`, the new flag), `src/hotkey.rs` and `src/hotkey/linux.rs` (`Remote` and the
-    socket, which now carries a short one-way message: it needs the lines in and an answer back), `src/events.rs` (`Mode`)
-    and `src/ui/launcher.rs` (show the lines, answer instead of running). The fuzzy search and the list can be reused.
-  - First list the scripts that would use it. With none, skip it, or install rofi just for them.
-  - Compared (rofi 2.1 supports Wayland officially since 2.0; wofi adds nothing over either):
-
-    | | rLauncher | rofi |
-    |---|---|---|
-    | Apps | Yes | Yes |
-    | File search | My chosen folders, always indexed | Basic file browser |
-    | Calculator | Built in | Plugin |
-    | Clipboard with images, pastes for you | Built in | Needs other tools |
-    | Bitwarden, Todoist, expenses | Built in or already set up | Scripts |
-    | Web search keywords | Yes | Scripts |
-    | Noctalia colours | Yes | Needs a template |
-    | Window switching | No (`SUPER + Tab` does it) | Yes |
-    | Menu for any script (dmenu) | No | Yes, its main strength |
-
 - [ ] Add icons to the r apps
 
 ## Later: system updates in a window
