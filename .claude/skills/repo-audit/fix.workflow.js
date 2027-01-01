@@ -113,7 +113,7 @@ const HOW = `For each finding:
 3. For a bug, add a unit test that fails without the fix where that is practical: in the module's #[cfg(test)] mod tests, named as a sentence about behaviour. Nothing that needs the real screen, clipboard, network or a running Hyprland.
 4. Keep the docs in step: a changed key, flag, config option or file goes into the app's README tables; a new config option needs its struct field, its default and a commented entry in config.default*.toml; a new key needs its footer hint. Doc comments say why, in plain English.
 5. Build nothing beyond what a finding needs.
-6. A new function or type gets a doc comment of its own. Never insert it between another item and that item's doc comment: in the first run this took the doc comment off four items.`
+6. A new function or type gets a doc comment of its own. Put it above or below its neighbour's doc comment and item together, never between the two: there it takes over the comment meant for the other.`
 
 const COMMIT = `Commit messages follow CLAUDE.md: a subject like \`area: what changed\` (the app or crate in lowercase, at most 72 characters, no full stop) that says what changed for the user, and a body in plain English that says why and lists the finding ids it covers. End every message with a blank line and then exactly these lines:
 ${P.trailer}`

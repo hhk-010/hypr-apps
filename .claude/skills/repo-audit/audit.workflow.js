@@ -2,14 +2,14 @@ export const meta = {
   name: 'repo-audit',
   description: 'Read-only audit of every app and crate: bugs, speed, memory, consistency and suggestions, each finding checked by a verifier',
   phases: [
-    { title: 'Review', detail: '8 reviewers: 7 by app group, 1 across all apps' },
-    { title: 'Verify', detail: '4 verifiers, one per pair of reviewers, try to refute each finding' },
+    { title: 'Review', detail: 'one reviewer per app group, and one across all apps' },
+    { title: 'Verify', detail: 'one verifier per entry in PAIRS tries to refute each finding' },
   ],
 }
 
 // The audit half of the audit skill (.claude/skills/repo-audit/SKILL.md). Reviewers find, checkers refute; nothing is
 // edited. When apps are added or grow, change UNITS and PAIRS below: a reviewer reads 4,000 to 8,000 lines, and
-// the checkers take two reviewers each. args, optional: { extra: { <unit key>: "more for that reviewer" } }, for
+// a checker takes one or two reviewers. args, optional: { extra: { <unit key>: "more for that reviewer" } }, for
 // what only this run knows, such as an uncommitted change to look at closely.
 const EXTRA = (args && args.extra) || {}
 
@@ -92,7 +92,7 @@ const UNITS = {
   launcherUi: {
     key: 'launcher-ui',
     scope: `rLauncher's window, UI and input. In apps/rlauncher: src/ui/, window.rs and window/, hotkey.rs and hotkey/, main.rs, events.rs, system_theme.rs and system_theme/, icons.rs and icons/, startup.rs, log.rs, and tests/program.rs. Another reviewer has the rest of rLauncher (clipboard, accounts, keywords, search, config, paths and the other services).`,
-    extra: `Read apps/rlauncher/README.md first: its file table and window quirks (tool window, off-screen start, late resize, the hidden Wayland window's logic running only every 250 ms) explain code that looks wrong but is deliberate.`,
+    extra: `Read apps/rlauncher/README.md first: its file table and window quirks (a resize that arrives a frame late, hiding on the workspace special:rlauncher, the hidden window's logic running only every 250 ms, the clipboard read 150 ms after a change) explain code that looks wrong but is deliberate.`,
   },
   launcherServices: {
     key: 'launcher-services',
@@ -102,36 +102,41 @@ const UNITS = {
   viewers: {
     key: 'viewers',
     scope: `rPDF (apps/rpdf), rView (apps/rview) and the shared crate crates/viewer.`,
-    extra: `crates/viewer is used by every app with a window, so a bug there is a bug in all of them. Check the document and loader threads' queues and generations, the picture and texture caches (are old pages, pictures and SVG redraws ever evicted?), rView's hand-written libmpv FFI (video/mpv.rs) and its GL resources for soundness and leaks, and reloads.`,
+    extra: `crates/viewer is used by every app with a window but rLauncher, so a bug there is a bug in all of those. Check the document and loader threads' queues and generations, the picture and texture caches (are old pages, pictures and SVG redraws ever evicted?), rView's hand-written libmpv FFI (video/mpv.rs) and its GL resources for soundness and leaks, and reloads.`,
   },
-  tasksShelf: {
-    key: 'tasks-shelf',
-    scope: `rTasks (apps/rtasks), rLibrary (apps/rlibrary) and the crates they use: crates/todoist, crates/bitwarden and crates/fake-server.`,
-    extra: `Tokens and the master password must stay in memory only: never in a file, a log, an error message or the cache. rLibrary writes notes in the user's Obsidian vault: any way it could corrupt a note, change its body, lose a field or leave a half-written file is high severity. Check what happens when Todoist, AniList or bw serve are slow, down, or answer with errors or unexpected JSON.`,
+  tasks: {
+    key: 'tasks',
+    scope: `rTasks (apps/rtasks) and the crates crates/todoist, crates/bitwarden and crates/fake-server.`,
+    extra: `The Todoist token, which comes from Bitwarden Secrets Manager, must stay in memory only: never in a file, a log, an error message or the cache. crates/bitwarden also holds the vault client that only rLauncher uses, where the same goes for the master password. Check what happens when Todoist, bws or bw serve are slow, missing, down, or answer with errors or unexpected JSON.`,
   },
   serversProjects: {
     key: 'servers-projects',
-    scope: `rServers (apps/rservers), rProjects (apps/rprojects), rRemote (apps/rremote) and the crates crates/servers and crates/agents.`,
-    extra: `rServers --status must print servers.py's line byte for byte, and rProjects --status repos.py's JSON, since the bar runs them: check their edge cases (a server down, a timeout, odd characters in names). Both run many processes and requests: check time limits, processes that could hang or be left behind, and work done on the window's thread. rRemote serves private data to a phone through Tailscale Serve: check that no request gets past access.rs, and that web/app.js never puts text in as HTML.`,
+    scope: `rServers (apps/rservers), rProjects (apps/rprojects) and the crates crates/servers, crates/projects and crates/agents.`,
+    extra: `rServers --status must print servers.py's line byte for byte, and rProjects --status repos.py's JSON, since the bar runs them: check their edge cases (a server down, a timeout, odd characters in names). Both run many processes and requests: check time limits, processes that could hang or be left behind, and work done on the window's thread.`,
   },
   walls: {
     key: 'walls',
-    scope: `rWalls (apps/rwalls).`,
+    scope: `rWalls (apps/rwalls) and the crates crates/picture-cache and crates/settings.`,
     extra: `rWalls downloads from Wallhaven and caches thumbnails: check the cache's growth, partial downloads, the API key's handling, the crop arithmetic in crop.rs (off-by-one, overflow, odd monitor sizes and scales), and the keys held while a preview loads.`,
+  },
+  libraryRemote: {
+    key: 'library-remote',
+    scope: `rLibrary (apps/rlibrary), rRemote (apps/rremote) and the crates crates/library and crates/disks.`,
+    extra: `rLibrary writes notes in the user's Obsidian vault through crates/library's frontmatter.rs: any way it could corrupt a note, change its body, lose a field or leave a half-written file is high severity. Its AniList token must stay in memory only. Check what happens when AniList is slow, down, or answers with errors or unexpected JSON. rRemote serves private data to a phone through Tailscale Serve: check that no request gets past access.rs, and that nothing in web/ puts text in as HTML.`,
   },
   agentsDictate: {
     key: 'agents-dictate',
-    scope: `rAgents (apps/ragents), rDictate (apps/rdictate), rMatrix (apps/rmatrix) and the crates crates/resident and crates/hyprland.`,
-    extra: `rAgents --hook and --status-line run on Claude Code's hot path for every hook and status refresh: they must be fast, must never block or fail Claude Code, and must cope with no running copy, a stale socket or a half-started copy. Check the state file is written so readers never see half of it. rDictate types into whatever window has focus and records the microphone: check a stuck recording, a cancelled or overlapping press, a model that fails to load, and audio buffers that could grow without limit. crates/resident and crates/hyprland are shared by several apps, so a bug there is a bug in each. rMatrix takes over the terminal: check that every way out puts it back.`,
+    scope: `rAgents (apps/ragents), rDictate (apps/rdictate), rMatrix (apps/rmatrix), rToday (apps/rtoday) and the crates crates/resident and crates/hyprland.`,
+    extra: `rAgents --hook and --status-line run on Claude Code's hot path for every hook and status refresh: they must be fast, must never block or fail Claude Code, and must cope with no running copy, a stale socket or a half-started copy. Check the state file is written so readers never see half of it. rDictate types into whatever window has focus and records the microphone: check a stuck recording, a cancelled or overlapping press, a model that fails to load, and audio buffers that could grow without limit. crates/resident and crates/hyprland are shared by several apps, so a bug there is a bug in each. rMatrix and rToday take over the terminal: check that every way out puts it back. rToday shows text from tasks and prompts: check that no control character in it reaches the terminal.`,
   },
 }
 
 const CROSS = {
   key: 'cross',
   scope: `the whole workspace, comparing apps with each other`,
-  prompt: `You are auditing this Cargo workspace of 11 small Rust desktop apps and 6 shared crates; CLAUDE.md, already in your context, describes each. Seven other reviewers are reading the apps in depth for bugs. Your job is what none of them can see: how the apps compare with each other, and the shared crates.
+  prompt: `You are auditing this Cargo workspace of small Rust apps and the crates they share; CLAUDE.md, already in your context, describes them. The other reviewers are reading the apps in depth for bugs. Your job is what none of them can see: how the apps compare with each other, and the shared crates.
 
-Read the shared crates in full (crates/viewer, resident, hyprland, bitwarden, todoist, fake-server), the root Cargo.toml and README.md, and every app's README.md, Cargo.toml, install.sh and config.default*.toml. Then read each app's main.rs and the modules that do the same job across apps: one copy per home, the *_HOME variable and paths, worker threads with their Request/Reply and generations, config loading and fallback, footers and keys, caches, logging. Use grep to find the same thing done in several places.
+Read every crate under crates/ in full, its config.default.toml included, the root Cargo.toml and README.md, and every app's README.md, Cargo.toml, install.sh and config.default*.toml. Then read each app's main.rs and the modules that do the same job across apps: one copy per home, the *_HOME variable and paths, worker threads with their Request/Reply and generations, config loading and fallback, footers and keys, caches, logging. Use grep to find the same thing done in several places.
 
 Look for:
 1. Code duplicated in two or more apps that CLAUDE.md's rule ("Code shared by two apps goes into a crate under crates/ once a second app needs it") says belongs in a crate. Name every copy and what the crate would hold.
@@ -167,9 +172,10 @@ ${JSON.stringify(findings, null, 1)}`
 
 const PAIRS = [
   [UNITS.launcherUi, UNITS.launcherServices],
-  [UNITS.viewers, UNITS.tasksShelf],
+  [UNITS.viewers, UNITS.tasks],
   [UNITS.serversProjects, UNITS.walls],
-  [UNITS.agentsDictate, CROSS],
+  [UNITS.libraryRemote, UNITS.agentsDictate],
+  [CROSS],
 ]
 
 const results = await pipeline(

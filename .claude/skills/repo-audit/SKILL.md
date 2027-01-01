@@ -54,7 +54,7 @@ report and decides before anything changes. The scripts are beside this file; `<
    work, which no agent touches, so agents commit the files they changed by name, never a whole folder.
 3. **Branch.** Run `git switch -c audit-fixes`. In `plan.json`, set `base` to the output of `git rev-parse HEAD`,
    `branch` to the branch name, and `trailer` to the commit attribution lines from the session's reminder. Leave
-   the report and the skill uncommitted. The agents add files only by name or folder, so they never sweep them in.
+   the report and the skill uncommitted. The agents add files only by name, so they never sweep them in.
 4. **Run** `Workflow({scriptPath: "<skill>/fix.workflow.js", args: <plan.json>})`. It works in this order:
    - the shared crates first, with one agent, since every app builds on them;
    - then every app at once, one agent each, with a reviewer per group who checks the group's commits and repairs
@@ -76,9 +76,9 @@ report and decides before anything changes. The scripts are beside this file; `<
 - Reviewers only find and checkers only refute. A checker that tries to disprove each finding keeps false ones out
   of the report. Checkers are still lenient (3 refusals in 187 the first time), so the fixers check each finding
   again before they change any code.
-- The app agents share one working tree and one `target/` folder, not a worktree each. Eleven worktrees would each
+- The app agents share one working tree and one `target/` folder, not a worktree each. Thirteen worktrees would each
   build GPUI and whisper.cpp from nothing. So each agent changes, builds, formats and commits only its own folder
-  (`git commit -- apps/<app>`), and never changes dependencies, because `Cargo.lock` is shared.
+  (`git commit -- <file>...`, by name), and never changes dependencies, because `Cargo.lock` is shared.
 - Code shared between apps moves last, one step at a time, once no app agent is running.
 - Every stage after the fixers earns its place. In the first run, the reviewers found 19 problems in the fixes and
   repaired 18, and the check found 4 regressions from the shared-code steps that no reviewer had seen. One was `g` in rProjects
