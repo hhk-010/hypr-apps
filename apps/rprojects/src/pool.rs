@@ -351,8 +351,8 @@ mod tests {
     /// repository, prints what `--status` prints for the same repositories.
     #[test]
     fn status_prints_what_repos_py_prints() {
-        let beside = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../linux-dotfiles");
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("linux-dotfiles");
+        let beside = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../dotfiles");
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("dotfiles");
         let Some(script) = [beside, home]
             .into_iter()
             .map(|dotfiles| dotfiles.join("home/.local/share/noctalia/plugins/bar-extras/repos.py"))

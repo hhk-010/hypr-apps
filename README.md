@@ -103,5 +103,5 @@ and the repo's Actions page says why (`.github/workflows/release.yml`).
 ## Configs and keys
 
 The apps' configs and the hotkeys that open them belong to the
-linux-dotfiles repo (`~/projects/linux-dotfiles` on this PC), not here. It links configs
+dotfiles repo (`~/projects/dotfiles` on this PC), not here. It links configs
 into place and binds keys for every program on this PC.

@@ -13,7 +13,7 @@ workspace: every folder in `apps/` is a program with its own `Cargo.toml`, `READ
 The four older apps (rLauncher, rPDF, rView, rTasks) also ran on Windows until December 2026. Their Windows code
 was taken out then; the tag `last-windows` is on the last commit that has it. No new Windows code is written.
 
-Configs and the hotkeys that open the apps belong to the dotfiles repo (`~/projects/linux-dotfiles`), not here.
+Configs and the hotkeys that open the apps belong to the dotfiles repo (`~/projects/dotfiles`), not here.
 
 Apps are named `r` (for Rust) plus what they do: `rLauncher` (replaces Raycast), `rPDF` (replaces MuPDF),
 `rView` (replaces an image viewer and mpv for watching), `rTasks` (replaces Todoist's app), `rLibrary` (replaces
@@ -213,7 +213,7 @@ The parts that span several files:
 - **Todoist's API v1** (`crates/todoist`, shared with rLauncher): `POST /sync` for projects, sections, labels and filters, `GET /tasks` and
   `GET /tasks/filter` a page of 200 at a time with `next_cursor`, `POST /tasks/{id}/close`, `POST /tasks/{id}`
   and `/move` for a `Change`, a sync `item_update` to take a date away (a null date elsewhere means unchanged),
-  `POST /tasks` for a new task with ids and `POST /tasks/quick` for quick add. The `todoist-edge` Noctalia panel in the linux-dotfiles repo
+  `POST /tasks` for a new task with ids and `POST /tasks/quick` for quick add. The `todoist-edge` Noctalia panel in the dotfiles repo
   made the same calls first.
 - **Adding and editing are pure too.** `entry.rs` reads the new task's line into coloured parts, gives the list open
   under `#` `/` `@` `+`, and decides how it is sent: as its `Words` through Quick Add when Todoist should read them,
