@@ -46,7 +46,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
         ],
         Context::Wallhaven => vec![
             ("h j k l", "move"),
-            ("Enter", "download and set"),
+            ("Enter", "save the original, set"),
             ("Space", "preview and crop"),
             ("/", "search"),
             ("n N", "page"),
@@ -91,7 +91,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
         ],
         Context::Whole => vec![
             ("Enter", "set on every monitor"),
-            ("f", "fit to this monitor"),
+            ("f", "crop to this monitor"),
             ("n N", "next, previous"),
             ("Esc", "back"),
         ],

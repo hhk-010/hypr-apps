@@ -1,7 +1,8 @@
 //! rWalls: the wallpaper picker. The pictures in the wallpaper folder and
-//! Wallhaven's search, as a grid with Vim keys; the one picked is cropped to
-//! the focused monitor's size, as the Noctalia plugin did, and Noctalia shows
-//! it. `rWalls --set <file>` does the same for one file, with no window.
+//! Wallhaven's search, as a grid with Vim keys. Noctalia shows the one picked:
+//! the folder's cropped to the focused monitor's size, as the plugin did, and
+//! Wallhaven's saved and shown as it is. `rWalls --set <file>` crops and sets
+//! one file, with no window.
 
 mod app;
 mod config;
@@ -70,7 +71,7 @@ fn setup(config: &config::Config) -> worker::Setup {
     }
 }
 
-/// `--set`: the crop Enter makes, for a script or a key of its own.
+/// `--set`: the crop Enter makes under Local, for a script or a key of its own.
 fn set(file: &std::path::Path) -> ExitCode {
     let (config, problem) = config::load(&paths::config_file());
     if let Some(problem) = problem {
@@ -87,7 +88,7 @@ fn set(file: &std::path::Path) -> ExitCode {
     let worker = worker::spawn(setup(&config), || {});
     // Absolute, so the path printed and the one Noctalia keeps hold from anywhere.
     let picked = worker::Picked::File(std::fs::canonicalize(file).unwrap_or_else(|_| file.to_owned()));
-    let fit = Some((crop::Crop::default(), monitors[0].clone()));
+    let fit = worker::Fit::Crop(crop::Crop::default(), monitors[0].clone());
     let _ = worker.jobs.send(worker::Job::Apply { picked, fit, monitors: names });
     loop {
         match worker.replies.recv() {

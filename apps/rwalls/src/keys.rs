@@ -25,7 +25,7 @@ pub enum Action {
     SwitchTab(isize),
     /// `/`: a line to search Wallhaven.
     Search,
-    /// Enter: crop to the focused monitor and set it.
+    /// Enter: set it on the focused monitor, cropped to it unless it is Wallhaven's.
     Apply,
     /// Space: the picture large, with the crop to move.
     Preview,

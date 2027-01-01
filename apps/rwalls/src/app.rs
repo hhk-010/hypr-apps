@@ -33,7 +33,7 @@ use crate::monitor::Monitor;
 use crate::pairs::{self, Suggestion};
 use crate::thumbs::{self, Thumbnail, Thumbnails, Wanted};
 use crate::wallhaven::{self, Order, Page, Search, Sorting, Wallpaper};
-use crate::worker::{Job, Pair, Picked, Reply, Request};
+use crate::worker::{Fit, Job, Pair, Picked, Reply, Request};
 
 const HEADER_HEIGHT: f32 = 46.0;
 /// A tile's picture is this shape, between Wallhaven's thumbnails (3:2) and a screen (16:9).
@@ -864,22 +864,22 @@ impl WallWindow {
 
     fn apply_selected(&mut self) {
         let Some(tile) = self.tile_at(self.tab, self.cursor()) else { return };
-        self.apply(tile.picked, tile.name, Some(Crop::default()));
+        let whole = starts_whole(&tile.picked);
+        self.apply(tile.picked, tile.name, |monitor| {
+            monitor.map(|monitor| if whole { Fit::Whole(monitor) } else { Fit::Crop(Crop::default(), monitor) })
+        });
     }
 
-    /// Hands the picture to the worker, cropped for the focused monitor when `crop` is given.
-    fn apply(&mut self, picked: Picked, name: String, crop: Option<Crop>) {
+    /// Hands the picture to the worker, to go on as `fit` says for the focused monitor:
+    /// nothing when it needs one and Hyprland named none.
+    fn apply(&mut self, picked: Picked, name: String, fit: impl FnOnce(Option<Monitor>) -> Option<Fit>) {
         if self.applying.is_some() {
             return;
         }
-        let fit = match (crop, self.monitors.first()) {
-            (Some(crop), Some(monitor)) => Some((crop, monitor.clone())),
-            (Some(_), None) => {
-                self.message = Some(Message::Problem("No monitor to fit to: Hyprland did not answer".to_owned()));
-                self.send(Request::Screens);
-                return;
-            }
-            (None, _) => None,
+        let Some(fit) = fit(self.monitors.first().cloned()) else {
+            self.message = Some(Message::Problem("No monitor to set it on: Hyprland did not answer".to_owned()));
+            self.send(Request::Screens);
+            return;
         };
         self.message = None;
         self.applying = Some(name);
@@ -958,6 +958,7 @@ impl WallWindow {
         self.preview_generation += 1;
         self.progress = None;
         self.give(Job::Preview { generation: self.preview_generation, picked: picked.clone() });
+        let fit = !starts_whole(&picked);
         self.preview = Some(Preview {
             tab: self.tab,
             index,
@@ -966,7 +967,7 @@ impl WallWindow {
             generation: self.preview_generation,
             picture: None,
             problem: None,
-            fit: true,
+            fit,
             crop: Crop::default(),
             held: Vec::new(),
         });
@@ -1008,8 +1009,10 @@ impl WallWindow {
                 if open.picture.is_none() || self.applying.is_some() {
                     return;
                 }
-                let (picked, name, crop) = (open.picked.clone(), open.name.clone(), open.fit.then_some(open.crop));
-                self.apply(picked, name, crop);
+                let (picked, name, fit, crop) = (open.picked.clone(), open.name.clone(), open.fit, open.crop);
+                self.apply(picked, name, |monitor| {
+                    if fit { monitor.map(|monitor| Fit::Crop(crop, monitor)) } else { Some(Fit::Everywhere) }
+                });
             }
             PreviewAction::MoveCrop(dx, dy) if fitting => {
                 let (size, screen) = (size.unwrap_or((1, 1)), screen.unwrap_or((1, 1)));
@@ -1420,6 +1423,9 @@ impl WallWindow {
                 }
                 (true, Some(monitor)) => format!("Fit to {}: Enter crops and sets it there", monitor.name),
                 (true, None) => "No monitor from Hyprland to fit to".to_owned(),
+                (false, _) if matches!(open.picked, Picked::Wallhaven(_)) => {
+                    "The original: Enter saves it and sets it on every monitor, f crops it".to_owned()
+                }
                 (false, _) => "The whole picture, on every monitor".to_owned(),
             };
             return (left, MUTED.get(), false, right);
@@ -1557,6 +1563,13 @@ fn of_folder(key: &str) -> bool {
 
 fn file_name(path: &std::path::Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Whether a picture is set as it is unless a crop is asked for. One from
+/// Wallhaven is: what is saved is then the original, which `m` can still join
+/// with another, where a crop to the monitor is good for nothing else.
+fn starts_whole(picked: &Picked) -> bool {
+    matches!(picked, Picked::Wallhaven(_))
 }
 
 /// What a picture is called in the header and the status line.

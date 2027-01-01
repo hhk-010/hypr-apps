@@ -2,9 +2,11 @@
 
 The wallpaper picker, for Linux under Hyprland with the Noctalia shell. One tab
 shows the pictures in the wallpaper folder, the other Wallhaven's search, both
-as a grid of thumbnails with Vim keys. `Enter` crops the picture to the focused
-monitor's size and has Noctalia show it there; `Space` opens it large first,
-with the crop drawn on it to move and size. On an ultrawide monitor it also
+as a grid of thumbnails with Vim keys. `Enter` on a picture in the folder crops
+it to the focused monitor's size and has Noctalia show it there; on one of
+Wallhaven's it saves the original, neither cut nor scaled, and sets that, so it
+can still be joined with another. `Space` opens a picture large first, with the
+crop drawn on it to move and size (for Wallhaven's, once `f` asks for a crop). On an ultrawide monitor it also
 joins two 16:9 pictures into one, and a third tab shows which ones go together.
 `dd` deletes a picture from the folder. It replaces the forked `wallhaven`
 Noctalia plugin and its `crop_stream.py`, which drew the crop by streaming
@@ -55,7 +57,7 @@ deleted, since Noctalia would have nothing to show at its next start: set
 another first. Deleting a picture leaves its fitted and joined copies, which
 are pictures of their own.
 
-`rWalls --set <file>` does what `Enter` does, for one file and with no window.
+`rWalls --set <file>` does what `Enter` does under Local, for one file and with no window.
 
 ## Install
 
@@ -115,8 +117,8 @@ In the grid. A number before a move repeats it (`3l`).
 | `Ctrl + d` `Ctrl + u`, `Page Down` `Page Up` | Half a screen down or up |
 | `gg` or `Home`, `G` or `End`                 | First or last; `12G` or `12gg` the twelfth |
 | `Tab`, `Shift + Tab`                         | The next tab or the one before: the wallpaper folder, Wallhaven and, on an ultrawide, Pairs |
-| `Enter`                                      | Fetch it if it is Wallhaven's, crop it for the focused monitor and set it there |
-| `Space` or `p`                               | The picture large, with the crop |
+| `Enter`                                      | Local: crop it for the focused monitor and set it there. Wallhaven: save the original and set it there, scaled by Noctalia. Pairs: join the two and set them there |
+| `Space` or `p`                               | The picture large, with the crop (Wallhaven's opens whole: `f` crops it) |
 | `m`                                          | Join two: the left half, then the right one (`Enter` picks the right one too) |
 | `dd`                                         | Local: move the picture to the Trash |
 | `u`                                          | Put the picture last deleted back |
@@ -138,7 +140,7 @@ In the preview:
 | `h` `j` `k` `l`, the arrows      | Move the crop |
 | `+` or `=`, `-`                  | Grow or shrink the crop, about its middle |
 | `r`                              | The crop back as it started |
-| `f`                              | Fit to the monitor, or the whole picture on every monitor (Noctalia scales it) |
+| `f`                              | Crop to the monitor, or the whole picture on every monitor (Noctalia scales it). Local starts with the crop, Wallhaven with the whole picture |
 | `n` `N`, `]` `[`                 | Next or previous wallpaper, pair, or other half |
 | `x`                              | Joined: swap the halves (the crop's keys and `f` do nothing there) |
 | `Esc`, `q`, `Space`, `Backspace` | Back to the grid |

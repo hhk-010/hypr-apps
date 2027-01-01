@@ -111,17 +111,26 @@ pub struct Pair {
     pub size: Size,
 }
 
+/// How a picture goes on the screen, and where.
+#[derive(Debug, Clone)]
+pub enum Fit {
+    /// Cut to the monitor's shape and size, and set there.
+    Crop(Crop, Monitor),
+    /// As it is, on this monitor: Noctalia scales it.
+    Whole(Monitor),
+    /// As it is, on every monitor, as the plugin did with Fit off.
+    Everywhere,
+}
+
 /// For the second thread.
 pub enum Job {
     Preview {
         generation: u64,
         picked: Picked,
     },
-    /// `fit` is the crop and the monitor it is for; without it the whole
-    /// picture goes on every monitor, as the plugin did with Fit off.
     Apply {
         picked: Picked,
-        fit: Option<(Crop, Monitor)>,
+        fit: Fit,
         /// Every monitor's name, so a fitted copy another still shows is kept.
         monitors: Vec<String>,
     },
@@ -470,23 +479,27 @@ impl Pictures {
     pub fn apply(
         &self,
         picked: &Picked,
-        fit: Option<(Crop, Monitor)>,
+        fit: Fit,
         monitors: &[String],
         progress: &dyn Fn(&str, f32),
     ) -> Result<Applied, String> {
         if let Picked::Pair(pair) = picked {
-            let Some((_, monitor)) = &fit else { return Err("A joined pair is for one monitor".to_owned()) };
+            let Fit::Crop(_, monitor) = &fit else { return Err("A joined pair is for one monitor".to_owned()) };
             return self.apply_pair(picked, pair, monitor, progress);
         }
         // A wallpaper being set is never given up on.
         let file = self.file_of(picked, progress, &|| false)?;
-        let Some((mut crop, monitor)) = fit else {
-            let path = match picked {
-                Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
-                _ => file,
-            };
-            self.noctalia.set(None, &path)?;
-            return Ok(Applied { path, on: None });
+        let (mut crop, monitor) = match fit {
+            Fit::Crop(crop, monitor) => (crop, monitor),
+            Fit::Whole(_) | Fit::Everywhere => {
+                let on = if let Fit::Whole(monitor) = fit { Some(monitor.name) } else { None };
+                let path = match picked {
+                    Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
+                    _ => file,
+                };
+                self.noctalia.set(on.as_deref(), &path)?;
+                return Ok(Applied { path, on });
+            }
         };
         let picture = decode(&file)?;
         let size = (picture.width(), picture.height());
@@ -782,7 +795,7 @@ mod tests {
         let picked = Picked::Wallhaven(wallpaper(&server.address));
         let applied = place
             .pictures
-            .apply(&picked, Some((Crop::default(), screen(32, 18))), &["DP-1".to_owned()], &progress)
+            .apply(&picked, Fit::Crop(Crop::default(), screen(32, 18)), &["DP-1".to_owned()], &progress)
             .unwrap();
         let name = "wallhaven-94x38z-fit-32x18-16-15-32x18.jpg";
         assert_eq!(
@@ -803,8 +816,10 @@ mod tests {
         let path = place.root.join("small.png");
         DynamicImage::ImageRgb8(RgbImage::from_pixel(16, 9, Rgb([1, 2, 3]))).save(&path).unwrap();
         let (_, progress) = recorder();
-        let applied =
-            place.pictures.apply(&Picked::File(path), Some((Crop::default(), screen(64, 36))), &[], &progress).unwrap();
+        let applied = place
+            .pictures
+            .apply(&Picked::File(path), Fit::Crop(Crop::default(), screen(64, 36)), &[], &progress)
+            .unwrap();
         assert_eq!(applied.path.file_name().unwrap(), "small-fit-16x9-0-0-64x36.png");
         assert_eq!(image::image_dimensions(&applied.path).unwrap(), (64, 36));
         assert_eq!(files_in(&place.root.join("Wallpapers")), ["small-fit-16x9-0-0-64x36.png"]);
@@ -821,7 +836,8 @@ mod tests {
         }
         let (_, progress) = recorder();
         let picked = Picked::File(folder.join("a.jpg"));
-        let applied = place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &[], &progress).unwrap();
+        let applied =
+            place.pictures.apply(&picked, Fit::Crop(Crop::default(), screen(32, 18)), &[], &progress).unwrap();
         assert_eq!(applied.path, folder.join("a-fit-32x18-16-15-32x18.jpg"));
         assert_eq!(files_in(&folder), ["a-fit-32x18-16-15-32x18.jpg", "a.jpg"], "the older copy there is gone");
         assert_eq!(files_in(&place.root.join("Wallpapers")), ["omarchy"]);
@@ -871,7 +887,7 @@ mod tests {
         let (_, progress) = recorder();
         let applied = place
             .pictures
-            .apply(&Picked::File(path.clone()), Some((Crop::default(), screen(32, 18))), &[], &progress)
+            .apply(&Picked::File(path.clone()), Fit::Crop(Crop::default(), screen(32, 18)), &[], &progress)
             .unwrap();
         assert_eq!(applied.path, path);
         assert!(!place.root.join("Wallpapers").exists(), "nothing new was written");
@@ -885,7 +901,8 @@ mod tests {
         let mut wallpaper = wallpaper(&server.address);
         wallpaper.resolution = "32x18".to_owned();
         let picked = Picked::Wallhaven(wallpaper);
-        let applied = place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &[], &progress).unwrap();
+        let applied =
+            place.pictures.apply(&picked, Fit::Crop(Crop::default(), screen(32, 18)), &[], &progress).unwrap();
         assert_eq!(applied.path, place.root.join("Wallpapers/wallhaven/wallhaven-94x38z.jpg"));
         assert_eq!(fs::read(&applied.path).unwrap(), jpeg(32, 18), "not written again");
     }
@@ -895,11 +912,28 @@ mod tests {
         let place = place("");
         let server = PictureServer::start(jpeg(64, 48));
         let (_, progress) = recorder();
-        let applied =
-            place.pictures.apply(&Picked::Wallhaven(wallpaper(&server.address)), None, &[], &progress).unwrap();
+        let applied = place
+            .pictures
+            .apply(&Picked::Wallhaven(wallpaper(&server.address)), Fit::Everywhere, &[], &progress)
+            .unwrap();
         assert_eq!(applied, Applied { path: place.root.join("Wallpapers/wallhaven/wallhaven-94x38z.jpg"), on: None });
         assert_eq!(fs::read(&applied.path).unwrap(), jpeg(64, 48));
         assert_eq!(fs::read_to_string(&place.log).unwrap(), format!("msg wallpaper-set {}\n", applied.path.display()));
+    }
+
+    #[test]
+    fn a_wallhaven_picture_set_whole_on_one_monitor_is_saved_as_it_came() {
+        let place = place("");
+        let server = PictureServer::start(jpeg(64, 48));
+        let (_, progress) = recorder();
+        let picked = Picked::Wallhaven(wallpaper(&server.address));
+        let applied = place.pictures.apply(&picked, Fit::Whole(screen(32, 18)), &[], &progress).unwrap();
+        let folder = place.root.join("Wallpapers/wallhaven");
+        assert_eq!(applied, Applied { path: folder.join("wallhaven-94x38z.jpg"), on: Some("DP-1".to_owned()) });
+        assert_eq!(fs::read(&applied.path).unwrap(), jpeg(64, 48), "the original, not cut or scaled");
+        assert_eq!(files_in(&folder), ["wallhaven-94x38z.jpg"]);
+        let log = fs::read_to_string(&place.log).unwrap();
+        assert_eq!(log, format!("msg wallpaper-set DP-1 {}\n", applied.path.display()));
     }
 
     fn pair(left: Picked, right: Picked, size: Size) -> Picked {
@@ -914,7 +948,7 @@ mod tests {
         fs::write(&right, jpeg(64, 36)).unwrap();
         let picked = pair(Picked::File(left), Picked::File(right), (64, 18));
         let (_, progress) = recorder();
-        let fit = || Some((Crop::default(), screen(64, 18)));
+        let fit = || Fit::Crop(Crop::default(), screen(64, 18));
         let applied = place.pictures.apply(&picked, fit(), &[], &progress).unwrap();
         let folder = place.root.join("Wallpapers/ultrawide");
         assert_eq!(applied, Applied { path: folder.join("pair-nord-1-a+nord-2-b.jpg"), on: Some("DP-1".to_owned()) });
@@ -926,7 +960,7 @@ mod tests {
         let when = fs::metadata(&applied.path).unwrap().modified().unwrap();
         assert_eq!(place.pictures.apply(&picked, fit(), &[], &progress).unwrap().path, applied.path);
         assert_eq!(fs::metadata(&applied.path).unwrap().modified().unwrap(), when);
-        assert!(place.pictures.apply(&picked, None, &[], &progress).is_err(), "never on every monitor");
+        assert!(place.pictures.apply(&picked, Fit::Everywhere, &[], &progress).is_err(), "never on every monitor");
     }
 
     #[test]
@@ -944,7 +978,11 @@ mod tests {
         let (_, progress) = recorder();
         let set = |size: Size| {
             let picked = pair(left.clone(), right.clone(), size);
-            place.pictures.apply(&picked, Some((Crop::default(), screen(size.0, size.1))), &[], &progress).unwrap().path
+            place
+                .pictures
+                .apply(&picked, Fit::Crop(Crop::default(), screen(size.0, size.1)), &[], &progress)
+                .unwrap()
+                .path
         };
         assert_eq!(set((64, 18)), old);
         assert_eq!(set((48, 18)), folder.join("pair-a+b.jpg"));
@@ -983,8 +1021,12 @@ mod tests {
         let server = PictureServer::start(jpeg(64, 48));
         let (_, progress) = recorder();
         let picked = Picked::Wallhaven(wallpaper(&server.address));
-        let applied =
-            place.pictures.apply(&picked, Some((Crop::default(), screen(32, 18))), &["HDMI-A-1".to_owned()], &progress);
+        let applied = place.pictures.apply(
+            &picked,
+            Fit::Crop(Crop::default(), screen(32, 18)),
+            &["HDMI-A-1".to_owned()],
+            &progress,
+        );
         let new = applied.unwrap().path.file_name().unwrap().to_string_lossy().into_owned();
         let mut wanted = vec![new, shown_elsewhere.to_owned()];
         wanted.sort();
@@ -1032,7 +1074,7 @@ mod tests {
         let broken = place.root.join("broken.jpg");
         fs::write(&broken, b"no").unwrap();
         let problem =
-            place.pictures.apply(&Picked::File(broken), Some((Crop::default(), screen(4, 4))), &[], &progress);
+            place.pictures.apply(&Picked::File(broken), Fit::Crop(Crop::default(), screen(4, 4)), &[], &progress);
         assert!(problem.unwrap_err().starts_with("Could not decode"));
     }
 
