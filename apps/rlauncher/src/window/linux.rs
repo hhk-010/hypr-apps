@@ -122,14 +122,29 @@ pub fn bring_forward() {
 }
 
 /// Sizes the window as egui asked. Hyprland decides a floating window's
-/// size, so it is asked too; it keeps the top edge where it is.
+/// size, so it is asked too.
 pub fn resized(shape: Shape) {
     let state = STATE.lock().unwrap();
     let Some(address) = state.address.as_deref().filter(|_| state.shown) else { return };
-    let resize = resize_dispatcher(address, shape);
-    if let Err(problem) = Hyprland::connect().and_then(|hyprland| hyprland.dispatch(&resize)) {
+    if let Err(problem) = Hyprland::connect().and_then(|hyprland| resize(&hyprland, address, shape)) {
         log::warn(format!("resize: {problem:#}"));
     }
+}
+
+/// Hyprland resizes a floating window around its middle, which would move the
+/// search bar up as the list under it grows. So the window goes back to the
+/// corner it had, which is asked for since it may have been dragged.
+fn resize(hyprland: &Hyprland, address: &str, shape: Shape) -> Result<()> {
+    let (x, y) = corner_of(&hyprland.json("clients")?, address).context("the window is not mapped")?;
+    hyprland.dispatch_all(&[resize_dispatcher(address, shape), corner_dispatcher(address, x, y)])
+}
+
+/// The window's top-left corner. In the middle of an animation it is where
+/// the window is going, not where it is drawn.
+fn corner_of(clients: &Value, address: &str) -> Option<(i32, i32)> {
+    let client = clients.as_array()?.iter().find(|client| client["address"] == address)?;
+    let along = |axis: usize| client["at"][axis].as_i64().map(|place| place as i32);
+    Some((along(0)?, along(1)?))
 }
 
 pub fn hidden() {
@@ -252,7 +267,7 @@ fn show_dispatchers(address: &str, shape: Shape, monitor: &Monitor) -> Vec<Strin
         ),
         format!("hl.dsp.window.float({{ action = 'enable', window = {window} }})"),
         resize_dispatcher(address, shape),
-        format!("hl.dsp.window.move({{ x = {x}, y = {y}, window = {window} }})"),
+        corner_dispatcher(address, x, y),
         format!("hl.dsp.focus({{ window = {window} }})"),
     ]
 }
@@ -260,6 +275,10 @@ fn show_dispatchers(address: &str, shape: Shape, monitor: &Monitor) -> Vec<Strin
 fn resize_dispatcher(address: &str, shape: Shape) -> String {
     let (width, height) = (shape.width.round() as i32, shape.height.round() as i32);
     format!("hl.dsp.window.resize({{ x = {width}, y = {height}, window = {} }})", window_selector(address))
+}
+
+fn corner_dispatcher(address: &str, x: i32, y: i32) -> String {
+    format!("hl.dsp.window.move({{ x = {x}, y = {y}, window = {} }})", window_selector(address))
 }
 
 /// The window with the keyboard, as a number: Hyprland's address for it.
@@ -490,6 +509,21 @@ mod tests {
         assert_eq!(
             requests[3],
             "dispatch hl.dsp.window.move({ workspace = 'special:rlauncher', follow = false, window = 'address:0xabc' })"
+        );
+    }
+
+    #[test]
+    fn a_resize_keeps_the_corner_where_it_is() {
+        let fake = FakeHyprland::start(|request| match request {
+            "j/clients" => r#"[{"address": "0x1", "at": [0, 0]}, {"address": "0xabc", "at": [580, 422]}]"#.to_owned(),
+            _ => ["ok"; 2].join("\n\n\n"),
+        });
+        resize(&fake.hyprland, "0xabc", Shape { height: 300.0, ..SHAPE }).unwrap();
+        assert!(resize(&fake.hyprland, "0xdef", SHAPE).is_err(), "a window that is gone has no corner");
+        assert_eq!(
+            fake.requests()[1],
+            "[[BATCH]]dispatch hl.dsp.window.resize({ x = 760, y = 300, window = 'address:0xabc' });\
+             dispatch hl.dsp.window.move({ x = 580, y = 422, window = 'address:0xabc' })"
         );
     }
 
