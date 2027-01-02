@@ -8,7 +8,7 @@ the history.
 
 hhk is still thinking about these (2026-12-31): ask before starting.
 
-- [ ] Let rDictate use the desktop's RTX 4080 with `large-v3`. whisper-rs has `cuda` and `vulkan` features, both off now,
+- [x] Let rDictate use the desktop's RTX 4080 with `large-v3`. whisper-rs has `cuda` and `vulkan` features, both off now,
       so whisper.cpp runs on the CPU everywhere. With `whisper-cli` on an 11-second clip, `large-v3` on CUDA took about
       0.3 to 0.4 s once loaded, and `base.en` on the CPU about 0.45 s.
   - CUDA rather than Vulkan: it is already on the desktop, for jmr-quarto's `whisper-cli` (`ggml-cuda` in the dotfiles'
