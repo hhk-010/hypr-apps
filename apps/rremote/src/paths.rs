@@ -38,3 +38,8 @@ pub fn covers_folder() -> PathBuf {
 pub fn agents_state_file(configured: &str) -> PathBuf {
     if configured.is_empty() { AGENTS.state("state.json") } else { settings::expand(configured) }
 }
+
+/// Where the dotfiles' Noctalia plugin writes what night light is at.
+pub fn night_light_file() -> PathBuf {
+    settings::state_root().join("noctalia/plugins/data/hhk/bar-extras/nightlight.json")
+}

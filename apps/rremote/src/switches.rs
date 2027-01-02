@@ -3,9 +3,11 @@
 //! is toggled, so a second tap or a page left open for an hour cannot do the
 //! opposite of what it says.
 //!
-//! Night light is the one that cannot be read: `nightlight-force-toggle`, the
-//! PC's own key, changes it in Noctalia's memory and nothing prints that.
+//! Night light is read from a file: `nightlight-force-toggle`, the PC's own key,
+//! changes it in Noctalia's memory and no command prints that, but a plugin can
+//! see it. The dotfiles' bar-extras plugin writes what it sees to that file.
 
+use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
@@ -16,8 +18,12 @@ use projects::git::within;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::paths;
+
 const KEEP: Duration = Duration::from_secs(2);
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest the plugin is waited for after a change.
+const SEEN: Duration = Duration::from_secs(1);
 const SPEAKER: &str = "@DEFAULT_AUDIO_SINK@";
 
 /// What the page may ask for, as `{"switch": "caffeine", "to": "on"}`.
@@ -27,6 +33,7 @@ pub enum Change {
     Caffeine(To),
     DoNotDisturb(To),
     NightLight(To),
+    Warmth(Kelvin),
     Mute(To),
     Volume(Percent),
     Power(Profile),
@@ -52,6 +59,20 @@ impl TryFrom<u8> for Percent {
     }
 }
 
+/// Night light's temperature, lower being warmer. Noctalia wants it under the
+/// day's, which is 6500, and below 2500 little can be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "u32")]
+pub struct Kelvin(u32);
+
+impl TryFrom<u32> for Kelvin {
+    type Error = &'static str;
+
+    fn try_from(kelvin: u32) -> Result<Self, Self::Error> {
+        if (2500..=6000).contains(&kelvin) { Ok(Self(kelvin)) } else { Err("the warmth goes from 2500 to 6000 K") }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Profile {
@@ -72,11 +93,34 @@ impl Profile {
     }
 }
 
+/// Night light as the plugin last wrote it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NightLight {
+    /// It follows its schedule.
+    enabled: bool,
+    /// It is on whatever the time.
+    force: bool,
+    /// The screen is warmer at this moment.
+    active: bool,
+    /// The night's, in kelvin.
+    temperature: u32,
+    /// When it starts, as `22:00`; empty for the sunset.
+    from: String,
+}
+
+impl NightLight {
+    /// Turned off in memory, it stays off though it is forced.
+    fn is_on(&self) -> bool {
+        self.enabled || (self.force && self.active)
+    }
+}
+
 /// What each switch is at now; `None` for one that does not say.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct State {
     caffeine: Option<bool>,
     do_not_disturb: Option<bool>,
+    night_light: Option<NightLight>,
     mute: Option<bool>,
     /// In percent.
     volume: Option<u32>,
@@ -89,6 +133,8 @@ pub struct Programs {
     pub inhibit: PathBuf,
     pub wpctl: PathBuf,
     pub power: PathBuf,
+    /// The file the plugin writes.
+    pub night_light: PathBuf,
 }
 
 impl Default for Programs {
@@ -98,6 +144,7 @@ impl Default for Programs {
             inhibit: "systemd-inhibit".into(),
             wpctl: "wpctl".into(),
             power: "powerprofilesctl".into(),
+            night_light: paths::night_light_file(),
         }
     }
 }
@@ -115,16 +162,16 @@ impl Switches {
     pub fn state(&self) -> State {
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, state)) = last.as_ref().filter(|(at, _)| at.elapsed() < KEEP) {
-            return *state;
+            return state.clone();
         }
         let state = self.read();
-        *last = Some((Instant::now(), state));
+        *last = Some((Instant::now(), state.clone()));
         state
     }
 
     /// Each on a thread of its own, as each is a program to start.
     fn read(&self) -> State {
-        let Programs { noctalia, inhibit, wpctl, power } = &self.programs;
+        let Programs { noctalia, inhibit, wpctl, power, .. } = &self.programs;
         let ask = |program: &PathBuf, arguments: &[&str]| run(program, arguments).ok();
         thread::scope(|scope| {
             let inhibit = scope.spawn(|| ask(inhibit, &["--list", "--no-pager", "--json=short"]));
@@ -140,6 +187,7 @@ impl Switches {
                     Some("off") => Some(false),
                     _ => None,
                 },
+                night_light: self.seen(),
                 mute: sound.map(|(_, mute)| mute),
                 volume: sound.map(|(volume, _)| volume),
                 power: power.and_then(|name| Profile::ALL.into_iter().find(|profile| profile.name() == name.trim())),
@@ -159,6 +207,7 @@ impl Switches {
             Change::Caffeine(To::Off) => run(noctalia, &["msg", "caffeine-disable"]),
             Change::DoNotDisturb(to) => run(noctalia, &["msg", "notification-dnd-set", on_off(to)]),
             Change::NightLight(to) => self.night_light(to == To::On),
+            Change::Warmth(kelvin) => self.warmth(kelvin),
             Change::Mute(to) => run(wpctl, &["set-mute", SPEAKER, one_zero(to)]),
             Change::Volume(Percent(percent)) => run(wpctl, &["set-volume", SPEAKER, &format!("{percent}%")]),
             Change::Power(profile) => run(noctalia, &["msg", "power-set", profile.name()]),
@@ -166,18 +215,42 @@ impl Switches {
         .map(drop)
     }
 
-    /// Noctalia drops what the PC's key did only when the config changes. One
-    /// that has the wanted value already, which the key may have overruled, is
-    /// first set to the other.
+    /// On is on its schedule, not at once: in the morning it goes off again.
+    /// The config keeps it over a restart and the command does it now.
     fn night_light(&self, on: bool) -> Result<String, String> {
-        const FORCE: &str = "nightlight.force";
         let noctalia = &self.programs.noctalia;
-        let set = |on: bool| run(noctalia, &["msg", "config-set", FORCE, if on { "true" } else { "false" }]);
-        let now = run(noctalia, &["msg", "config-get", FORCE])?;
-        if now.trim() == on.to_string() {
-            set(!on)?;
+        let set = |key: &str, to: bool| run(noctalia, &["msg", "config-set", key, if to { "true" } else { "false" }]);
+        // Noctalia drops what the PC's key did only when the config's value
+        // changes, so one that says false already is first set to true.
+        if self.seen().is_some_and(|now| now.force) {
+            set("nightlight.force", true)?;
         }
-        set(on)
+        set("nightlight.force", false)?;
+        set("nightlight.enabled", on)?;
+        let done = run(noctalia, &["msg", if on { "nightlight-enable" } else { "nightlight-disable" }])?;
+        self.wait_for(|now| now.is_on() == on && !now.force);
+        Ok(done)
+    }
+
+    fn warmth(&self, Kelvin(kelvin): Kelvin) -> Result<String, String> {
+        let noctalia = &self.programs.noctalia;
+        run(noctalia, &["msg", "config-set", "nightlight.temperature_night", &kelvin.to_string()])?;
+        // One set for the moment on the PC would hide this one.
+        let done = run(noctalia, &["msg", "nightlight-temperature-clear"])?;
+        self.wait_for(|now| now.temperature == kelvin);
+        Ok(done)
+    }
+
+    fn seen(&self) -> Option<NightLight> {
+        serde_json::from_str(&fs::read_to_string(&self.programs.night_light).ok()?).ok()
+    }
+
+    /// The page asks again at once, and would be told what it was before.
+    fn wait_for(&self, is_so: impl Fn(&NightLight) -> bool) {
+        let started = Instant::now();
+        while started.elapsed() < SEEN && self.seen().is_some_and(|now| !is_so(&now)) {
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -210,7 +283,6 @@ fn sound(text: &str) -> Option<(u32, bool)> {
 
 #[cfg(test)]
 pub mod tests {
-    use std::fs;
     use std::path::Path;
 
     use fake_server::script;
@@ -220,15 +292,14 @@ pub mod tests {
     /// Switches whose programs write down what they are asked in `folder`/log.
     pub fn switches(folder: &Path) -> Switches {
         let log = format!("echo \"$(basename \"$0\") $*\" >> '{}/log'\n", folder.display());
-        let noctalia = format!(
-            "{log}case \"$2\" in notification-dnd-status) echo on;; config-get) echo false;; *) echo ok;; esac"
-        );
+        let noctalia = format!("{log}case \"$2\" in notification-dnd-status) echo on;; *) echo ok;; esac");
         let inhibit = r#"echo '[{"who":"UPower","what":"sleep","why":"Pause","mode":"delay"},{"who":"noctalia","what":"idle","why":"Caffeine","mode":"block"}]'"#;
         Switches::new(Programs {
             noctalia: script(folder, "noctalia", &noctalia),
             inhibit: script(folder, "systemd-inhibit", inhibit),
             wpctl: script(folder, "wpctl", &format!("{log}echo 'Volume: 0.30 [MUTED]'")),
             power: script(folder, "powerprofilesctl", "echo balanced"),
+            night_light: folder.join("nightlight.json"),
         })
     }
 
@@ -251,6 +322,7 @@ pub mod tests {
             r#"{"switch": "caffeine; reboot", "to": "on"}"#,
             r#"{"switch": "volume", "to": 101}"#,
             r#"{"switch": "volume", "to": "40%; reboot"}"#,
+            r#"{"switch": "warmth", "to": 1000}"#,
             r#"{"switch": "power", "to": "--help"}"#,
             r#"{"switch": "caffeine"}"#,
         ] {
@@ -285,25 +357,78 @@ pub mod tests {
         );
     }
 
+    fn night_light(folder: &Path, enabled: bool, force: bool, temperature: u32) {
+        let json = serde_json::json!({
+            "enabled": enabled, "force": force, "active": force, "temperature": temperature, "from": "22:00",
+        });
+        fs::write(folder.join("nightlight.json"), json.to_string()).unwrap();
+    }
+
+    #[test]
+    fn night_light_goes_on_its_schedule_or_off_and_stays_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let switches = switches(folder.path());
+        for (on, word, command) in [(To::On, "true", "nightlight-enable"), (To::Off, "false", "nightlight-disable")] {
+            fs::remove_file(folder.path().join("log")).ok();
+            night_light(folder.path(), on == To::On, false, 5000);
+            switches.set(Change::NightLight(on)).unwrap();
+            assert_eq!(
+                log(folder.path()),
+                [
+                    "noctalia msg config-set nightlight.force false".to_owned(),
+                    format!("noctalia msg config-set nightlight.enabled {word}"),
+                    format!("noctalia msg {command}"),
+                ]
+            );
+        }
+    }
+
     #[test]
     fn night_light_overrules_the_pcs_own_key() {
         let folder = tempfile::tempdir().unwrap();
         let switches = switches(folder.path());
-        // The stand-in's config says false.
-        switches.set(Change::NightLight(To::On)).unwrap();
+        night_light(folder.path(), true, true, 5000);
         switches.set(Change::NightLight(To::Off)).unwrap();
-        let sets: Vec<String> = log(folder.path()).into_iter().filter(|line| line.contains("config-set")).collect();
         let set = |to: &str| format!("noctalia msg config-set nightlight.force {to}");
-        assert_eq!(sets, [set("true"), set("true"), set("false")]);
+        assert_eq!(log(folder.path())[..2], [set("true"), set("false")]);
+    }
+
+    #[test]
+    fn the_warmth_is_kept_and_overrules_one_set_for_the_moment() {
+        let folder = tempfile::tempdir().unwrap();
+        let switches = switches(folder.path());
+        night_light(folder.path(), true, false, 3400);
+        switches.set(Change::Warmth(Kelvin(3400))).unwrap();
+        assert_eq!(
+            log(folder.path()),
+            ["noctalia msg config-set nightlight.temperature_night 3400", "noctalia msg nightlight-temperature-clear"]
+        );
+    }
+
+    #[test]
+    fn night_light_turned_off_in_memory_is_off_though_forced() {
+        let light =
+            |enabled, force, active| NightLight { enabled, force, active, temperature: 5000, from: String::new() };
+        assert!(light(true, false, false).is_on(), "waiting for the evening");
+        assert!(light(false, true, true).is_on());
+        assert!(!light(false, true, false).is_on());
     }
 
     #[test]
     fn each_switch_says_what_it_is_at() {
         let folder = tempfile::tempdir().unwrap();
+        night_light(folder.path(), true, false, 5000);
         let state = switches(folder.path()).state();
         let expected = State {
             caffeine: Some(true),
             do_not_disturb: Some(true),
+            night_light: Some(NightLight {
+                enabled: true,
+                force: false,
+                active: false,
+                temperature: 5000,
+                from: "22:00".to_owned(),
+            }),
             mute: Some(true),
             volume: Some(30),
             power: Some(Profile::Balanced),
@@ -318,7 +443,8 @@ pub mod tests {
         let folder = tempfile::tempdir().unwrap();
         let missing = || folder.path().join("missing");
         let noctalia = script(folder.path(), "noctalia", "echo 'error: caffeine protocol unavailable'");
-        let programs = Programs { noctalia, inhibit: missing(), wpctl: missing(), power: missing() };
+        let programs =
+            Programs { noctalia, inhibit: missing(), wpctl: missing(), power: missing(), night_light: missing() };
         let switches = Switches::new(programs);
         assert_eq!(switches.state(), State::default());
         let refused = switches.set(Change::Caffeine(To::On)).unwrap_err();

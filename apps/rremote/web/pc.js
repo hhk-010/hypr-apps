@@ -61,21 +61,22 @@ async function turnSwitch(name, to, control) {
 }
 
 // One that this PC does not have, or that does not say what it is at, is left out.
-function drawSwitches({ caffeine, do_not_disturb: quiet, mute, volume, power }) {
+function drawSwitches({ caffeine, do_not_disturb: quiet, night_light: night, mute, volume, power }) {
   return [
     onOff("Keep awake", "awake", "caffeine", caffeine),
     onOff("Do not disturb", "quiet", "do_not_disturb", quiet),
     onOff("Mute", "mute", "mute", mute),
-    nightLight(),
+    night && nightLight(night),
     volume === null ? null : volumeSlider(volume),
+    night && warmthSlider(night.temperature),
     power === null ? null : powerChoice(power),
   ].filter(Boolean);
 }
 
 // The whole tile is the switch, and lit while it is on.
-function onOff(name, drawing, key, on) {
+function onOff(name, drawing, key, on, says = on ? "On" : "Off") {
   if (on === null) return null;
-  const button = make("button", "switch", icon(drawing), make("strong", "", name), make("span", "", on ? "On" : "Off"));
+  const button = make("button", "switch", icon(drawing), make("strong", "", name), make("span", "", says));
   button.type = "button";
   button.setAttribute("role", "switch");
   button.setAttribute("aria-checked", on);
@@ -84,26 +85,36 @@ function onOff(name, drawing, key, on) {
   return button;
 }
 
-// The PC cannot say whether it is on, so it is not shown as if it could.
-function nightLight() {
-  const buttons = ["on", "off"].map((to) => {
-    const button = make("button", "", to === "on" ? "On" : "Off");
-    button.type = "button";
-    button.setAttribute("aria-label", `Night light ${to}`);
-    button.addEventListener("click", () => turnSwitch("night_light", to, button));
-    return button;
-  });
-  return make("div", "switch", icon("night"), make("strong", "", "Night light"), make("span", "pair", ...buttons));
+// On is on its schedule, so by day it says when it starts.
+function nightLight({ enabled, force, active, from }) {
+  const on = enabled || (force && active);
+  const starts = from ? new Date(`2000-01-01T${from}`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "sunset";
+  const says = !on ? "Off" : force ? "On all day" : active ? "On" : `From ${starts}`;
+  return onOff("Night light", "night", "night_light", on, says);
 }
 
 function volumeSlider(volume) {
+  return slide("Volume", "volume", "volume", { max: 100, step: 5, value: volume }, (at) => at, (at) => `${at}%`);
+}
+
+// Further right is warmer, which is fewer kelvin. The ends are those of
+// `Kelvin` in switches.rs.
+function warmthSlider(kelvin) {
+  const [coolest, warmest] = [6000, 2500];
+  const range = { max: coolest - warmest, step: 100, value: coolest - kelvin };
+  return slide("Warmth", "night", "warmth", range, (at) => coolest - at, (at) => `${coolest - at} K`);
+}
+
+// `sent` and `said` make what the PC is asked for and what is shown of where the slider is.
+function slide(name, drawing, key, { max, step, value }, sent, said) {
   const slider = make("input");
-  const says = make("span", "", `${volume}%`);
-  Object.assign(slider, { type: "range", min: 0, max: 100, step: 5, value: volume });
-  slider.setAttribute("aria-label", "Volume");
+  const says = make("span");
+  Object.assign(slider, { type: "range", min: 0, max, step, value });
+  slider.setAttribute("aria-label", name);
   const fill = () => {
-    slider.style.setProperty("--at", `${slider.value}%`);
-    says.textContent = `${slider.value}%`;
+    slider.style.setProperty("--at", `${(slider.value / max) * 100}%`);
+    slider.setAttribute("aria-valuetext", said(slider.value));
+    says.textContent = said(slider.value);
   };
   fill();
   slider.addEventListener("input", () => {
@@ -112,8 +123,8 @@ function volumeSlider(volume) {
   });
   // Let go where it was: nothing has changed, so nothing else says it is over.
   for (const end of ["pointerup", "pointercancel", "blur"]) slider.addEventListener(end, () => (holding = false));
-  slider.addEventListener("change", () => turnSwitch("volume", Number(slider.value), slider));
-  return make("div", "volume", slider, icon("volume"), make("strong", "", "Volume"), says);
+  slider.addEventListener("change", () => turnSwitch(key, sent(Number(slider.value)), slider));
+  return make("div", "slider", slider, icon(drawing), make("strong", "", name), says);
 }
 
 function powerChoice(power) {

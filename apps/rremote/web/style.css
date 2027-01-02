@@ -291,23 +291,19 @@ article input[type="checkbox"] { width: 1rem; height: 1rem; margin-inline-end: .
 .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .switch { display: grid; grid-template-rows: 1fr auto auto; justify-items: start; min-height: 7rem; padding: 1rem; border-radius: 1.5rem; background: var(--panel); color: var(--text); text-align: start; }
 .switch strong { margin-top: .75rem; font-weight: 600; }
-.switch > span:not(.pair) { color: var(--muted); font-size: .875rem; }
+.switch > span { color: var(--muted); font-size: .875rem; }
 .switch .icon { width: 1.75rem; height: 1.75rem; color: var(--muted); }
 button.switch { transition: scale .12s; }
 button.switch:active { scale: .97; }
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"], .switch[aria-checked="true"] :is(.icon, span) { color: var(--page); }
 .switches :disabled { opacity: .5; }
-/* Its own two buttons are what is tapped here, not the tile. */
-div.switch { grid-template-columns: 1fr; padding-bottom: .75rem; }
-.switch .pair { width: calc(100% + .5rem); margin: .375rem -.25rem 0; }
-.switch .pair button { flex: 1; min-height: 2.5rem; }
-.volume { position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .75rem; height: 4rem; padding-inline: 1.125rem; border-radius: 1.5rem; }
-.volume > :not(input) { position: relative; pointer-events: none; }
-.volume strong { font-weight: 600; }
-.volume input { --at: 0%; position: absolute; inset: 0; width: 100%; height: 100%; appearance: none; border-radius: inherit; background: linear-gradient(to right, #3d5691 var(--at), var(--panel) var(--at)); touch-action: pan-y; }
-.volume input::-webkit-slider-thumb { appearance: none; width: .25rem; height: 2rem; border-radius: 1rem; background: var(--text); }
-.volume input::-moz-range-thumb { width: .25rem; height: 2rem; border: 0; border-radius: 1rem; background: var(--text); }
+.slider { position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .75rem; height: 4rem; padding-inline: 1.125rem; border-radius: 1.5rem; }
+.slider > :not(input) { position: relative; pointer-events: none; }
+.slider strong { font-weight: 600; }
+.slider input { --at: 0%; position: absolute; inset: 0; width: 100%; height: 100%; appearance: none; border-radius: inherit; background: linear-gradient(to right, #3d5691 var(--at), var(--panel) var(--at)); touch-action: pan-y; }
+.slider input::-webkit-slider-thumb { appearance: none; width: .25rem; height: 2rem; border-radius: 1rem; background: var(--text); }
+.slider input::-moz-range-thumb { width: .25rem; height: 2rem; border: 0; border-radius: 1rem; background: var(--text); }
 .switches > .segments { grid-column: 1 / -1; min-height: 3.5rem; padding: .25rem; border-radius: 1.5rem; background: var(--panel); }
 .switches > .segments span { border-radius: 1.25rem; }
 

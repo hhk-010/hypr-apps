@@ -113,13 +113,18 @@ does not answer, tapping the button again saves the same thing only once.
 
 ## The switches
 
-Keep awake (Noctalia's caffeine), Do Not Disturb, night light, mute, volume and the
-power profile. Each is set to what you tap and never toggled, so a second tap or a
+Keep awake (Noctalia's caffeine), Do Not Disturb, night light and its warmth, mute, volume
+and the power profile. Each is set to what you tap and never toggled, so a second tap or a
 page left open does not do the opposite. One this PC does not have is left out.
 
-Night light has an On and an Off instead of a state: Noctalia does not say whether
-it is on. They set `nightlight.force` in Noctalia's settings, so it stays that way
-after a restart, until its key on the PC or another tap changes it.
+Night light goes on by its schedule, so by day its tile says when it starts. The times
+are Noctalia's: the sunset, or `sunset` and `sunrise` under `[location]` with
+`custom_schedule`. Its key on the PC turns it on whatever the time ("On all day"), and
+turning it off and on here puts it back on the schedule. The warmth is the night's
+temperature in kelvin, warmer to the right. Both are kept in Noctalia's settings, so they
+outlast a restart. No command of Noctalia's says whether night light is on, so the
+dotfiles' `bar-extras` plugin writes it to a file; without that plugin the tile and the
+slider are left out.
 
 The page can only name a switch and a value from the list in `src/switches.rs`, and
 only rRemote's own page is listened to. Wi-Fi is not on it, as turning that off could
