@@ -78,6 +78,22 @@ cue is Noctalia's OSD, the one pill in the middle of the screen
 (`noctalia msg osd-show`): listening, transcribing, typed, or what went wrong;
 on another shell it is a notification.
 
+## The light that follows the voice
+
+While recording, a soft light in the desktop's accent colour stands along the
+bottom edge of the focused window, where the text will go, and takes the place
+of the "Listening…" pill. Each word lifts it in the middle and runs out to both
+sides, so the light shows the last half second, and a flat line while you talk
+means the microphone hears nothing. The idea is Omarchy's. How loud you are is
+measured against the room and your own loudest syllable lately, so a quiet voice
+or microphone moves it too.
+
+It takes no clicks and no keys, follows the window if it moves, and fades when
+the key is let go. Drawing it takes the processor about 8% of one core while
+you talk. With no window focused, or without Hyprland to ask, it stands at the
+bottom of the screen; where the compositor has no layer shell (GNOME), or with
+`cue.glow` off, the pill says "Listening…" instead.
+
 ## Typing and the bar's layout
 
 A Wayland keyboard sends key numbers, not letters, so for each text rDictate
@@ -111,6 +127,7 @@ wrong.
 | `recording.longest_seconds`  | `300`                                     |
 | `recording.pause_players`    | `true`                                    |
 | `cue.show`                   | `true`; a problem shows either way        |
+| `cue.glow`                   | `true`; needs `cue.show` too              |
 
 The prompt is words Whisper should expect, which it then spells as written
 there. Whisper reads only the last 224 or so tokens of it (about 150 words), so
@@ -166,6 +183,8 @@ RDICTATE_HOME=/tmp/rdictate cargo run -p rdictate -- --toggle
 | `keyboard.rs`   | The Wayland virtual keyboard that types                                        |
 | `layout.rs`     | The real keyboard's active layout, from Hyprland                               |
 | `cue.rs`        | Noctalia's OSD, or a notification                                              |
+| `glow.rs`       | Pure: how loud the voice is, and the picture of its light                      |
+| `overlay.rs`    | That picture on the focused window's bottom edge (wlr-layer-shell)             |
 | `wav.rs`        | Reading a WAV file for `--transcribe`                                          |
 | `config.rs`, `paths.rs` | The settings, and where the files are, both through `crates/settings` |
 
@@ -180,7 +199,7 @@ only its typing waits.
 
 ```sh
 cargo test -p rdictate
-cargo test -p rdictate -- --ignored   # a second from the real default microphone
+cargo test -p rdictate -- --ignored   # a second from the real default microphone, and five of the light on the screen
 ```
 
 The presses are tested with the microphone, Whisper and the typing replaced by

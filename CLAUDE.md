@@ -291,7 +291,11 @@ The parts that span several files:
   thread owns Whisper (`transcribe.rs`, whisper-rs) and the typing, takes `Job`s in order and runs `work`. The model
   loads on that thread at start. The `System` and `Scribe` traits are what the tests replace.
 - **Pure parts**: `audio.rs` (mono, resampling to 16 kHz, tap or silence or speech), `text.rs` (Whisper's sound
-  notes dropped), `keymap.rs`, `layout.rs`'s parsing, `wav.rs`.
+  notes dropped), `keymap.rs`, `layout.rs`'s parsing, `wav.rs`, `glow.rs`.
+- **The light that follows the voice** (`overlay.rs`) is a layer surface on a thread of its own per recording, drawn by the
+  processor into wl_shm. `microphone::Ear` reads the samples as they come. The thread paces itself rather than waiting
+  for frame callbacks, which stop on a screen that is off, so it always ends. `find_place` asks Hyprland five times a
+  second where the window is, as it says nothing of a move.
 - **Typing** is zwp_virtual_keyboard_v1 (`keyboard.rs`), connected afresh for each text. `keymap.rs` gives each
   character its own key, at most 200 per keymap (X11 programs stop at key 255), and names the layout after the real
   keyboard's (`j/devices` on Hyprland's socket), so Noctalia's bar does not show "--". An empty `modifiers` is sent after each
@@ -304,7 +308,7 @@ The parts that span several files:
   `ggml-base.en.bin` with its hash, the one the dotfiles' install.sh used to fetch.
 - **Testing the real thing**: the typing under a headless sway with foot running `cat > file` (`--type`); the
   microphone through PipeWire, with WirePlumber and a `pw-loopback` virtual source fed by `pw-play`, for the
-  ignored test and a `--start`/`--stop` run.
+  ignored test and a `--start`/`--stop` run (`PIPEWIRE_ALSA='{ target.object = <source> }'` picks the source).
 
 ## The GPUI popups: rServers, rProjects, rWalls
 

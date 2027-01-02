@@ -5491,8 +5491,10 @@ dependencies = [
  "serde_json",
  "settings",
  "tempfile",
+ "viewer",
  "wayland-client",
  "wayland-protocols-misc",
+ "wayland-protocols-wlr",
  "whisper-rs",
 ]
 

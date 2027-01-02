@@ -42,3 +42,7 @@ pause_players = true
 # Noctalia's OSD says what rDictate is doing (listening, transcribing, typed),
 # or a notification on another shell.
 show = true
+# While recording, a soft light along the bottom edge of the focused window
+# follows your voice, in place of the word that it is listening. Off, or where
+# the compositor cannot show it, the word comes back.
+glow = true

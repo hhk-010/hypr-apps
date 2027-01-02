@@ -18,8 +18,11 @@ serde = { version = "1.0.229", features = ["derive"] }
 # Reading config.toml, shared with the other apps.
 settings = { path = "../../crates/settings" }
 serde_json = "1.0.154"
+# Only the desktop's palette, for the light that follows the voice.
+viewer = { path = "../../crates/viewer", default-features = false }
 wayland-client = "0.31"
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
 # Vulkan rather than CUDA: one build then runs on any card, and on a PC with
 # none, where `model.gpu` stays off.
 whisper-rs = { version = "0.16.0", features = ["vulkan"] }

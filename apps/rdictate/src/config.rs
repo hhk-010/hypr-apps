@@ -44,6 +44,7 @@ pub struct Recording {
 #[serde(default, deny_unknown_fields)]
 pub struct Cue {
     pub show: bool,
+    pub glow: bool,
 }
 
 impl Default for Model {
@@ -73,7 +74,7 @@ impl Default for Recording {
 
 impl Default for Cue {
     fn default() -> Self {
-        Self { show: true }
+        Self { show: true, glow: true }
     }
 }
 

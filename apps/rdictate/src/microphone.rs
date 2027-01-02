@@ -34,12 +34,42 @@ impl Recording {
         Ok(Recording { _stream: stream, samples, rate: config.sample_rate, channels: config.channels })
     }
 
+    /// Hears the recording as it goes on.
+    pub fn ear(&self) -> Ear {
+        Ear { samples: Arc::clone(&self.samples), heard: 0 }
+    }
+
     /// What was heard, at Whisper's rate, in one channel.
     pub fn finish(self) -> Vec<f32> {
         let (rate, channels, samples) = (self.rate, self.channels, Arc::clone(&self.samples));
         drop(self);
         let recorded = std::mem::take(&mut *samples.lock().unwrap());
         audio::resample(&audio::mono(&recorded, channels), rate)
+    }
+}
+
+/// Listens in on a recording, for the light that follows the voice.
+pub struct Ear {
+    samples: Arc<Mutex<Vec<f32>>>,
+    /// How many of the samples were heard before.
+    heard: usize,
+}
+
+impl Ear {
+    /// The loudest sample since the last time, or `None` if none has come.
+    pub fn peak(&mut self) -> Option<f32> {
+        let samples = self.samples.lock().unwrap();
+        // A finished recording takes its samples with it.
+        let new = samples.get(self.heard..).filter(|new| !new.is_empty())?;
+        self.heard = samples.len();
+        Some(new.iter().fold(0.0, |peak, sample| sample.abs().max(peak)))
+    }
+
+    /// An ear, and the samples it hears.
+    #[cfg(test)]
+    pub fn fed() -> (Ear, Arc<Mutex<Vec<f32>>>) {
+        let samples = Arc::default();
+        (Ear { samples: Arc::clone(&samples), heard: 0 }, samples)
     }
 }
 
@@ -90,6 +120,19 @@ pub fn muted() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ear_hears_each_sample_once_and_nothing_after_the_end() {
+        let (mut ear, samples) = Ear::fed();
+        assert_eq!(ear.peak(), None);
+        samples.lock().unwrap().extend([0.1, -0.5, 0.2]);
+        assert_eq!(ear.peak(), Some(0.5));
+        assert_eq!(ear.peak(), None);
+        samples.lock().unwrap().push(0.3);
+        assert_eq!(ear.peak(), Some(0.3));
+        samples.lock().unwrap().clear();
+        assert_eq!(ear.peak(), None);
+    }
 
     #[test]
     #[ignore = "records a second from the real default microphone"]

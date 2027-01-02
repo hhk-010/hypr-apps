@@ -19,6 +19,7 @@ use crate::cue::{self, Cue};
 use crate::keyboard;
 use crate::layout;
 use crate::microphone::{self, Recording};
+use crate::overlay::Overlay;
 use crate::paths;
 use crate::players::{Players, Session};
 use crate::transcribe::Whisper;
@@ -69,6 +70,10 @@ pub trait System {
     fn pause_players(&mut self);
     /// Lets what `pause_players` paused play on, if anything.
     fn resume_players(&mut self);
+    /// Shows the light that follows the voice; false if it cannot be shown.
+    fn light_up(&mut self) -> bool;
+    /// Lets the light go, if it shows.
+    fn lights_out(&mut self);
     fn cue(&mut self, cue: Cue);
 }
 
@@ -174,8 +179,13 @@ impl<S: System> Dictation<S> {
                 if self.config.recording.pause_players {
                     self.system.pause_players();
                 }
-                let cue = self.problem.take().map_or(Cue::Listening, Cue::Problem);
-                self.say(cue);
+                let lit = self.config.cue.show && self.config.cue.glow && self.system.light_up();
+                match self.problem.take() {
+                    Some(problem) => self.say(Cue::Problem(problem)),
+                    // The light says it is listening.
+                    None if lit => {}
+                    None => self.say(Cue::Listening),
+                }
             }
             Err(problem) => self.say(Cue::Problem(problem)),
         }
@@ -185,6 +195,7 @@ impl<S: System> Dictation<S> {
     fn cancel(&mut self, cue: Cue) {
         if self.since.take().is_some() {
             self.system.heard();
+            self.system.lights_out();
             self.system.resume_players();
             self.say(cue);
         }
@@ -195,6 +206,7 @@ impl<S: System> Dictation<S> {
             return Next::Wait;
         }
         let samples = self.system.heard();
+        self.system.lights_out();
         self.system.resume_players();
         let recording = self.config.recording;
         match audio::judge(&samples, recording.shortest_seconds, recording.quiet_peak) {
@@ -248,10 +260,12 @@ fn say(scribe: &mut impl Scribe, show: bool, cue: Cue) {
     }
 }
 
-/// The real system: cpal, wpctl, the media players and Noctalia's OSD.
+/// The real system: cpal, wpctl, the media players, the light and Noctalia's
+/// OSD.
 struct Machine {
     recording: Option<Recording>,
     players: Players,
+    light: Option<Overlay>,
 }
 
 impl System for Machine {
@@ -274,6 +288,16 @@ impl System for Machine {
 
     fn resume_players(&mut self) {
         self.players.resume();
+    }
+
+    fn light_up(&mut self) -> bool {
+        let ear = self.recording.as_ref().map(Recording::ear);
+        self.light = ear.and_then(|ear| Overlay::show(ear, &paths::scratch_folder()).ok());
+        self.light.is_some()
+    }
+
+    fn lights_out(&mut self) {
+        self.light = None;
     }
 
     fn cue(&mut self, cue: Cue) {
@@ -316,7 +340,8 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
         return Ok(());
     };
     let messages = resident.messages(LONGEST);
-    let mut dictation = Dictation::new(Machine { recording: None, players: Players::new(Session) }, config_file);
+    let mut dictation =
+        Dictation::new(Machine { recording: None, players: Players::new(Session), light: None }, config_file);
 
     let (jobs, queue) = mpsc::channel::<Job>();
     let first_model = dictation.config().model.clone();
@@ -368,6 +393,8 @@ mod tests {
         sound: Vec<f32>,
         cues: Vec<Cue>,
         players: Vec<&'static str>,
+        can_light: bool,
+        light: Vec<&'static str>,
         asked_muted_while_listening: Option<bool>,
     }
 
@@ -399,6 +426,15 @@ mod tests {
 
         fn resume_players(&mut self) {
             self.players.push("resume");
+        }
+
+        fn light_up(&mut self) -> bool {
+            self.light.push("up");
+            self.can_light
+        }
+
+        fn lights_out(&mut self) {
+            self.light.push("out");
         }
 
         fn cue(&mut self, cue: Cue) {
@@ -532,6 +568,39 @@ mod tests {
         dictation.system.muted = true;
         dictation.take(Message::Start, now);
         assert!(dictation.system.players.is_empty());
+    }
+
+    #[test]
+    fn the_light_ends_however_the_recording_ends() {
+        let (_folder, mut dictation) = dictation(Fake { sound: speech(), can_light: true, ..Fake::default() });
+        let now = Instant::now();
+        for end in [Message::Stop, Message::Toggle, Message::Cancel] {
+            dictation.take(Message::Start, now);
+            dictation.take(end, now);
+        }
+        dictation.take(Message::Start, now);
+        dictation.tick(now + Duration::from_secs(300));
+        dictation.take(Message::Start, now);
+        dictation.take(Message::Quit, now);
+        assert_eq!(dictation.system.light, ["up", "out"].repeat(5));
+        assert!(!dictation.system.cues.contains(&Cue::Listening), "the light says it");
+    }
+
+    #[test]
+    fn without_a_glow_the_listening_pill_shows() {
+        // A compositor that cannot show it.
+        let (_folder, mut unable) = dictation(Fake::default());
+        unable.take(Message::Start, Instant::now());
+        assert_eq!(unable.system.cues, vec![Cue::Listening]);
+
+        for (off, cues) in [("glow = false", vec![Cue::Listening]), ("show = false", vec![])] {
+            let folder = tempfile::tempdir().unwrap();
+            let file = folder.path().join("config.toml");
+            std::fs::write(&file, format!("[cue]\n{off}\n")).unwrap();
+            let mut dictation = Dictation::new(Fake { can_light: true, ..Fake::default() }, &file);
+            dictation.take(Message::Start, Instant::now());
+            assert_eq!((dictation.system.cues, dictation.system.light), (cues, vec![]), "{off}");
+        }
     }
 
     #[test]
