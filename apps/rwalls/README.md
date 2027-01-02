@@ -23,6 +23,10 @@ Noctalia always loads the new one; older fitted copies of the same picture go,
 unless another monitor still shows one. A picture already the monitor's size is
 set as it is.
 
+With only one monitor, the wallpaper is set for all of them, which also makes it
+Noctalia's default: Noctalia's timed rotation goes on from the default, so from
+the picture you picked.
+
 ## Two pictures as one
 
 An ultrawide monitor (21:9 or wider) is about two 16:9 pictures side by side.

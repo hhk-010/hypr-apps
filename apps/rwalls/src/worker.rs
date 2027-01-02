@@ -432,6 +432,7 @@ impl Pictures {
         picked: &Picked,
         pair: &Pair,
         monitor: &Monitor,
+        monitors: &[String],
         progress: &dyn Fn(&str, f32),
     ) -> Result<Applied, String> {
         let stem = picked.stem();
@@ -448,7 +449,7 @@ impl Pictures {
                 path
             }
         };
-        self.noctalia.set(Some(&monitor.name), &path)?;
+        self.show(&monitor.name, &path, monitors)?;
         Ok(Applied { path, on: Some(monitor.name.clone()) })
     }
 
@@ -485,7 +486,7 @@ impl Pictures {
     ) -> Result<Applied, String> {
         if let Picked::Pair(pair) = picked {
             let Fit::Crop(_, monitor) = &fit else { return Err("A joined pair is for one monitor".to_owned()) };
-            return self.apply_pair(picked, pair, monitor, progress);
+            return self.apply_pair(picked, pair, monitor, monitors, progress);
         }
         // A wallpaper being set is never given up on.
         let file = self.file_of(picked, progress, &|| false)?;
@@ -497,7 +498,10 @@ impl Pictures {
                     Picked::Wallhaven(wallpaper) => self.keep(&file, wallpaper)?,
                     _ => file,
                 };
-                self.noctalia.set(on.as_deref(), &path)?;
+                match &on {
+                    Some(monitor) => self.show(monitor, &path, monitors)?,
+                    None => self.noctalia.set(None, &path)?,
+                }
                 return Ok(Applied { path, on });
             }
         };
@@ -530,7 +534,7 @@ impl Pictures {
             let folder = self.fitted_folder(picked);
             let path = folder.join(crop::fitted_name(&stem, rect, screen, extension));
             save_whole(&fitted, &path, extension)?;
-            self.noctalia.set(Some(&monitor.name), &path)?;
+            self.show(&monitor.name, &path, monitors)?;
             if let Picked::Wallhaven(_) = picked {
                 let _ = fs::remove_file(&file);
             }
@@ -539,8 +543,16 @@ impl Pictures {
             noctalia::sweep_fitted(folder, &stem, &keep);
             return Ok(Applied { path, on: Some(monitor.name) });
         };
-        self.noctalia.set(Some(&monitor.name), &path)?;
+        self.show(&monitor.name, &path, monitors)?;
         Ok(Applied { path, on: Some(monitor.name) })
+    }
+
+    /// Shows `path` on `monitor`. The only one there is gets it as every
+    /// monitor's: that also makes it Noctalia's default wallpaper, which its
+    /// timed rotation goes on from.
+    fn show(&self, monitor: &str, path: &Path, monitors: &[String]) -> Result<(), String> {
+        let only = matches!(monitors, [only] if only == monitor);
+        self.noctalia.set((!only).then_some(monitor), path)
     }
 
     /// Where a picture's fitted copy goes: beside a picture in the wallpaper
@@ -795,7 +807,12 @@ mod tests {
         let picked = Picked::Wallhaven(wallpaper(&server.address));
         let applied = place
             .pictures
-            .apply(&picked, Fit::Crop(Crop::default(), screen(32, 18)), &["DP-1".to_owned()], &progress)
+            .apply(
+                &picked,
+                Fit::Crop(Crop::default(), screen(32, 18)),
+                &["DP-1".to_owned(), "eDP-1".to_owned()],
+                &progress,
+            )
             .unwrap();
         let name = "wallhaven-94x38z-fit-32x18-16-15-32x18.jpg";
         assert_eq!(
@@ -808,6 +825,27 @@ mod tests {
         let log = fs::read_to_string(&place.log).unwrap();
         assert!(log.starts_with(&format!("msg wallpaper-set DP-1 {}\n", applied.path.display())), "{log}");
         assert_eq!(*shares.lock().unwrap().last().unwrap(), 1.0);
+    }
+
+    #[test]
+    fn the_only_monitors_wallpaper_is_set_for_all_so_noctalias_rotation_goes_on_from_it() {
+        let place = place("");
+        let path = place.root.join("same.png");
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(32, 18, Rgb([1, 2, 3]))).save(&path).unwrap();
+        let (_, progress) = recorder();
+        let set_with = |monitors: &[&str]| {
+            let _ = fs::remove_file(&place.log);
+            let monitors: Vec<String> = monitors.iter().map(|name| (*name).to_owned()).collect();
+            let fit = Fit::Crop(Crop::default(), screen(32, 18));
+            let applied = place.pictures.apply(&Picked::File(path.clone()), fit, &monitors, &progress).unwrap();
+            assert_eq!(applied.on.as_deref(), Some("DP-1"));
+            fs::read_to_string(&place.log).unwrap()
+        };
+        let shown = path.display();
+        assert_eq!(set_with(&["DP-1"]), format!("msg wallpaper-set {shown}\n"));
+        for monitors in [&["DP-1", "eDP-1"][..], &["eDP-1"], &[]] {
+            assert_eq!(set_with(monitors), format!("msg wallpaper-set DP-1 {shown}\n"), "{monitors:?}");
+        }
     }
 
     #[test]
