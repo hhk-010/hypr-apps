@@ -289,7 +289,8 @@ The parts that span several files:
   turns on a `.press` lock so a quick tap's stop never passes its start. In the copy (`server.rs`) the main thread
   owns the cpal recording (`cpal::Stream` is not `Send`) and `Dictation` decides what each press does; a second
   thread owns Whisper (`transcribe.rs`, whisper-rs) and the typing, takes `Job`s in order and runs `work`. The model
-  loads on that thread at start. The `System` and `Scribe` traits are what the tests replace.
+  loads on that thread at start; on the graphics card it is let go after `model.free_after_minutes` idle, and a press
+  loads it again while recording (`Next::Prepare`). The `System` and `Scribe` traits are what the tests replace.
 - **Pure parts**: `audio.rs` (mono, resampling to 16 kHz, tap or silence or speech), `text.rs` (Whisper's sound
   notes dropped), `keymap.rs`, `layout.rs`'s parsing, `wav.rs`, `glow.rs`.
 - **The light that follows the voice** (`overlay.rs`) is a layer surface on a thread of its own per recording, drawn by the

@@ -120,6 +120,7 @@ wrong.
 | ---------------------------- | ----------------------------------------- |
 | `model.file`                 | `~/.local/share/whisper/ggml-base.en.bin` |
 | `model.gpu`                  | `false`: the processor does it            |
+| `model.free_after_minutes`   | `10`, on the graphics card; `0` keeps it  |
 | `model.threads`              | `0`, one for each real core               |
 | `model.prompt`               | A sentence of medical terms               |
 | `recording.shortest_seconds` | `0.4`                                     |
@@ -153,12 +154,16 @@ prompt = ""
 ```
 
 On an RTX 4080 it takes about 0.2 s for 9 seconds of speech and 0.4 s for 21,
-where `base.en` on the processor takes 0.7 s and 1 s, and the running copy holds
-1.6 GB of the card's memory for as long as it runs. The default prompt was
+where `base.en` on the processor takes 0.7 s and 1 s. The default prompt was
 written for `base.en`; turbo misspelt "cholecystectomy" with it and not without.
 The very first start takes some seconds more, while the driver builds its
 shaders. With no usable card Whisper falls back to the processor, where turbo
 takes 7 s or more.
+
+The running copy holds 1.6 GB of the card's memory. After `free_after_minutes`
+without a dictation it lets go of that, for a game to use, and the next press
+loads the model again while you talk, so only a short first sentence waits for
+it. `rDictate --quit` frees it at once.
 
 `RDICTATE_HOME` moves the config and the socket into one folder, so a
 development copy has its own running copy and never takes the real one's

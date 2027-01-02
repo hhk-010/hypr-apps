@@ -11,6 +11,10 @@ file = "~/.local/share/whisper/ggml-base.en.bin"
 # large-v3-turbo is then quick, but the running copy holds it in the card's
 # memory. Off, the processor does it, which suits base.en.
 gpu = false
+# On the graphics card, let go of its memory after this many minutes without a
+# dictation, for a game to use. The next press loads the model again while you
+# talk. 0 keeps it for good.
+free_after_minutes = 10
 # Threads for a transcription on the processor; 0 is one for each real core.
 # More than that is slower.
 threads = 0

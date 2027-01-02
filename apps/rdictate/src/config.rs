@@ -6,6 +6,7 @@ use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use serde::Deserialize;
@@ -27,6 +28,7 @@ pub struct Config {
 pub struct Model {
     pub file: String,
     pub gpu: bool,
+    pub free_after_minutes: u64,
     pub threads: u32,
     pub prompt: String,
 }
@@ -52,6 +54,7 @@ impl Default for Model {
         Self {
             file: "~/.local/share/whisper/ggml-base.en.bin".to_owned(),
             gpu: false,
+            free_after_minutes: 10,
             threads: 0,
             prompt: concat!(
                 "Medical thesis dictation. Pathophysiology, aetiology, histopathology and comorbidity; ",
@@ -81,6 +84,12 @@ impl Default for Cue {
 impl Model {
     pub fn path(&self) -> PathBuf {
         paths::expand(&self.file)
+    }
+
+    /// How long without a dictation before the model is let go, or `None` to
+    /// keep it. Only on the graphics card, whose memory a game may want.
+    pub fn free_after(&self) -> Option<Duration> {
+        (self.gpu && self.free_after_minutes > 0).then(|| Duration::from_secs(self.free_after_minutes * 60))
     }
 
     /// The configured count, or one for each real core for 0. Whisper's threads
@@ -162,6 +171,14 @@ mod tests {
         let config: Config = settings::parse("[model]\ngpu = true\n").unwrap();
         assert!(config.model.gpu);
         assert_eq!(config.model.file, Model::default().file);
+    }
+
+    #[test]
+    fn only_a_model_on_the_graphics_card_is_let_go_and_zero_keeps_it() {
+        let card = Model { gpu: true, ..Model::default() };
+        assert_eq!(card.free_after(), Some(Duration::from_secs(600)));
+        assert_eq!(Model { free_after_minutes: 0, ..card }.free_after(), None);
+        assert_eq!(Model::default().free_after(), None);
     }
 
     /// A folder like `/sys/devices/system/cpu`, with these siblings for each thread.

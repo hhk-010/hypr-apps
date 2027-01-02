@@ -4,7 +4,9 @@
 //! being transcribed, and texts are typed in the order they were spoken.
 //!
 //! The model loads on that thread as soon as the copy starts, so a first
-//! press that starts the copy records at once and only its typing waits.
+//! press that starts the copy records at once and only its typing waits. On the
+//! graphics card it is let go after a while without a dictation, and the next
+//! press loads it again while the recording goes on.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -86,6 +88,8 @@ pub struct Job {
 
 pub enum Next {
     Wait,
+    /// A recording began: this model will be wanted soon.
+    Prepare(config::Model),
     Transcribe(Job),
     Quit,
 }
@@ -128,9 +132,9 @@ impl<S: System> Dictation<S> {
     pub fn take(&mut self, message: Message, now: Instant) -> Next {
         match message {
             Message::Start if self.stray_stop.take().is_some_and(|stop| now.duration_since(stop) < OVERTAKEN) => {}
-            Message::Start if self.since.is_none() => self.start(now),
+            Message::Start if self.since.is_none() => return self.start(now),
             Message::Stop if self.since.is_none() => self.stray_stop = Some(now),
-            Message::Toggle if self.since.is_none() => self.start(now),
+            Message::Toggle if self.since.is_none() => return self.start(now),
             Message::Stop | Message::Toggle => return self.stop(),
             Message::Cancel => self.cancel(Cue::Cancelled),
             Message::Quit => {
@@ -161,7 +165,7 @@ impl<S: System> Dictation<S> {
         Next::Wait
     }
 
-    fn start(&mut self, now: Instant) {
+    fn start(&mut self, now: Instant) -> Next {
         let changed = settings::modified(&self.config_file);
         if changed != self.config_changed {
             self.config_changed = changed;
@@ -186,9 +190,11 @@ impl<S: System> Dictation<S> {
                     None if lit => {}
                     None => self.say(Cue::Listening),
                 }
+                return Next::Prepare(self.config.model.clone());
             }
             Err(problem) => self.say(Cue::Problem(problem)),
         }
+        Next::Wait
     }
 
     /// Ends a recording and drops what it heard.
@@ -230,6 +236,8 @@ impl<S: System> Dictation<S> {
 pub trait Scribe {
     /// The model the settings name, loading it if it is not the one held.
     fn ready(&mut self, model: &config::Model) -> Result<(), String>;
+    /// Lets the model go, and the memory it took.
+    fn free(&mut self);
     fn transcribe(&mut self, samples: &[f32], model: &config::Model) -> Result<String, String>;
     fn type_text(&mut self, text: &str) -> Result<(), String>;
     fn cue(&mut self, cue: Cue);
@@ -322,6 +330,10 @@ impl Scribe for Desk {
         Ok(())
     }
 
+    fn free(&mut self) {
+        self.whisper = None;
+    }
+
     fn transcribe(&mut self, samples: &[f32], model: &config::Model) -> Result<String, String> {
         self.whisper.as_ref().ok_or("no model")?.transcribe(samples, model)
     }
@@ -343,9 +355,11 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
     let mut dictation =
         Dictation::new(Machine { recording: None, players: Players::new(Session), light: None }, config_file);
 
-    let (jobs, queue) = mpsc::channel::<Job>();
+    let (jobs, queue) = mpsc::channel::<Work>();
     let first_model = dictation.config().model.clone();
-    let scribe = thread::spawn(move || transcribe_all(&first_model, &queue));
+    let scribe = thread::spawn(move || {
+        transcribe_all(first_model, &queue, &mut Desk::default(), config::Model::free_after);
+    });
 
     loop {
         let next = match messages.recv_timeout(TICK) {
@@ -358,8 +372,11 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
         };
         match next {
             Next::Wait => {}
+            Next::Prepare(model) => {
+                let _ = jobs.send(Work::Prepare(model));
+            }
             Next::Transcribe(job) => {
-                let _ = jobs.send(job);
+                let _ = jobs.send(Work::Transcribe(job));
             }
             Next::Quit => break,
         }
@@ -372,12 +389,43 @@ pub fn serve(socket: &Path, config_file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn transcribe_all(first_model: &config::Model, queue: &Receiver<Job>) {
-    let mut desk = Desk::default();
+/// What the transcribing thread is asked for.
+enum Work {
+    Prepare(config::Model),
+    Transcribe(Job),
+}
+
+/// Takes the work in order until there will be no more, and lets the model go
+/// when `free_after` has passed without any.
+fn transcribe_all(
+    first_model: config::Model,
+    queue: &Receiver<Work>,
+    scribe: &mut impl Scribe,
+    free_after: impl Fn(&config::Model) -> Option<Duration>,
+) {
     // Loaded now, before the first press needs it; a failure is said then.
-    let _ = desk.ready(first_model);
-    for job in queue {
-        work(&job, &mut desk);
+    let _ = scribe.ready(&first_model);
+    let mut idle = free_after(&first_model);
+    loop {
+        let next = match idle {
+            Some(idle) => queue.recv_timeout(idle),
+            None => queue.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        idle = match next {
+            Ok(Work::Prepare(model)) => {
+                let _ = scribe.ready(&model);
+                free_after(&model)
+            }
+            Ok(Work::Transcribe(job)) => {
+                work(&job, scribe);
+                free_after(&job.model)
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                scribe.free();
+                None
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
     }
 }
 
@@ -456,7 +504,7 @@ mod tests {
     fn a_press_records_and_its_release_hands_over_the_sound() {
         let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
         let now = Instant::now();
-        assert!(matches!(dictation.take(Message::Start, now), Next::Wait));
+        assert!(matches!(dictation.take(Message::Start, now), Next::Prepare(_)));
         assert!(dictation.system.listening);
         // A second press while recording changes nothing.
         assert!(matches!(dictation.take(Message::Start, now), Next::Wait));
@@ -472,9 +520,9 @@ mod tests {
     fn toggle_starts_then_stops() {
         let (_folder, mut dictation) = dictation(Fake { sound: speech(), ..Fake::default() });
         let now = Instant::now();
-        assert!(matches!(dictation.take(Message::Toggle, now), Next::Wait));
+        assert!(matches!(dictation.take(Message::Toggle, now), Next::Prepare(_)));
         assert!(matches!(dictation.take(Message::Toggle, now), Next::Transcribe(_)));
-        assert!(matches!(dictation.take(Message::Toggle, now), Next::Wait));
+        assert!(matches!(dictation.take(Message::Toggle, now), Next::Prepare(_)));
         assert!(dictation.system.listening);
     }
 
@@ -644,6 +692,7 @@ mod tests {
     #[derive(Default)]
     struct FakeScribe {
         missing: bool,
+        loads: Vec<&'static str>,
         heard: String,
         typed: Vec<String>,
         cues: Vec<Cue>,
@@ -651,7 +700,12 @@ mod tests {
 
     impl Scribe for FakeScribe {
         fn ready(&mut self, model: &config::Model) -> Result<(), String> {
+            self.loads.push("ready");
             if self.missing { Err(format!("No speech model at {}", model.path().display())) } else { Ok(()) }
+        }
+
+        fn free(&mut self) {
+            self.loads.push("free");
         }
 
         fn transcribe(&mut self, _: &[f32], _: &config::Model) -> Result<String, String> {
@@ -678,6 +732,21 @@ mod tests {
         work(&job(true), &mut scribe);
         assert_eq!(scribe.typed, vec!["The cornea thinned. "]);
         assert_eq!(scribe.cues, vec![Cue::Transcribing, Cue::Typed]);
+    }
+
+    #[test]
+    fn an_idle_model_is_let_go_once_and_a_press_loads_it_again() {
+        let (jobs, queue) = mpsc::channel();
+        let mut scribe = FakeScribe { heard: "Yes.".to_owned(), ..FakeScribe::default() };
+        let presses = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            jobs.send(Work::Prepare(config::Model::default())).unwrap();
+            jobs.send(Work::Transcribe(job(true))).unwrap();
+        });
+        transcribe_all(config::Model::default(), &queue, &mut scribe, |_| Some(Duration::from_millis(50)));
+        presses.join().unwrap();
+        assert_eq!(scribe.loads, ["ready", "free", "ready", "ready"]);
+        assert_eq!(scribe.typed, vec!["Yes. "]);
     }
 
     #[test]
