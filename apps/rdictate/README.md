@@ -104,7 +104,7 @@ wrong.
 | ---------------------------- | ----------------------------------------- |
 | `model.file`                 | `~/.local/share/whisper/ggml-base.en.bin` |
 | `model.gpu`                  | `false`: the processor does it            |
-| `model.threads`              | `0`, every core                           |
+| `model.threads`              | `0`, one for each real core               |
 | `model.prompt`               | A sentence of medical terms               |
 | `recording.shortest_seconds` | `0.4`                                     |
 | `recording.quiet_peak`       | `0.01`                                    |

@@ -22,7 +22,7 @@ hhk is still thinking about these (2026-12-31): ask before starting.
   - Say all this in rDictate's README.
   - Check that the GPU is used, time a short dictation, compare the medical words with `base.en`'s, and see how much
     video memory the running copy holds (`whisper-cli` took about 3.8 GB).
-- [ ] Use fewer threads on the CPU. `threads = 0` takes all 24 on the desktop, and `--transcribe` then took 1.2 to 1.5 s,
+- [x] Use fewer threads on the CPU. `threads = 0` takes all 24 on the desktop, and `--transcribe` then took 1.2 to 1.5 s,
       against about 0.65 s with 8. Set 8 in the desktop's config, or make 0 choose better, timing the laptop too.
 - [ ] A glow that follows the voice along the bottom edge of the window dictated into, in the desktop's colours, instead of
       only the "Listening…" pill. Omarchy's overlay is the model (`shell/plugins/dictation/Dictation.qml` and `effect.frag`

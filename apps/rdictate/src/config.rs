@@ -2,7 +2,11 @@
 //! `config.default.toml`, and a broken one never stops rDictate: the defaults
 //! stand in and the cue says what was wrong.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 
@@ -78,13 +82,31 @@ impl Model {
         paths::expand(&self.file)
     }
 
-    /// The configured count, or every core for 0.
+    /// The configured count, or one for each real core for 0. Whisper's threads
+    /// wait for each other, so with one on every thread of the processor, any
+    /// other program that needs a moment holds them all up: on an i7-13700KF,
+    /// 24 threads took over twice as long as 16.
     pub fn thread_count(&self) -> u32 {
         match self.threads {
-            0 => std::thread::available_parallelism().map_or(4, |count| count.get() as u32),
+            0 => {
+                let threads = std::thread::available_parallelism().map_or(4, |count| count.get() as u32);
+                real_cores(Path::new("/sys/devices/system/cpu")).map_or(threads, |cores| cores.min(threads))
+            }
             count => count,
         }
     }
+}
+
+/// How many cores the processor has, each counted once however many threads it
+/// runs: the threads of one core all name the same siblings. `None` if the
+/// folder does not say.
+fn real_cores(cpus: &Path) -> Option<u32> {
+    let cores: HashSet<String> = fs::read_dir(cpus)
+        .ok()?
+        .flatten()
+        .filter_map(|cpu| fs::read_to_string(cpu.path().join("topology/thread_siblings_list")).ok())
+        .collect();
+    (!cores.is_empty()).then_some(cores.len() as u32)
 }
 
 /// The config in `path`, written there first if missing, and what was wrong
@@ -95,8 +117,6 @@ pub fn load(path: &Path) -> (Config, Option<String>) {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
 
     #[test]
@@ -143,10 +163,35 @@ mod tests {
         assert_eq!(config.model.file, Model::default().file);
     }
 
+    /// A folder like `/sys/devices/system/cpu`, with these siblings for each thread.
+    fn processor(siblings: &[&str]) -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        for (number, siblings) in siblings.iter().enumerate() {
+            let topology = folder.path().join(format!("cpu{number}/topology"));
+            fs::create_dir_all(&topology).unwrap();
+            fs::write(topology.join("thread_siblings_list"), format!("{siblings}\n")).unwrap();
+        }
+        fs::create_dir(folder.path().join("cpufreq")).unwrap();
+        folder
+    }
+
     #[test]
-    fn no_threads_means_every_core() {
-        let model = Model { threads: 0, ..Model::default() };
-        assert!(model.thread_count() >= 1);
+    fn no_threads_means_one_for_each_real_core() {
+        let every_thread = std::thread::available_parallelism().unwrap().get() as u32;
+        let count = Model { threads: 0, ..Model::default() }.thread_count();
+        assert!((1..=every_thread).contains(&count), "{count} of {every_thread}");
         assert_eq!(Model { threads: 3, ..Model::default() }.thread_count(), 3);
+    }
+
+    #[test]
+    fn two_threads_of_one_core_count_once() {
+        let mixed = processor(&["0-1", "0-1", "2-3", "2-3", "4", "5"]);
+        assert_eq!(real_cores(mixed.path()), Some(4));
+    }
+
+    #[test]
+    fn unreadable_cores_fall_back_to_every_thread() {
+        assert_eq!(real_cores(processor(&[]).path()), None);
+        assert_eq!(real_cores(Path::new("/nowhere")), None);
     }
 }

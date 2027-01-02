@@ -11,7 +11,8 @@ file = "~/.local/share/whisper/ggml-base.en.bin"
 # large-v3-turbo is then quick, but the running copy holds it in the card's
 # memory. Off, the processor does it, which suits base.en.
 gpu = false
-# Threads for a transcription; 0 uses every core.
+# Threads for a transcription on the processor; 0 is one for each real core.
+# More than that is slower.
 threads = 0
 # Words Whisper should expect, which it then spells as written here. Whisper
 # reads only the last 224 or so tokens (about 150 words), so keep it short: a
