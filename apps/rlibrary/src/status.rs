@@ -4,16 +4,18 @@
 //! place in the page. A message or a line being typed takes the record's place, so the
 //! page stays in view.
 
-use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
-use eframe::egui::{Color32, FontId, Painter, Rect, Ui, pos2, vec2};
+use gpui::prelude::*;
+use gpui::{Div, HighlightStyle, StyledText, Window, div, px, rgb};
 use library::record::{Kind, Record, Status};
-use viewer::bars::{self, ACCENT, BACKGROUND, BAR, MUTED, PADDING, SELECTED, TEXT};
-use viewer::palette::Fixed;
+use viewer::bars::{PADDING, STATUS_HEIGHT};
+use viewer::gpui::{Status as Said, status_line};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, Fixed, MUTED, SELECTED, TEXT};
 
 /// Some words in one colour.
-pub type Span = (String, Color32);
+pub type Span = (String, u32);
 
-/// Room between the record and what is at the right.
+const TEXT_SIZE: f32 = 13.5;
+/// Between the words at the right, and between them and the record.
 const GAP: f32 = 16.0;
 /// The record's least room: the words at the right give way until it has it.
 const LEAST_LEFT: f32 = 260.0;
@@ -22,7 +24,7 @@ const BLOCK_GAP: f32 = 2.0;
 
 pub enum Left {
     Typed(String),
-    Said(String, Color32),
+    Said(String, u32),
     Record(Vec<Span>),
 }
 
@@ -42,18 +44,17 @@ pub fn page_name(kind: Option<Kind>) -> &'static str {
 }
 
 /// The colour a status is written in, so records can be told apart at a glance.
-pub fn status_colour(status: Option<Status>) -> Color32 {
+pub fn status_colour(status: Option<Status>) -> u32 {
     let Some(status) = status else { return MUTED.get() };
-    let fixed = Fixed(match status {
+    Fixed(match status {
         Status::Current => 0x7aa2f7,
         Status::Planning => 0xbb9af7,
         Status::Completed => 0x9ece6a,
         Status::Paused => 0xe0af68,
         Status::Dropped => 0xf7768e,
         Status::Repeating => 0x7dcfff,
-    });
-    let [_, red, green, blue] = fixed.get().to_be_bytes();
-    Color32::from_rgb(red, green, blue)
+    })
+    .get()
 }
 
 /// The selected record: its title, its status, then what its kind has to say.
@@ -87,69 +88,85 @@ fn dropped(widths: &[f32], room: f32) -> usize {
     (0..most).find(|&from| room - widths[from..].iter().sum::<f32>() >= LEAST_LEFT).unwrap_or(most)
 }
 
-fn joined(spans: &[Span], between: &str, font: &FontId, width: f32) -> LayoutJob {
-    let mut job = LayoutJob::default();
+/// Words in their own colours on one line, cut with an ellipsis where the room ends.
+pub fn coloured(spans: &[Span], between: &str) -> Div {
+    let mut text = String::new();
+    let mut colours = Vec::new();
     for (index, (words, colour)) in spans.iter().enumerate() {
         if index > 0 {
-            job.append(between, 0.0, TextFormat::simple(font.clone(), MUTED.get()));
+            text.push_str(between);
         }
-        job.append(words, 0.0, TextFormat::simple(font.clone(), *colour));
+        let start = text.len();
+        text.push_str(words);
+        colours.push((start..text.len(), HighlightStyle { color: Some(rgb(*colour).into()), ..Default::default() }));
     }
-    job.wrap =
-        TextWrapping { max_width: width.max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
-    job
+    div().min_w_0().truncate().text_color(rgb(MUTED.get())).child(StyledText::new(text).with_highlights(colours))
 }
 
-/// How wide `paint_block` draws `text`.
-fn block_width(painter: &Painter, text: &str) -> f32 {
-    painter.layout_no_wrap(text.to_owned(), FontId::proportional(13.5), TEXT.get()).size().x + 2.0 * PADDING
+/// A filled block as high as the bar.
+fn block(text: String, colour: u32, fill: u32) -> Div {
+    div()
+        .flex_none()
+        .h_full()
+        .flex()
+        .items_center()
+        .px(px(PADDING))
+        .bg(rgb(fill))
+        .text_color(rgb(colour))
+        .whitespace_nowrap()
+        .child(text)
 }
 
-/// A filled block from `left`, as high as the bar; where it ends.
-fn paint_block(painter: &Painter, bar: Rect, left: f32, text: &str, colour: Color32, fill: Color32) -> f32 {
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(13.5), colour);
-    let block = Rect::from_min_size(pos2(left, bar.top()), vec2(galley.size().x + 2.0 * PADDING, bar.height()));
-    painter.rect_filled(block, 0.0, fill);
-    painter.galley(block.center() - galley.size() / 2.0, galley, colour);
-    block.right()
-}
-
-pub fn paint(ui: &Ui, bar: Rect, line: &StatusLine) {
-    let painter = ui.painter().with_clip_rect(bar);
-    painter.rect_filled(bar, 0.0, BAR.get());
-    let mut left = paint_block(&painter, bar, bar.left(), page_name(line.page), BACKGROUND.get(), ACCENT.get());
-    if let Some(filter) = line.filter {
-        left = paint_block(&painter, bar, left, filter.name(), status_colour(Some(filter)), SELECTED.get());
-    }
-
-    let font = FontId::proportional(13.5);
-    let right_edge = bar.right() - PADDING;
-    let between = "   ";
-    let lay_out = |spans: &[Span], between: &str, width: f32| painter.layout_job(joined(spans, between, &font, width));
-    let widths: Vec<f32> =
-        line.right.iter().map(|span| lay_out(std::slice::from_ref(span), "", f32::INFINITY).size().x + GAP).collect();
-    let place = widths.last().copied().unwrap_or_default();
-    let after_sort = left + BLOCK_GAP + block_width(&painter, &line.sort);
-    if right_edge - after_sort - PADDING - place >= LEAST_LEFT {
-        left = paint_block(&painter, bar, left + BLOCK_GAP, &line.sort, TEXT.get(), SELECTED.get());
-    }
-    let right = &line.right[dropped(&widths, right_edge - left - PADDING)..];
-    let right = lay_out(right, between, f32::INFINITY);
-    let right_start = right_edge - right.size().x;
-    painter.galley(pos2(right_start, bar.center().y - right.size().y / 2.0), right, MUTED.get());
-
-    let (text, colour, typing) = match &line.left {
-        Left::Record(spans) => {
-            let galley = lay_out(spans, "  ·  ", right_start - GAP - left - PADDING);
-            painter.galley(pos2(left + PADDING, bar.center().y - galley.size().y / 2.0), galley, MUTED.get());
-            return;
-        }
-        Left::Typed(text) => (text, TEXT.get(), true),
-        Left::Said(text, colour) => (text, *colour, false),
+/// The status line of a window `width` wide.
+pub fn draw(line: StatusLine, width: f32, window: &mut Window) -> Div {
+    let style = window.text_style();
+    let wide = |text: &str| {
+        let run = style.to_run(text.len());
+        window.text_system().shape_line(text.to_owned().into(), px(TEXT_SIZE), &[run], None).width.as_f32()
     };
+    let page = page_name(line.page);
+    let mut blocks = wide(page) + 2.0 * PADDING;
+    if let Some(filter) = line.filter {
+        blocks += wide(filter.name()) + 2.0 * PADDING;
+    }
+    let widths: Vec<f32> = line.right.iter().map(|(words, _)| wide(words) + GAP).collect();
+    let place = widths.last().copied().unwrap_or_default();
+    let with_sort = blocks + BLOCK_GAP + wide(&line.sort) + 2.0 * PADDING;
+    let sorted = width - with_sort - 2.0 * PADDING - place >= LEAST_LEFT;
+    if sorted {
+        blocks = with_sort;
+    }
+    let from = dropped(&widths, width - blocks - 2.0 * PADDING);
+
     // The viewers' own line keeps the end of a long typed line in view, and draws the cursor.
-    let rest = Rect::from_min_max(pos2(left, bar.top()), pos2((right_start - GAP + PADDING).max(left), bar.bottom()));
-    bars::paint_status(ui, rest, bars::Status { left: text.clone(), colour, typing, right: String::new() });
+    let said = |left, colour, typing| status_line(Said { left, colour, typing, right: String::new() }).px_0();
+    let left = match line.left {
+        Left::Typed(text) => said(text, TEXT.get(), true),
+        Left::Said(text, colour) => said(text, colour, false),
+        Left::Record(spans) => coloured(&spans, "  ·  "),
+    };
+    div()
+        .flex_none()
+        .h(px(STATUS_HEIGHT))
+        .flex()
+        .flex_row()
+        .items_center()
+        .bg(rgb(BAR.get()))
+        .text_size(px(TEXT_SIZE))
+        .child(block(page.to_owned(), BACKGROUND.get(), ACCENT.get()))
+        .children(
+            line.filter.map(|filter| block(filter.name().to_owned(), status_colour(Some(filter)), SELECTED.get())),
+        )
+        .when(sorted, |bar| bar.child(block(line.sort, TEXT.get(), SELECTED.get()).ml(px(BLOCK_GAP))))
+        .child(left.flex_1().min_w_0().ml(px(PADDING)))
+        .child(
+            div().flex_none().flex().flex_row().gap(px(GAP)).pl(px(GAP)).pr(px(PADDING)).children(
+                line.right
+                    .into_iter()
+                    .skip(from)
+                    .map(|(words, colour)| div().whitespace_nowrap().text_color(rgb(colour)).child(words)),
+            ),
+        )
 }
 
 #[cfg(test)]

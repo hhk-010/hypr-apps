@@ -10,11 +10,13 @@ name = "rLibrary"
 path = "src/main.rs"
 
 [dependencies]
+async-channel = "2.5.0"
 # AniList's access token, from Bitwarden Secrets Manager, as rTasks reads Todoist's.
 bitwarden = { path = "../../crates/bitwarden" }
 # Today's date in local time, for the dates a change of status sets.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
-eframe = { version = "0.37.0", default-features = false, features = ["glow"] }
+gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
+gpui_platform_linux = { version = "0.3.0", default-features = false, features = ["wayland"] }
 # The covers: AniList's and Steam's are JPEG, Open Library's JPEG, some PNG or WebP.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 # The records, the shelf and the covers, shared with rRemote.
@@ -34,7 +36,7 @@ ureq = { version = "3.6.0", default-features = false, features = [
     "rustls-webpki-roots",
 ] }
 # The keys, the bars, the palette and the window, shared with rPDF and rView.
-viewer = { path = "../../crates/viewer", default-features = false, features = ["egui"] }
+viewer = { path = "../../crates/viewer", default-features = false, features = ["gpui"] }
 
 [dev-dependencies]
 fake_server = { path = "../../crates/fake-server" }

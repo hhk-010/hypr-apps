@@ -5749,10 +5749,12 @@ dependencies = [
 name = "rlibrary"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "bitwarden",
  "chrono",
- "eframe",
  "fake_server",
+ "gpui",
+ "gpui_platform_linux",
  "image",
  "library",
  "picture_cache",

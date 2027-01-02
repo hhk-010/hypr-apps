@@ -1,6 +1,7 @@
 //! The window: a grid of covers, a status line and the key hints, and the
 //! glue between the keys, the records and the two threads, one for covers
-//! and one for AniList. A change to a book, game, movie or series is
+//! and one for AniList, which wake the window through channels it awaits. It is
+//! drawn with GPUI. A change to a book, game, movie or series is
 //! written into its note at once; an anime's or manga's goes to AniList first, and the card shows it
 //! straight away while the note waits for AniList's answer.
 
@@ -8,25 +9,28 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::time::Instant;
 
-use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{
-    self, Align2, Color32, ColorImage, Context, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind, TextFormat,
-    TextureHandle, TextureOptions, Ui, ViewportCommand, pos2, vec2,
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Div, FocusHandle, ImageSource, KeyDownEvent, ObjectFit, RenderImage,
+    ScrollEvent, Window, div, img, px, rgb, rgba,
 };
-use viewer::bars::{self, ACCENT, Areas, BACKGROUND, BAR, MUTED, PROBLEM, SELECTED, TEXT};
-use viewer::keys::{LineOutcome, TypedLine, keys_in};
+use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
+use viewer::gpui::{Input, hint_row, input_of, note};
+use viewer::keys::{Key, LineOutcome, TypedLine};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::anilist;
 use crate::config::Config;
-use crate::covers;
+use crate::covers::{self, COVER_RATIO};
 use crate::edit::{self, Edit, Entry};
 use crate::footer;
 use crate::keys::{self, Action, Keys};
 use crate::menu;
-use crate::status::{self, Left, StatusLine, record_spans, status_colour};
+use crate::status::{self, Left, Span, StatusLine, record_spans, status_colour};
 use crate::worker::{Reply, Request};
 use library::frontmatter;
 use library::record::{self, Kind, Record};
@@ -34,15 +38,16 @@ use library::shelf::{Shelf, Step, step};
 
 /// A card's least width; cards grow to fill the row.
 const CARD_WIDTH: f32 = 150.0;
-/// A cover's height for its width, as the vault's Bases cards show them.
-const COVER_RATIO: f32 = 1.45;
 /// Room under a cover for its title and a line about it.
 const CAPTION: f32 = 40.0;
 const GAP: f32 = 14.0;
 const MARGIN: f32 = 16.0;
+const COVER_RADIUS: f32 = 6.0;
+/// What a notch of the wheel moves for each of its lines, as in GPUI's own lists.
+const WHEEL_LINE: f32 = 20.0;
 /// Rows of covers asked for beyond those on screen, so scrolling finds them ready.
 const ROWS_AHEAD: usize = 2;
-/// Covers kept as textures, some 700 KB each, before those far from the
+/// Covers kept as pictures, some 700 KB each, before those far from the
 /// screen are let go; one let go comes back from the disk cache.
 const MOST_COVERS: usize = 150;
 /// Rows each side of the screen whose covers are kept when some are let go.
@@ -61,16 +66,19 @@ enum Message {
 }
 
 enum CoverState {
-    Shown(TextureHandle),
+    Shown(Arc<RenderImage>),
     Failed,
 }
 
 pub struct Threads {
     pub covers: (Sender<Vec<String>>, Receiver<covers::Reply>),
     pub worker: (Sender<Request>, Receiver<Reply>),
+    /// A message each time one of the two has a reply.
+    pub woken: async_channel::Receiver<()>,
 }
 
 pub struct Library {
+    focus: FocusHandle,
     vault: PathBuf,
     records: Vec<Record>,
     /// The notes as last read, so a reload reads only those that changed.
@@ -86,7 +94,7 @@ pub struct Library {
     rows_on_screen: usize,
     keys: Keys,
     /// The key that waits for a letter and when it was typed, for the menu's delay.
-    waiting: Option<(char, f64)>,
+    waiting: Option<(char, Instant)>,
     line: Option<TypedLine<Line>>,
     /// The search as it was when `/` was pressed, for Escape to go back to.
     search_before: String,
@@ -100,15 +108,38 @@ pub struct Library {
     /// The syncs still running, and what the finished ones said.
     syncing: usize,
     synced: Vec<Result<String, String>>,
-    focused: bool,
     /// The wheel's movement not yet a whole row.
     wheel: f32,
 }
 
 impl Library {
-    pub fn new(cc: &eframe::CreationContext<'_>, config: &Config, problem: Option<String>, threads: Threads) -> Self {
-        cc.egui_ctx.options_mut(|options| options.zoom_with_keyboard = false);
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        config: &Config,
+        problem: Option<String>,
+        threads: Threads,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.observe_window_activation(window, |library, window, cx| {
+            if window.is_window_active() {
+                library.back_in_view();
+                cx.notify();
+            }
+        })
+        .detach();
+        let woken = threads.woken.clone();
+        cx.spawn_in(window, async move |library, cx| {
+            while woken.recv().await.is_ok() {
+                if library.update_in(cx, |library, window, cx| library.take_replies(window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let mut library = Self {
+            focus,
             vault: config.vault_folder(),
             records: Vec::new(),
             seen: record::Seen::default(),
@@ -129,7 +160,6 @@ impl Library {
             saving: HashMap::new(),
             syncing: 0,
             synced: Vec::new(),
-            focused: true,
             wheel: 0.0,
         };
         library.reload();
@@ -137,6 +167,15 @@ impl Library {
             library.message = Some(Message::Problem(problem));
         }
         library
+    }
+
+    /// Back in the window after Obsidian or a sync elsewhere: the notes may have changed.
+    fn back_in_view(&mut self) {
+        if self.saving.is_empty() && self.syncing == 0 {
+            let message = self.message.take();
+            self.reload();
+            self.message = self.message.take().or(message);
+        }
     }
 
     /// Reads every record again, keeping the selection on the same note.
@@ -169,20 +208,17 @@ impl Library {
         self.shown.get(self.selected).map(|&index| &self.records[index])
     }
 
-    fn take_replies(&mut self, ctx: &Context) {
+    fn take_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Ok(reply) = self.threads.covers.1.try_recv() {
-            let state = match reply.cover {
-                Ok(cover) => {
-                    let image = ColorImage::from_rgba_unmultiplied(cover.size, &cover.rgba);
-                    CoverState::Shown(ctx.load_texture(reply.url.clone(), image, TextureOptions::LINEAR))
-                }
-                Err(_) => CoverState::Failed,
-            };
-            self.covers.insert(reply.url, state);
+            let state = reply.cover.map_or(CoverState::Failed, |cover| CoverState::Shown(render_image(cover)));
+            if let Some(CoverState::Shown(old)) = self.covers.insert(reply.url, state) {
+                cx.drop_image(old, Some(window));
+            }
         }
         while let Ok(reply) = self.threads.worker.1.try_recv() {
             self.worker_replied(reply);
         }
+        cx.notify();
     }
 
     fn worker_replied(&mut self, reply: Reply) {
@@ -230,49 +266,64 @@ impl Library {
         self.refresh(selected.as_deref());
     }
 
-    /// Turns this frame's keys into actions; a line, once open, takes them.
-    fn read_keys(&mut self, ctx: &Context) -> Vec<Action> {
-        let events = ctx.input(|input| input.events.clone());
-        let mut actions = Vec::new();
-        for event in events {
-            if let Some(line) = &mut self.line {
-                let outcome = line.take(&event);
-                let kind = line.kind;
-                if kind == Line::Search {
-                    let text = line.text.clone();
-                    self.search(text);
-                }
-                match outcome {
-                    LineOutcome::Typing => {}
-                    LineOutcome::Cancelled => self.cancel_line(kind),
-                    LineOutcome::Entered => {
-                        let entered = self.line.take().expect("the line is open");
-                        actions.extend(self.enter_line(entered));
-                    }
-                }
-                continue;
-            }
-            for key in keys_in(&event) {
-                // Characters typed in the same frame after `/`, `:` or `s` belong to the line.
-                if let (Some(line), viewer::keys::Key::Char(character)) = (&mut self.line, key) {
-                    line.type_text(&character.to_string());
-                    if line.kind == Line::Search {
-                        let text = line.text.clone();
-                        self.search(text);
-                    }
-                    continue;
-                }
-                match self.keys.press(key) {
-                    // A line opens at once, so the keys after it are typed into it.
-                    Some(action @ (Action::Search | Action::CommandLine | Action::Score(None))) => {
-                        self.act(action, ctx)
-                    }
-                    Some(action) => actions.push(action),
-                    None => {}
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = input_of(&event.keystroke) else { return };
+        cx.stop_propagation();
+        if self.line.is_some() {
+            self.type_into_line(input, window, cx);
+        } else {
+            let keys: Vec<Key> = match input {
+                Input::Key(key) => vec![key],
+                Input::Text(text) => text.chars().filter(|character| *character != ' ').map(Key::Char).collect(),
+                Input::Paste => Vec::new(),
+            };
+            for key in keys {
+                // Characters that came together with `/`, `:` or `s` belong to the line it opened.
+                if let (true, Key::Char(character)) = (self.line.is_some(), key) {
+                    self.type_into_line(Input::Text(character.to_string()), window, cx);
+                } else if let Some(action) = self.keys.press(key) {
+                    self.act(action, window);
                 }
             }
         }
-        actions
+        self.note_waiting(cx);
+        cx.notify();
+    }
+
+    fn type_into_line(&mut self, input: Input, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(line) = &mut self.line else { return };
+        let outcome = line.take_input(input, || cx.read_from_clipboard().and_then(|item| item.text()));
+        let kind = line.kind;
+        if kind == Line::Search {
+            let text = line.text.clone();
+            self.search(text);
+        }
+        match outcome {
+            LineOutcome::Typing => {}
+            LineOutcome::Cancelled => self.cancel_line(kind),
+            LineOutcome::Entered => {
+                let entered = self.line.take().expect("the line is open");
+                if let Some(action) = self.enter_line(entered) {
+                    self.act(action, window);
+                }
+            }
+        }
+    }
+
+    /// Notes when a key began to wait for a letter, and draws again once its menu is due.
+    fn note_waiting(&mut self, cx: &mut Context<Self>) {
+        let prefix = self.keys.prefix();
+        if prefix == self.waiting.map(|(before, _)| before) {
+            return;
+        }
+        self.waiting = prefix.map(|prefix| (prefix, Instant::now()));
+        if prefix.is_some() {
+            cx.spawn(async move |library, cx| {
+                cx.background_executor().timer(menu::DELAY).await;
+                let _ = library.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
     }
 
     fn search(&mut self, text: String) {
@@ -311,7 +362,7 @@ impl Library {
         }
     }
 
-    fn act(&mut self, action: Action, ctx: &Context) {
+    fn act(&mut self, action: Action, window: &mut Window) {
         let count = self.shown.len();
         let columns = self.columns;
         let go = |library: &mut Self, to: Step| library.selected = step(library.selected, to, columns, count);
@@ -356,7 +407,7 @@ impl Library {
                     self.message = Some(Message::Note(format!("{} records", self.records.len())));
                 }
             }
-            Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Action::Quit => window.remove_window(),
             Action::Clear => {
                 self.message = None;
                 self.search(String::new());
@@ -463,13 +514,11 @@ impl Library {
         }
     }
 
-    /// The grid's shape for the view, and the top row moved to keep the selection on screen.
-    fn lay_out(&mut self, view: Rect) -> Grid {
-        let room = (view.width() - 2.0 * MARGIN).max(CARD_WIDTH);
-        let columns = (((room + GAP) / (CARD_WIDTH + GAP)).floor() as usize).max(1);
-        let card = (room - GAP * (columns - 1) as f32) / columns as f32;
-        let row = card * COVER_RATIO + CAPTION + GAP;
-        let rows_on_screen = (((view.height() - MARGIN) / row).floor() as usize).max(1);
+    /// The grid's shape for a view this big, and the top row moved to keep the
+    /// selection on screen; how wide a card is.
+    fn lay_out(&mut self, width: f32, height: f32) -> f32 {
+        let (columns, card) = shape(width);
+        let rows_on_screen = (((height - MARGIN) / row_height(card)).floor() as usize).max(1);
         self.columns = columns;
         self.rows_on_screen = rows_on_screen;
         let selected_row = self.selected / columns;
@@ -480,45 +529,45 @@ impl Library {
         }
         let rows = self.shown.len().div_ceil(columns);
         self.top_row = self.top_row.min(rows.saturating_sub(rows_on_screen));
-        Grid { origin: view.min + vec2(MARGIN, MARGIN), columns, card, row }
+        card
     }
 
     /// The wheel scrolls by rows and takes the selection along, so it stays on screen.
-    fn use_mouse(&mut self, ui: &Ui, view: Rect, grid: &Grid) {
-        let response = ui.interact(view, egui::Id::unique("grid"), Sense::click());
-        if response.hovered() {
-            self.wheel -= ui.input(|input| input.smooth_scroll_delta.y);
-            let rows = (self.wheel / grid.row).trunc();
-            if rows != 0.0 {
-                self.wheel -= rows * grid.row;
-                let most = self.shown.len().div_ceil(grid.columns).saturating_sub(self.rows_on_screen);
-                self.top_row = (self.top_row as i64 + rows as i64).clamp(0, most as i64) as usize;
-                let first = self.top_row * grid.columns;
-                let last =
-                    ((self.top_row + self.rows_on_screen) * grid.columns).min(self.shown.len()).saturating_sub(1);
-                self.selected = self.selected.clamp(first, last.max(first));
-            }
+    fn turn_wheel(&mut self, by: f32, row: f32) {
+        self.wheel -= by;
+        let rows = (self.wheel / row).trunc();
+        if rows != 0.0 {
+            self.wheel -= rows * row;
+            let most = self.shown.len().div_ceil(self.columns).saturating_sub(self.rows_on_screen);
+            self.top_row = (self.top_row as i64 + rows as i64).clamp(0, most as i64) as usize;
+            let first = self.top_row * self.columns;
+            let last = ((self.top_row + self.rows_on_screen) * self.columns).min(self.shown.len()).saturating_sub(1);
+            self.selected = self.selected.clamp(first, last.max(first));
         }
-        if response.clicked() && self.keys.menu_open() {
+    }
+
+    /// A click anywhere closes the menu, and then does nothing else.
+    fn click_closed_menu(&mut self) -> bool {
+        let open = self.keys.menu_open();
+        if open {
             self.keys.close_menu();
+            self.waiting = None;
+        }
+        open
+    }
+
+    fn click_card(&mut self, card: usize, clicks: usize) {
+        if self.click_closed_menu() || card >= self.shown.len() {
             return;
         }
-        if let Some(pointer) =
-            response.interact_pointer_pos().filter(|_| response.clicked() || response.double_clicked())
-        {
-            let card = (0..self.shown.len())
-                .find(|&card| grid.cover(card, self.top_row).union(grid.caption(card, self.top_row)).contains(pointer));
-            if let Some(card) = card {
-                self.selected = card;
-                if response.double_clicked() {
-                    self.open_in_obsidian();
-                }
-            }
+        self.selected = card;
+        if clicks == 2 {
+            self.open_in_obsidian();
         }
     }
 
     /// Asks for the covers on screen and just past it, nearest first.
-    fn ask_for_covers(&mut self) {
+    fn ask_for_covers(&mut self, window: &mut Window, cx: &mut App) {
         let first = self.top_row.saturating_sub(1) * self.columns;
         let last = ((self.top_row + self.rows_on_screen + ROWS_AHEAD) * self.columns).min(self.shown.len());
         let on_screen =
@@ -539,61 +588,121 @@ impl Library {
             let last = ((self.top_row + self.rows_on_screen + ROWS_KEPT) * self.columns).min(self.shown.len());
             let near: HashSet<&str> =
                 self.shown[first..last].iter().filter_map(|&index| self.records[index].cover.as_deref()).collect();
-            keep_near(&mut self.covers, &near);
+            for cover in keep_near(&mut self.covers, &near) {
+                cx.drop_image(cover, Some(window));
+            }
         }
     }
 
-    fn paint_grid(&self, ui: &Ui, view: Rect, grid: &Grid) {
-        let painter = ui.painter().with_clip_rect(view);
+    fn grid(&self, card_width: f32, cx: &mut Context<Self>) -> AnyElement {
         if self.shown.is_empty() {
             let text = if self.records.is_empty() {
                 "No records"
             } else {
                 "Nothing here: Esc clears the search, tt ff show everything"
             };
-            painter.text(view.center(), Align2::CENTER_CENTER, text, FontId::proportional(16.0), MUTED.get());
-            return;
+            return note(text, MUTED.get());
         }
-        let first = self.top_row * grid.columns;
-        let last = ((self.top_row + self.rows_on_screen + 1) * grid.columns).min(self.shown.len());
-        for card in first..last {
-            let record = &self.records[self.shown[card]];
-            let cover = grid.cover(card, self.top_row);
-            let selected = card == self.selected;
-            match record.cover.as_ref().and_then(|url| self.covers.get(url)) {
-                Some(CoverState::Shown(texture)) => {
-                    painter.image(texture.id(), cover, filling(texture.size_vec2(), cover.size()), Color32::WHITE);
-                }
-                _ => {
-                    painter.rect_filled(cover, CornerRadius::same(4), SELECTED.get());
-                    let job = wrapped(&record.title, FontId::proportional(14.0), MUTED.get(), cover.width() - 16.0, 5);
-                    let galley = painter.layout_job(job);
-                    painter.galley(cover.center() - galley.size() / 2.0, galley, MUTED.get());
-                }
-            }
-            if let Some(score) = record.score {
-                paint_badge(&painter, cover, &edit::score_text(score));
-            }
-            if self.saving.contains_key(&record.path) {
-                painter.rect_filled(cover, CornerRadius::same(4), Color32::from_black_alpha(90));
-            }
-            let stroke = if selected { Stroke::new(2.5, ACCENT.get()) } else { Stroke::new(1.0, BAR.get()) };
-            painter.rect_stroke(cover, CornerRadius::same(4), stroke, StrokeKind::Outside);
-            let caption = grid.caption(card, self.top_row);
-            let title = painter.layout_job(wrapped(
-                &record.title,
-                FontId::proportional(13.5),
-                if selected { TEXT.get() } else { MUTED.get() },
-                caption.width(),
-                1,
-            ));
-            painter.galley(caption.min + vec2(0.0, 5.0), title, TEXT.get());
-            let about = painter.layout_job(card_job(record, caption.width()));
-            painter.galley(caption.min + vec2(0.0, 23.0), about, MUTED.get());
-        }
+        let last_row = (self.top_row + self.rows_on_screen + 1).min(self.shown.len().div_ceil(self.columns));
+        let rows = (self.top_row..last_row).map(|row| {
+            let cards = row * self.columns..((row + 1) * self.columns).min(self.shown.len());
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .gap(px(GAP))
+                .children(cards.map(|card| self.card(card, card_width, cx)).collect::<Vec<_>>())
+        });
+        div()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .p(px(MARGIN))
+            .children(rows.collect::<Vec<_>>())
+            .into_any_element()
     }
 
-    fn paint_status(&self, ui: &Ui, bar: Rect) {
+    fn card(&self, card: usize, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let record = &self.records[self.shown[card]];
+        let selected = card == self.selected;
+        let height = width * COVER_RATIO;
+        let cover = match record.cover.as_ref().and_then(|url| self.covers.get(url)) {
+            Some(CoverState::Shown(image)) => img(ImageSource::Render(image.clone()))
+                .w(px(width))
+                .h(px(height))
+                .rounded(px(COVER_RADIUS))
+                .object_fit(ObjectFit::Fill)
+                .into_any_element(),
+            _ => div()
+                .size_full()
+                .rounded(px(COVER_RADIUS))
+                .bg(rgb(SELECTED.get()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .p(px(8.0))
+                .child(
+                    div()
+                        .w_full()
+                        .text_center()
+                        .text_size(px(14.0))
+                        .text_color(rgb(MUTED.get()))
+                        .line_clamp(5)
+                        .child(record.title.clone()),
+                )
+                .into_any_element(),
+        };
+        // Around the cover, not over it, so nothing of the picture is hidden.
+        let edge = if selected { 2.5 } else { 1.0 };
+        let outline = div()
+            .absolute()
+            .top(px(-edge))
+            .left(px(-edge))
+            .w(px(width + 2.0 * edge))
+            .h(px(height + 2.0 * edge))
+            .rounded(px(COVER_RADIUS + edge))
+            .border(px(edge))
+            .border_color(rgb(if selected { ACCENT.get() } else { BAR.get() }));
+        let saving = self.saving.contains_key(&record.path);
+        let cover = div()
+            .relative()
+            .w(px(width))
+            .h(px(height))
+            .child(cover)
+            .children(record.score.map(|score| badge(edit::score_text(score))))
+            .when(saving, |cover| {
+                cover.child(div().absolute().inset_0().rounded(px(COVER_RADIUS)).bg(rgba(0x0000_005a)))
+            })
+            .child(outline);
+        div()
+            .id(("card", card))
+            .flex_none()
+            .w(px(width))
+            .child(cover)
+            .child(
+                div()
+                    .h(px(CAPTION))
+                    .pt(px(4.0))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.5))
+                            .line_height(px(19.0))
+                            .text_color(rgb(if selected { TEXT.get() } else { MUTED.get() }))
+                            .child(record.title.clone()),
+                    )
+                    .child(status::coloured(&card_spans(record), "").text_size(px(12.0)).line_height(px(16.0))),
+            )
+            .on_click(cx.listener(move |library, event: &ClickEvent, _, cx| {
+                library.click_card(card, event.click_count());
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn status(&self) -> StatusLine {
         let left = match (&self.line, &self.message) {
             (Some(line), _) => Left::Typed(line_text(line)),
             (None, Some(Message::Problem(problem))) => Left::Said(problem.clone(), PROBLEM.get()),
@@ -620,32 +729,23 @@ impl Library {
         let place = if self.shown.is_empty() { 0 } else { self.selected + 1 };
         right.push((format!("{place} / {}", self.shown.len()), TEXT.get()));
         let sort = self.shelf.sort_words();
-        status::paint(ui, bar, &StatusLine { page: self.shelf.kind, filter: self.shelf.status, sort, left, right });
+        StatusLine { page: self.shelf.kind, filter: self.shelf.status, sort, left, right }
     }
 
     /// The key menu: at once when Space opened it, and a moment after a key
     /// that waits for a letter.
-    fn paint_menu(&mut self, ui: &Ui, view: Rect) {
-        let prefix = self.keys.prefix();
-        let now = ui.input(|input| input.time);
-        self.waiting = prefix.map(|prefix| match self.waiting {
-            Some((before, since)) if before == prefix => (prefix, since),
-            _ => (prefix, now),
-        });
-        if !self.keys.menu_open() {
-            let Some((_, since)) = self.waiting else { return };
-            let left = since + menu::DELAY - now;
-            if left > 0.0 {
-                ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
-                return;
-            }
+    fn menu(&self, height: f32) -> Option<Div> {
+        let due = self.waiting.is_some_and(|(_, since)| since.elapsed() >= menu::DELAY);
+        if !self.keys.menu_open() && !due {
+            return None;
         }
+        let prefix = self.keys.prefix();
         let selected = self.selected_record().map(|record| menu::Selected {
             kind: record.kind,
             status: record.status,
             plays: play_address(record).is_some(),
         });
-        menu::paint(ui, view, prefix, &menu::rows(prefix, selected, &self.shelf));
+        Some(menu::draw(height, prefix, &menu::rows(prefix, selected, &self.shelf)))
     }
 
     fn footer_context(&self) -> footer::Context {
@@ -666,93 +766,77 @@ impl Library {
     }
 }
 
-impl eframe::App for Library {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+impl Render for Library {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         viewer::palette::refresh();
-        let ctx = ui.ctx().clone();
-        self.take_replies(&ctx);
-        // Back in the window after Obsidian or a sync elsewhere: the notes may have changed.
-        let focused = ctx.input(|input| input.focused);
-        if focused && !self.focused && self.saving.is_empty() && self.syncing == 0 {
-            let message = self.message.take();
-            self.reload();
-            self.message = self.message.take().or(message);
-        }
-        self.focused = focused;
-        for action in self.read_keys(&ctx) {
-            self.act(action, &ctx);
-        }
-        let areas = Areas::of(ctx.content_rect());
-        let grid = self.lay_out(areas.view);
-        self.use_mouse(ui, areas.view, &grid);
-        self.ask_for_covers();
-        self.paint_grid(ui, areas.view, &grid);
-        self.paint_menu(ui, areas.view);
-        self.paint_status(ui, areas.status);
-        bars::paint_hints(ui, areas.footer, &footer::hints(self.footer_context()));
-    }
-
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BACKGROUND.get().to_normalized_gamma_f32()
-    }
-}
-
-/// Where each card goes.
-struct Grid {
-    origin: egui::Pos2,
-    columns: usize,
-    card: f32,
-    row: f32,
-}
-
-impl Grid {
-    fn place(&self, card: usize, top_row: usize) -> egui::Pos2 {
-        let row = card / self.columns;
-        let column = card % self.columns;
-        self.origin + vec2(column as f32 * (self.card + GAP), (row as f32 - top_row as f32) * self.row)
-    }
-
-    fn cover(&self, card: usize, top_row: usize) -> Rect {
-        Rect::from_min_size(self.place(card, top_row), vec2(self.card, self.card * COVER_RATIO))
-    }
-
-    fn caption(&self, card: usize, top_row: usize) -> Rect {
-        let cover = self.cover(card, top_row);
-        Rect::from_min_size(cover.left_bottom(), vec2(self.card, CAPTION))
+        let size = window.viewport_size();
+        let (width, height) = (size.width.as_f32(), size.height.as_f32() - STATUS_HEIGHT - FOOTER_HEIGHT);
+        let card = self.lay_out(width, height);
+        self.ask_for_covers(window, cx);
+        let status = status::draw(self.status(), width, window);
+        div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(BACKGROUND.get()))
+            .text_color(rgb(TEXT.get()))
+            .child(
+                div()
+                    .id("grid")
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .on_click(cx.listener(|library, _: &ClickEvent, _, cx| {
+                        library.click_closed_menu();
+                        cx.notify();
+                    }))
+                    .on_scroll(cx.listener(move |library, event: &ScrollEvent, _, cx| {
+                        library.turn_wheel(event.delta.pixel_delta(px(WHEEL_LINE)).y.as_f32(), row_height(card));
+                        cx.notify();
+                    }))
+                    .child(self.grid(card, cx))
+                    .children(self.menu(height)),
+            )
+            .child(status)
+            .child(hint_row(&footer::hints(self.footer_context()), window))
     }
 }
 
-/// The part of a picture `size` big that fills `room` without stretching, from its middle.
-fn filling(size: egui::Vec2, room: egui::Vec2) -> Rect {
-    let (picture, wanted) = (size.x / size.y.max(1.0), room.x / room.y.max(1.0));
-    if picture > wanted {
-        let width = wanted / picture;
-        Rect::from_min_max(pos2((1.0 - width) / 2.0, 0.0), pos2((1.0 + width) / 2.0, 1.0))
-    } else {
-        let height = picture / wanted;
-        Rect::from_min_max(pos2(0.0, (1.0 - height) / 2.0), pos2(1.0, (1.0 + height) / 2.0))
-    }
+/// How many cards go across a grid `width` wide, and how wide each is.
+fn shape(width: f32) -> (usize, f32) {
+    let room = (width - 2.0 * MARGIN).max(CARD_WIDTH);
+    let columns = (((room + GAP) / (CARD_WIDTH + GAP)).floor() as usize).max(1);
+    (columns, (room - GAP * (columns - 1) as f32) / columns as f32)
 }
 
-fn wrapped(text: &str, font: FontId, colour: Color32, width: f32, rows: usize) -> LayoutJob {
-    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, colour));
-    job.wrap = TextWrapping {
-        max_width: width.max(1.0),
-        max_rows: rows,
-        break_anywhere: rows == 1,
-        overflow_character: Some('…'),
-    };
-    job
+/// A row of cards with the gap under it.
+fn row_height(card: f32) -> f32 {
+    card * COVER_RATIO + CAPTION + GAP
+}
+
+fn render_image(cover: covers::Cover) -> Arc<RenderImage> {
+    let [width, height] = cover.size;
+    let buffer = image::RgbaImage::from_raw(width, height, cover.bgra)
+        .unwrap_or_else(|| image::RgbaImage::new(width.max(1), height.max(1)));
+    Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
 }
 
 /// Light on black whatever the palette, as it lies on a cover.
-fn paint_badge(painter: &egui::Painter, cover: Rect, text: &str) {
-    const BADGE_TEXT: Color32 = Color32::from_gray(230);
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.5), BADGE_TEXT);
-    let size = galley.size() + vec2(10.0, 4.0);
-    let badge = Rect::from_min_size(pos2(cover.right() - size.x - 6.0, cover.top() + 6.0), size);
-    painter.rect_filled(badge, CornerRadius::same(4), Color32::from_black_alpha(190));
-    painter.galley(badge.min + vec2(5.0, 2.0), galley, BADGE_TEXT);
+fn badge(text: String) -> Div {
+    div()
+        .absolute()
+        .top(px(6.0))
+        .right(px(6.0))
+        .px(px(5.0))
+        .rounded(px(4.0))
+        .bg(rgba(0x0000_00be))
+        .text_size(px(12.5))
+        .line_height(px(19.0))
+        .text_color(rgb(0xe6e6e6))
+        .child(text)
 }
 
 /// What the syncs that have ended said, on one line, and whether one failed.
@@ -784,13 +868,10 @@ fn card_line(record: &Record) -> String {
 }
 
 /// The card's line with its status in the status's own colour, the rest muted.
-fn card_job(record: &Record, width: f32) -> LayoutJob {
-    let font = FontId::proportional(12.0);
+fn card_spans(record: &Record) -> [Span; 2] {
     let line = card_line(record);
     let (status, rest) = line.split_at(line.find(" · ").unwrap_or(line.len()));
-    let mut job = wrapped(status, font.clone(), status_colour(record.status), width, 1);
-    job.append(rest, 0.0, TextFormat::simple(font, MUTED.get()));
-    job
+    [(status.to_owned(), status_colour(record.status)), (rest.to_owned(), MUTED.get())]
 }
 
 fn line_text(line: &TypedLine<Line>) -> String {
@@ -828,10 +909,15 @@ fn describe(record: &Record, before: &Entry, after: &Entry) -> String {
     format!("{}: {}", record.title, said.join(", "))
 }
 
-/// Lets go of the covers shown far from the screen. A cover that failed is
-/// kept, so it is not fetched again and again.
-fn keep_near(covers: &mut HashMap<String, CoverState>, near: &HashSet<&str>) {
-    covers.retain(|url, state| matches!(state, CoverState::Failed) || near.contains(url.as_str()));
+/// Takes out the covers shown far from the screen, for GPUI to let go of. A
+/// cover that failed is kept, so it is not fetched again and again.
+fn keep_near(covers: &mut HashMap<String, CoverState>, near: &HashSet<&str>) -> Vec<Arc<RenderImage>> {
+    let far = covers.extract_if(|url, state| matches!(state, CoverState::Shown(_)) && !near.contains(url.as_str()));
+    far.filter_map(|(_, state)| match state {
+        CoverState::Shown(image) => Some(image),
+        CoverState::Failed => None,
+    })
+    .collect()
 }
 
 /// Puts the changes AniList has not answered yet back on cards just read
@@ -889,11 +975,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_cover_is_cut_at_the_sides_and_a_tall_one_at_the_top_and_bottom() {
-        let wide = filling(vec2(200.0, 100.0), vec2(100.0, 100.0));
-        assert_eq!((wide.left(), wide.right(), wide.top(), wide.bottom()), (0.25, 0.75, 0.0, 1.0));
-        let tall = filling(vec2(100.0, 400.0), vec2(100.0, 200.0));
-        assert_eq!((tall.left(), tall.top(), tall.bottom()), (0.0, 0.25, 0.75));
+    fn cards_fill_the_width_and_never_get_too_narrow() {
+        let (columns, card) = shape(1200.0);
+        assert_eq!(columns, 7);
+        assert!((columns as f32 * (card + GAP) - GAP + 2.0 * MARGIN - 1200.0).abs() < 0.01 && card >= CARD_WIDTH);
+        assert_eq!(shape(100.0), (1, CARD_WIDTH));
     }
 
     #[test]
@@ -926,14 +1012,8 @@ mod tests {
     #[test]
     fn only_the_status_on_a_card_has_a_colour() {
         let record = Record::parse(Path::new("/v/Dune.md"), BOOK).unwrap();
-        let job = card_job(&record, 150.0);
-        assert_eq!(job.text, card_line(&record));
-        let parts: Vec<_> = job
-            .sections
-            .iter()
-            .map(|part| (&job.text[part.byte_range.start.0..part.byte_range.end.0], part.format.color))
-            .collect();
-        assert_eq!(parts, [("current", status_colour(Some(Status::Current))), (" · 120/412", MUTED.get())]);
+        let current = ("current".to_owned(), status_colour(Some(Status::Current)));
+        assert_eq!(card_spans(&record), [current, (" · 120/412".to_owned(), MUTED.get())]);
     }
 
     #[test]
@@ -977,15 +1057,13 @@ mod tests {
 
     #[test]
     fn covers_far_from_the_screen_are_let_go_and_failed_ones_kept() {
-        let ctx = Context::default();
-        let texture =
-            |name: &str| CoverState::Shown(ctx.load_texture(name, ColorImage::example(), TextureOptions::LINEAR));
+        let picture = || CoverState::Shown(render_image(covers::Cover { size: [1, 1], bgra: vec![0; 4] }));
         let mut covers = HashMap::from([
-            ("near".to_owned(), texture("near")),
-            ("far".to_owned(), texture("far")),
+            ("near".to_owned(), picture()),
+            ("far".to_owned(), picture()),
             ("bad".to_owned(), CoverState::Failed),
         ]);
-        keep_near(&mut covers, &HashSet::from(["near"]));
+        assert_eq!(keep_near(&mut covers, &HashSet::from(["near"])).len(), 1);
         let mut kept: Vec<&str> = covers.keys().map(String::as_str).collect();
         kept.sort();
         assert_eq!(kept, ["bad", "near"]);

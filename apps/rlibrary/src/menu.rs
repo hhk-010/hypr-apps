@@ -1,18 +1,21 @@
 //! The key menu in the corner, as which-key shows it in LazyVim: Space opens
 //! every key, and a key that waits for a letter (`f`, `t`, `o`, `m`, `g`)
 //! opens its own letters after a moment. Which keys it lists is pure; the
-//! painting is below it.
+//! drawing is below it.
 
-use eframe::egui::{Align2, CornerRadius, FontId, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{Div, div, px, rgb};
 use library::record::{Kind, Status};
 use library::shelf::{Shelf, Sort};
-use viewer::bars::{ACCENT, BAR, EDGE, MUTED, TEXT};
+use viewer::palette::{ACCENT, BAR, EDGE, MUTED, TEXT};
 
 use crate::footer::counted;
 
-/// How long a waiting key stays alone before its letters show, in seconds, so
-/// keys typed quickly never flash the menu.
-pub const DELAY: f64 = 0.3;
+/// How long a waiting key stays alone before its letters show, so keys typed
+/// quickly never flash the menu.
+pub const DELAY: Duration = Duration::from_millis(300);
 
 const ROW: f32 = 22.0;
 const PADDING: f32 = 12.0;
@@ -122,39 +125,40 @@ pub fn rows(prefix: Option<char>, selected: Option<Selected>, shelf: &Shelf) -> 
     }
 }
 
-/// Draws the menu at the lower right of `view`, in more columns when it is
-/// too low for one.
-pub fn paint(ui: &Ui, view: Rect, prefix: Option<char>, rows: &[Row]) {
-    let painter = ui.painter().with_clip_rect(view);
-    let font = FontId::proportional(13.5);
-    let small = FontId::proportional(12.0);
-    let width = |text: &str| painter.layout_no_wrap(text.to_owned(), font.clone(), TEXT.get()).size().x;
-    let widest = |widths: &mut dyn Iterator<Item = f32>| widths.fold(0.0, f32::max);
-    let keys = widest(&mut rows.iter().map(|row| width(row.key)));
-    let column = keys + KEY_GAP + widest(&mut rows.iter().map(|row| width(&row.does)));
-
+/// The menu, at the lower right of a view `height` high, in more columns when
+/// that is too low for one.
+pub fn draw(height: f32, prefix: Option<char>, rows: &[Row]) -> Div {
     // The title and the line on how to leave take a row each.
-    let room = view.height() - 2.0 * (MARGIN + PADDING) - 2.0 * ROW;
-    let in_column = per_column(rows.len(), room);
-    let columns = rows.len().div_ceil(in_column);
+    let in_column = per_column(rows.len(), height - 2.0 * (MARGIN + PADDING) - 2.0 * ROW);
     let leave = if prefix.is_some() { "Esc close   Backspace all keys" } else { "Esc close" };
-    let inside = (columns as f32 * (column + COLUMN_GAP) - COLUMN_GAP).max(width(title(prefix))).max(width(leave));
-    let size = vec2(inside, (in_column + 2) as f32 * ROW) + vec2(2.0, 2.0) * PADDING;
-    let corner = view.max - vec2(MARGIN, MARGIN);
-    let menu = Rect::from_min_max(corner - size, corner);
-    painter.rect(menu, CornerRadius::same(6), BAR.get(), Stroke::new(1.0, EDGE.get()), StrokeKind::Inside);
-
-    let start = menu.min + vec2(PADDING, PADDING + ROW / 2.0);
-    painter.text(start, Align2::LEFT_CENTER, title(prefix), font.clone(), MUTED.get());
-    for (index, row) in rows.iter().enumerate() {
-        let x = start.x + (index / in_column) as f32 * (column + COLUMN_GAP);
-        let y = start.y + (index % in_column + 1) as f32 * ROW;
-        painter.text(pos2(x + keys, y), Align2::RIGHT_CENTER, row.key, font.clone(), ACCENT.get());
-        let colour = if row.on { ACCENT.get() } else { TEXT.get() };
-        painter.text(pos2(x + keys + KEY_GAP, y), Align2::LEFT_CENTER, &row.does, font.clone(), colour);
-    }
-    let end = pos2(start.x, menu.bottom() - PADDING - ROW / 2.0);
-    painter.text(end, Align2::LEFT_CENTER, leave, small, MUTED.get());
+    let line = || div().h(px(ROW)).flex().items_center().whitespace_nowrap();
+    let column = |rows: &[Row]| {
+        let keys = rows.iter().map(|row| line().justify_end().text_color(rgb(ACCENT.get())).child(row.key));
+        let does = rows.iter().map(|row| {
+            let colour = if row.on { ACCENT.get() } else { TEXT.get() };
+            line().text_color(rgb(colour)).child(row.does.clone())
+        });
+        div()
+            .flex()
+            .flex_row()
+            .gap(px(KEY_GAP))
+            .child(div().flex().flex_col().children(keys))
+            .child(div().flex().flex_col().children(does))
+    };
+    div()
+        .absolute()
+        .right(px(MARGIN))
+        .bottom(px(MARGIN))
+        .p(px(PADDING))
+        .rounded(px(8.0))
+        .bg(rgb(BAR.get()))
+        .border_1()
+        .border_color(rgb(EDGE.get()))
+        .shadow_lg()
+        .text_size(px(13.5))
+        .child(line().text_color(rgb(MUTED.get())).child(title(prefix)))
+        .child(div().flex().flex_row().gap(px(COLUMN_GAP)).children(rows.chunks(in_column).map(column)))
+        .child(line().text_size(px(12.0)).text_color(rgb(MUTED.get())).child(leave))
 }
 
 /// How many of `count` rows go in a column `room` points high.

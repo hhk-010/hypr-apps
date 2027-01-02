@@ -21,7 +21,9 @@ their notes straight away.
 
 ## Install
 
-From this folder:
+rLibrary is a Rust program, so it needs [Rust](https://rustup.rs), 1.100 or
+newer: its window is drawn with GPUI, Zed's UI framework, as rTasks' is, which
+draws through Vulkan (any Mesa or NVIDIA driver provides it). From this folder:
 
 ```sh
 ./install.sh              # build it here
@@ -137,8 +139,8 @@ development copy.
 | `src/anilist.rs`    | AniList: the lists, the sync, and saving one change            |
 | `src/steam.rs`      | Runs the vault's `steam_sync.py` and reads its report          |
 | `src/worker.rs`     | The thread for AniList, and the one a Steam sync runs on       |
-| `src/covers.rs`     | The thread that brings covers in; `cover.rs` in `crates/library` fetches and shrinks one, kept through `crates/picture-cache` |
-| `src/app.rs`        | The window: the grid, and the glue                             |
+| `src/covers.rs`     | The thread that brings covers in; `cover.rs` in `crates/library` fetches and shrinks one, and it is cut to the card's shape here; kept through `crates/picture-cache` |
+| `src/app.rs`        | The window, drawn with GPUI: the grid, and the glue            |
 | `src/config.rs`, `src/paths.rs` | The config file, and where rLibrary keeps its files, both through `crates/settings` |
 
 ## Tests

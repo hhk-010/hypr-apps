@@ -38,9 +38,8 @@ apply to all of them.
 
 Code that two apps need goes into a crate under `crates/` once the second app
 needs it, not before. [crates/viewer](crates/viewer/) is the first: the keys,
-status line, dialogs and window that rPDF and rView share, whose egui half
-rLibrary draws with too, and behind its `gpui` feature the status line, hints and key reader of the apps drawn with
-GPUI (rTasks, rServers, rProjects, rWalls).
+status line, dialogs and window that rPDF and rView share, and behind its `gpui` feature
+the status line, hints and key reader of the apps drawn with GPUI (rTasks, rServers, rProjects, rWalls, rLibrary).
 [crates/bitwarden](crates/bitwarden/) reads the apps' API tokens from Bitwarden
 Secrets Manager (rTasks, rLibrary, rLauncher) and the vault through `bw serve`
 (rLauncher's `pw`); [crates/todoist](crates/todoist/) is Todoist's client, for rTasks and

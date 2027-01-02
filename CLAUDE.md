@@ -259,10 +259,13 @@ The parts that span several files:
   put on its PATH for `desktop-secret`: Hyprland's PATH has no `~/.local/bin`. `p` opens `steam://rungameid/<steam_appid>`.
 - **`edit.rs`, `keys.rs`, `footer.rs` and the crate's `shelf.rs` are pure**: what a change sets (dates filled, never cleared;
   a finished rewatch counts a `repeat`), filters, sorts and grid moves, the keys, the hints. `app.rs` is the glue
-  and paints; a line (`/`, `:`, `s`) opens at once so the keys after it in the same frame are typed into it.
+  and draws, with GPUI and `viewer::gpui` as the popups do; both threads wake the window through one `async-channel`. The
+  grid moves by whole rows (`top_row`) and the wheel takes the selection along, so it is no `uniform_list`. Unlike the
+  popups it keeps no socket: a second start opens a second window.
 - **Covers** come through `covers.rs`, a thread like rView's loader: the window sends the covers on screen first, a
   newer list replaces the queue, and each is cached under the FNV-1a hash of its address in `~/.cache/rLibrary/covers` through `crates/picture-cache`
-  (shared with rWalls' thumbnails), which keeps only what decodes and clears out covers not shown for 60 days.
+  (shared with rWalls' thumbnails), which keeps only what decodes and clears out covers not shown for 60 days. The thread
+  also cuts each to the card's shape, since GPUI draws what `ObjectFit::Cover` leaves over past the card's edges.
 
 ## rAgents architecture
 
@@ -320,8 +323,9 @@ every network call and process on a thread. A later start of any of the three ha
 through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 
-rPDF, rView, rLibrary and rLauncher stay on egui: it is lighter and suits drawing pages and pictures, rLauncher has the most
-window workarounds, and moving any of them would rewrite its window for looks alone.
+rLibrary followed them from egui in January 2027, for the crisper text. rPDF, rView and rLauncher stay on egui: it is
+lighter and suits drawing pages and pictures, rLauncher has the most window workarounds, and moving any of them would
+rewrite its window for looks alone.
 
 - **rServers** (`apps/rservers`): `crates/servers`, shared with rRemote, asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
   CLI, Jellyfin and its clients, Moonshine's game-stream port and its system unit, Gluetun's control server,
@@ -416,7 +420,7 @@ The middle three are pure.
 
 ## crates/viewer
 
-What rPDF, rView, rLibrary and the GPUI apps share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
+What rPDF, rView and the GPUI apps (rLibrary too) share, so they look and answer keys alike: `keys.rs` gathers keys into presses (a count,
 a waiting prefix such as `g`, the key; Escape after a count or prefix only drops it) and holds the typed line, but each
 app's own `keys.rs` decides what a press does, the list moves aside: `Press::list_motion` (j k, Ctrl+d/u, `gg`, `G`,
 `12G` to row 12) is shared by rServers, rProjects and rWalls; `bars.rs` splits the window into view, status line and hints row, paints them, and holds the

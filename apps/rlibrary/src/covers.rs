@@ -10,9 +10,13 @@ use std::thread;
 
 use library::cover;
 
+/// A cover's height for its width, as the vault's Bases cards show them.
+pub const COVER_RATIO: f32 = 1.45;
+
 pub struct Cover {
-    pub size: [usize; 2],
-    pub rgba: Vec<u8>,
+    pub size: [u32; 2],
+    /// Blue, green, red and alpha, as GPUI draws pictures.
+    pub bgra: Vec<u8>,
 }
 
 pub struct Reply {
@@ -51,8 +55,23 @@ pub fn spawn(cache: PathBuf, wake: impl Fn() + Send + 'static) -> (Sender<Vec<St
 }
 
 fn shrunk(picture: image::DynamicImage) -> Cover {
-    let rgba = picture.into_rgba8();
-    Cover { size: [rgba.width() as usize, rgba.height() as usize], rgba: rgba.into_raw() }
+    let (x, y, width, height) = filling(picture.width(), picture.height());
+    let mut rgba = picture.crop_imm(x, y, width, height).into_rgba8();
+    for pixel in rgba.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Cover { size: [rgba.width(), rgba.height()], bgra: rgba.into_raw() }
+}
+
+/// The part of a picture this big that has a card's shape, from its middle, as
+/// left, top, width and height. GPUI would draw the rest past the card's edges.
+fn filling(width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let wanted = ((height as f32 / COVER_RATIO).round() as u32).max(1);
+    if width > wanted {
+        return ((width - wanted) / 2, 0, wanted, height);
+    }
+    let wanted = ((width as f32 * COVER_RATIO).round() as u32).clamp(1, height.max(1));
+    (0, (height - wanted.min(height)) / 2, width, wanted)
 }
 
 #[cfg(test)]
@@ -69,6 +88,13 @@ mod tests {
         let mut bytes = Vec::new();
         image::RgbaImage::new(width, height).write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
         bytes
+    }
+
+    #[test]
+    fn a_wide_cover_is_cut_at_the_sides_and_a_tall_one_at_the_top_and_bottom() {
+        assert_eq!(filling(200, 145), (50, 0, 100, 145));
+        assert_eq!(filling(100, 245), (0, 50, 100, 145));
+        assert_eq!(filling(100, 145), (0, 0, 100, 145));
     }
 
     #[test]
