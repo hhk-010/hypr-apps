@@ -22,7 +22,7 @@ use gpui::{
 use viewer::bars::{FOOTER_HEIGHT, PADDING, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, ring, status_line};
 use viewer::keys::{Key, LineOutcome};
-use viewer::palette::{ACCENT, BACKGROUND, BAR, BORDER, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, BORDER, EDGE, Fixed, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{Board, Kind, ListKey, due_text};
 use crate::card::{Card, Entered, FIELDS, Field};
@@ -45,6 +45,9 @@ const LIST_ROW: f32 = 26.0;
 const TASK_ROW: f32 = 56.0;
 const INDENT: f32 = 20.0;
 const ROW_PADDING: f32 = 12.0;
+/// Red under every palette: a theme may give problems and the accent, which the
+/// other dates have, one colour.
+const OVERDUE: Fixed = Fixed(0xf4514e);
 /// Above and below the task list, inside the view.
 const LIST_MARGIN: f32 = 6.0;
 
@@ -887,7 +890,7 @@ impl TaskWindow {
             }));
         // Todoist's own words for a repeating date can be long; the title keeps most of the row.
         let due = row.due.as_ref().map(|(due, overdue)| {
-            let colour = if *overdue { PROBLEM.get() } else { ACCENT.get() };
+            let colour = if *overdue { OVERDUE.get() } else { ACCENT.get() };
             div()
                 .flex_none()
                 .max_w(relative(0.4))
