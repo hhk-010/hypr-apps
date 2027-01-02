@@ -105,6 +105,7 @@ pub struct WindowConfig {
     pub max_results: usize,
     pub close_on_focus_loss: bool,
     pub compact: bool,
+    pub animations: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -218,7 +219,14 @@ impl Default for BitwardenConfig {
 
 impl Default for WindowConfig {
     fn default() -> Self {
-        Self { width: 760.0, height: 480.0, max_results: 60, close_on_focus_loss: true, compact: true }
+        Self {
+            width: 760.0,
+            height: 480.0,
+            max_results: 60,
+            close_on_focus_loss: true,
+            compact: true,
+            animations: true,
+        }
     }
 }
 

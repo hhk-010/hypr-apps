@@ -161,6 +161,11 @@ The window is compact by default: a search bar that grows to fit its results.
 Set `compact = false` under `[window]` to have it always open at full height,
 listing your most used apps.
 
+The highlight glides between rows, the first results fade in, and the window
+grows and shrinks with Hyprland's animation for moved windows (`windowsMove`, or
+`windows` without one), so its speed is set in Hyprland's config. Set
+`animations = false` under `[window]` for none of it.
+
 The colours follow the system, read again each time the window opens: Noctalia's
 palette when Noctalia writes it for rLauncher (see [Hyprland](#hyprland)), else the desktop's light or dark preference and accent from GNOME's settings,
 which Noctalia keeps in step. The colours under `[theme]` are the dark look

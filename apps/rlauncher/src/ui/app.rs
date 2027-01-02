@@ -17,6 +17,7 @@ use super::history::HistoryView;
 use super::icon_cache::IconCache;
 use super::launcher::{LauncherView, SearchScope};
 use super::list;
+use super::motion;
 use super::theme::{self, FOOTER_HEIGHT, ROW_HEIGHT, SEARCH_BAR_HEIGHT, Theme};
 use super::widgets;
 use crate::accounts::{Accounts, Reply as AccountReply, Request as AccountRequest};
@@ -92,6 +93,9 @@ struct WindowState {
     idle_since: Option<Instant>,
     /// The size last asked for, so it is asked for once and not every frame.
     size: Option<Vec2>,
+    /// When what is below the bars began to fade in, in egui's time; `None`
+    /// while there is only the bars.
+    below_since: Option<f64>,
 }
 
 /// Enter does the first thing with the selected row, Ctrl+Enter the second,
@@ -188,6 +192,7 @@ impl RLauncherApp {
                 quitting: false,
                 idle_since: None,
                 size: None,
+                below_since: None,
             },
             config: loaded.config,
         };
@@ -199,6 +204,7 @@ impl RLauncherApp {
     fn style_window(&self, ctx: &egui::Context) {
         theme::install_fonts(ctx);
         self.theme.apply(ctx);
+        theme::set_animations(ctx, self.config.window.animations);
         window::style();
         sync_start_at_login(&self.config);
     }
@@ -252,6 +258,8 @@ impl RLauncherApp {
         self.opening += 1;
         self.window.idle_since = None;
         self.window.focus_seen = false;
+        // A window that opens with a list shows it at once.
+        self.window.below_since = Some(f64::NEG_INFINITY);
         self.window.previous = previous_window;
         self.launcher.reset();
         self.history.reset();
@@ -394,6 +402,7 @@ impl RLauncherApp {
             self.launcher.catalog_changed();
         }
         self.apply_theme(ctx);
+        theme::set_animations(ctx, self.config.window.animations);
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -832,6 +841,17 @@ impl RLauncherApp {
         SEARCH_BAR_HEIGHT + shown.response.rect.height()
     }
 
+    /// Lets the first results appear softly under the bars. Later ones replace
+    /// them at once: a fade on every key would only make them harder to read.
+    fn fade_in(&mut self, ui: &mut egui::Ui) {
+        let (now, seconds) = (ui.input(|input| input.time), ui.style().animation_time);
+        let opacity = motion::progress(*self.window.below_since.get_or_insert(now), now, seconds);
+        if opacity < 1.0 {
+            ui.set_opacity(opacity);
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Draws the footer, the view between it and the bars, and the lines that
     /// set the three apart.
     fn show_below_bars(&mut self, ui: &mut egui::Ui, bars_height: f32) {
@@ -900,7 +920,7 @@ impl RLauncherApp {
         if self.window.size != Some(size) {
             self.window.size = Some(size);
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
-            window::resized(self.shape(ctx));
+            window::resized(self.shape(ctx), self.config.window.animations);
             ctx.request_repaint();
         }
     }
@@ -991,7 +1011,10 @@ impl eframe::App for RLauncherApp {
         // A resize arrives a frame after it is asked for; until the window
         // has room for a row and the footer, only the bars are drawn.
         let has_room = ctx.content_rect().height() >= bars_height + ROW_HEIGHT + FOOTER_HEIGHT;
-        if wanted_height > bars_height && has_room {
+        if wanted_height <= bars_height {
+            self.window.below_since = None;
+        } else if has_room {
+            self.fade_in(ui);
             self.show_below_bars(ui, bars_height);
         }
     }

@@ -6,6 +6,7 @@ mod history;
 mod icon_cache;
 mod launcher;
 mod list;
+mod motion;
 mod symbols;
 mod theme;
 mod widgets;

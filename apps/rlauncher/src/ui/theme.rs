@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{self, Color32, FontData, FontFamily, FontId};
 use eframe::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
 
@@ -26,6 +27,9 @@ const HOVER_STRENGTH: f32 = 0.45;
 /// Dividing lines are the border colour, held back so they do not cut the
 /// window into boxes.
 const DIVIDER_STRENGTH: f32 = 0.55;
+
+/// Short enough that fast typing never runs ahead of it.
+const ANIMATION_SECONDS: f32 = 0.1;
 
 /// The system font, so text looks like the rest of the desktop, and its
 /// semibold weight, for the few things that should stand out: the
@@ -122,6 +126,15 @@ impl Theme {
         ctx.set_visuals_of(egui::Theme::Light, visuals.clone());
         ctx.set_visuals_of(egui::Theme::Dark, visuals);
     }
+}
+
+/// Turns the movement inside the window on or off: the highlight, the fade
+/// and egui's scrolling.
+pub fn set_animations(ctx: &egui::Context, on: bool) {
+    ctx.all_styles_mut(|style| {
+        style.animation_time = if on { ANIMATION_SECONDS } else { 0.0 };
+        style.scroll_animation = if on { ScrollAnimation::default() } else { ScrollAnimation::none() };
+    });
 }
 
 /// Puts the system's UI font first, and its semibold weight in a family of

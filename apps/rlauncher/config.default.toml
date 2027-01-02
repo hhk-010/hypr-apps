@@ -58,6 +58,9 @@ height = 480
 # Open as just the search bar and grow to fit the results as you type. When
 # false the window is always its full height and opens on your most used apps.
 compact = true
+# Glide the highlight between rows, fade results in, and grow and shrink the
+# window with Hyprland's own animation for moved windows (windowsMove).
+animations = true
 # Most results listed for one search.
 max_results = 60
 # Close the window when you click or switch away from it.

@@ -9,9 +9,10 @@ use todoist::Task;
 
 use super::icon_cache::{self, IconCache};
 use super::list::Selection;
+use super::motion::Glide;
 use super::symbols::Symbol;
 use super::theme::{ANSWER_ROW_HEIGHT, ROW_HEIGHT, Theme};
-use super::widgets::{self, Picture, Row};
+use super::widgets::{self, Picture, Row, SelectedHighlight};
 use crate::accounts::{self, TaskList, Trouble};
 use crate::item::{Command, Item, ItemKind};
 use crate::keywords::{self, Action, Keyword, List, Scope};
@@ -68,6 +69,7 @@ pub struct LauncherView {
     pub query: String,
     results: Vec<Item>,
     selection: Selection,
+    glide: Glide,
     searcher: Searcher,
     /// The keyword in use: only what it searches is listed.
     keyword: Option<Keyword>,
@@ -406,11 +408,15 @@ impl LauncherView {
         let mut clicked = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let (highlight, mut selected_row) = (SelectedHighlight::begin(ui), None);
             ui.add_space(LIST_GAP);
             for (index, item) in self.results.iter().enumerate() {
                 let is_selected = index == self.selection.index;
                 let visible = widgets::next_row_is_visible(ui, row_height(item.kind));
                 let response = show_item(ui, theme, visible.then_some(&mut *icons), item, is_selected);
+                if is_selected {
+                    selected_row = Some(response.rect);
+                }
                 if is_selected && self.selection.scroll_pending {
                     response.scroll_to_me(None);
                 }
@@ -418,9 +424,12 @@ impl LauncherView {
                     clicked = Some(index);
                 }
             }
+            if let Some(row) = selected_row {
+                highlight.finish(ui, theme, &mut self.glide, row, self.selection.jumped);
+            }
             ui.add_space(LIST_GAP);
         });
-        self.selection.scroll_pending = false;
+        self.selection.drawn();
         self.selection.index = clicked.unwrap_or(self.selection.index);
         clicked.is_some()
     }

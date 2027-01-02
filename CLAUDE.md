@@ -120,6 +120,10 @@ The parts that span several files:
   them again. Hyprland keeps duplicate binds, so each bind's description names its copy (`hotkey::linux::owner`):
   a copy replaces its own earlier binds, leaves keys bound by anything else alone, and one with its own
   `RLAUNCHER_HOME` unbinds on Quit.
+- **Animations** (`window.animations`): `motion.rs` is pure and holds the highlight's glide and the fade of the first
+  results, 0.1 s on the dotfiles' `quick` curve; the window's growing is Hyprland's (`windowsMove`), let through by setting
+  the window's `no_anim` off for a resize and on again to show and hide, so opening stays instant. Hyprland resizes a
+  floating window around its middle, so each resize also moves it back to its corner.
 - **Keywords** (`keywords.rs`) are `[[keywords]]` in the config: a key and a space start one, which
   `LauncherView` keeps beside the query and shows as a chip; Backspace on an empty query leaves it. A keyword
   has a `url` (one site), a `scope` (`Searcher::search_in` over part of the `Catalog`, or `power`, which puts

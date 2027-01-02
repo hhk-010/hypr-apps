@@ -10,9 +10,10 @@ use eframe::egui::{
 
 use super::icon_cache::{self, IconCache};
 use super::list::Selection;
+use super::motion::Glide;
 use super::symbols::Symbol;
 use super::theme::{ROW_HEIGHT, Theme};
-use super::widgets::{self, Picture, Row};
+use super::widgets::{self, Picture, Row, SelectedHighlight};
 use crate::clipboard::formats;
 use crate::clipboard::several::Picked;
 use crate::clipboard::store::{ClipContent, ClipEntry, ClipboardStore};
@@ -125,6 +126,7 @@ pub struct HistoryView {
     /// Indexes into `rows` of the entries that match the query.
     matching: Vec<usize>,
     selection: Selection,
+    glide: Glide,
     /// The ids of the entries picked to be pasted together, in that order.
     picks: Vec<u64>,
     /// Preview pictures by entry id; `None` when the file could not be read.
@@ -142,6 +144,7 @@ impl HistoryView {
             rows: Vec::new(),
             matching: Vec::new(),
             selection: Selection::default(),
+            glide: Glide::default(),
             picks: Vec::new(),
             pictures: HashMap::new(),
             files_exist: None,
@@ -285,6 +288,7 @@ impl HistoryView {
         let (now, mut clicked) = (log::unix_seconds(), None);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let (highlight, mut selected_row) = (SelectedHighlight::begin(ui), None);
             ui.add_space(LIST_TOP_GAP);
             for (position, row) in self.matching.iter().map(|index| &self.rows[*index]).enumerate() {
                 let is_selected = position == self.selection.index;
@@ -295,6 +299,9 @@ impl HistoryView {
                     // Out of sight: only its place is taken, with no icon asked for.
                     ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), egui::Sense::click()).1
                 };
+                if is_selected {
+                    selected_row = Some(response.rect);
+                }
                 if is_selected && self.selection.scroll_pending {
                     response.scroll_to_me(None);
                 }
@@ -302,8 +309,11 @@ impl HistoryView {
                     clicked = Some(position);
                 }
             }
+            if let Some(row) = selected_row {
+                highlight.finish(ui, theme, &mut self.glide, row, self.selection.jumped);
+            }
         });
-        self.selection.scroll_pending = false;
+        self.selection.drawn();
         self.selection.index = clicked.unwrap_or(self.selection.index);
         clicked.is_some()
     }

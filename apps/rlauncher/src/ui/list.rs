@@ -10,12 +10,16 @@ pub struct Selection {
     pub index: usize,
     /// Set when the selection moved by keyboard, so the list scrolls to it.
     pub scroll_pending: bool,
+    /// Set when the list is a new one, so its highlight does not glide there
+    /// from a row of the old one.
+    pub jumped: bool,
 }
 
 impl Selection {
     pub fn reset(&mut self) {
         self.index = 0;
         self.scroll_pending = true;
+        self.jumped = true;
     }
 
     /// Moves by `rows`. One step past either end wraps round to the other;
@@ -32,6 +36,13 @@ impl Selection {
             target => target.clamp(0, last),
         } as usize;
         self.scroll_pending = true;
+    }
+
+    /// Call once the list is drawn: it has scrolled and its highlight is on
+    /// its way.
+    pub fn drawn(&mut self) {
+        self.scroll_pending = false;
+        self.jumped = false;
     }
 
     /// Keeps the selection on a row after the list shrank.
@@ -59,7 +70,7 @@ mod tests {
     use super::*;
 
     fn at(index: usize) -> Selection {
-        Selection { index, scroll_pending: false }
+        Selection { index, ..Selection::default() }
     }
 
     #[test]
@@ -91,6 +102,17 @@ mod tests {
         assert_eq!(selection.index, 0);
         selection.step(-1, 0);
         assert_eq!(selection.index, 0);
+    }
+
+    #[test]
+    fn only_a_new_list_makes_the_highlight_jump() {
+        let mut selection = at(0);
+        selection.step(1, 3);
+        assert!(!selection.jumped);
+        selection.reset();
+        assert!(selection.jumped && selection.scroll_pending);
+        selection.drawn();
+        assert!(!selection.jumped && !selection.scroll_pending);
     }
 
     #[test]

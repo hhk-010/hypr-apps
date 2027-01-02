@@ -2,11 +2,14 @@
 
 use std::sync::Arc;
 
+use eframe::egui::layers::ShapeIdx;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    self, Color32, Context, FontId, Galley, Id, Pos2, Rect, Response, Sense, TextureHandle, Ui, Vec2, pos2, vec2,
+    self, Color32, Context, FontId, Galley, Id, Pos2, Rangef, Rect, Response, Sense, Shape, TextureHandle, Ui, Vec2,
+    pos2, vec2,
 };
 
+use super::motion::Glide;
 use super::symbols::{self, Symbol};
 use super::theme::{
     ANSWER_ROW_HEIGHT, CORNER_RADIUS, ICON_SIZE, KEY_CORNER_RADIUS, KEY_GAP, ROW_HEIGHT, SIDE_PADDING, Theme,
@@ -64,7 +67,9 @@ pub fn row(ui: &mut Ui, theme: &Theme, row: &Row) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    paint_highlight(ui, theme, rect, row.selected, response.hovered() && mouse_is_in_use(ui));
+    if !row.selected && response.hovered() && mouse_is_in_use(ui) {
+        ui.painter().add(highlight(rect, theme.hover));
+    }
     let text_left = paint_picture(ui, theme.muted, rect, &row.picture);
     let text_right = paint_tag_or_keys(ui, theme, rect, row);
     paint_texts(ui, theme, Rect::from_x_y_ranges(text_left..=text_right, rect.y_range()), row);
@@ -78,7 +83,9 @@ pub fn answer_row(ui: &mut Ui, theme: &Theme, row: &Row) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    paint_highlight(ui, theme, rect, row.selected, response.hovered() && mouse_is_in_use(ui));
+    if !row.selected && response.hovered() && mouse_is_in_use(ui) {
+        ui.painter().add(highlight(rect, theme.hover));
+    }
     let text_left = paint_picture(ui, theme.accent, rect, &row.picture);
     let text_right = paint_tag(ui, theme, rect, row.tag);
     paint_answer(ui, theme, Rect::from_x_y_ranges(text_left..=text_right, rect.y_range()), row);
@@ -107,13 +114,40 @@ fn mouse_in_use_id() -> Id {
     Id::unique("mouse-in-use")
 }
 
-fn paint_highlight(ui: &Ui, theme: &Theme, rect: Rect, selected: bool, hovered: bool) {
-    let fill = match (selected, hovered) {
-        (true, _) => theme.surface,
-        (false, true) => theme.hover,
-        (false, false) => return,
-    };
-    ui.painter().rect_filled(rect.shrink2(vec2(ROW_INSET, 1.0)), CORNER_RADIUS, fill);
+fn highlight(row: Rect, fill: Color32) -> Shape {
+    Shape::rect_filled(row.shrink2(vec2(ROW_INSET, 1.0)), CORNER_RADIUS, fill)
+}
+
+/// The selected row's highlight. It is drawn by the list and not by the row,
+/// since on its way from one row to the next it lies across both. Rows only
+/// know their places once they are drawn, and it goes under their text, so
+/// it takes its turn in the drawing before them and is filled in after.
+pub struct SelectedHighlight {
+    turn: ShapeIdx,
+    /// The top of the list's content, which scrolls: the highlight's place is
+    /// counted from there, so that scrolling does not set it gliding.
+    top: f32,
+}
+
+impl SelectedHighlight {
+    /// Call before the first row is drawn.
+    pub fn begin(ui: &Ui) -> Self {
+        Self { turn: ui.painter().add(Shape::Noop), top: ui.min_rect().top() }
+    }
+
+    /// Call after the last row, with the selected one's place.
+    pub fn finish(self, ui: &Ui, theme: &Theme, glide: &mut Glide, row: Rect, jump: bool) {
+        let (now, seconds) = (ui.input(|input| input.time), ui.style().animation_time);
+        // Whole points, as rows are: scrolling leaves tiny differences that
+        // would each look like a new target.
+        let target = Rangef::new((row.top() - self.top).round(), (row.bottom() - self.top).round());
+        let place = glide.towards(target, jump, ui.clip_rect().height(), now, seconds);
+        if place != target {
+            ui.ctx().request_repaint();
+        }
+        let rect = Rect::from_x_y_ranges(row.x_range(), self.top + place.min..=self.top + place.max);
+        ui.painter().set(self.turn, highlight(rect, theme.surface));
+    }
 }
 
 /// Returns the x where the text may start.

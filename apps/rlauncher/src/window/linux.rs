@@ -122,11 +122,13 @@ pub fn bring_forward() {
 }
 
 /// Sizes the window as egui asked. Hyprland decides a floating window's
-/// size, so it is asked too.
-pub fn resized(shape: Shape) {
+/// size, so it is asked too. `animated` lets Hyprland grow or shrink it as it
+/// does other windows; egui has the whole new size to draw in at once, and
+/// Hyprland shows as much of it as fits.
+pub fn resized(shape: Shape, animated: bool) {
     let state = STATE.lock().unwrap();
     let Some(address) = state.address.as_deref().filter(|_| state.shown) else { return };
-    if let Err(problem) = Hyprland::connect().and_then(|hyprland| resize(&hyprland, address, shape)) {
+    if let Err(problem) = Hyprland::connect().and_then(|hyprland| resize(&hyprland, address, shape, animated)) {
         log::warn(format!("resize: {problem:#}"));
     }
 }
@@ -134,9 +136,13 @@ pub fn resized(shape: Shape) {
 /// Hyprland resizes a floating window around its middle, which would move the
 /// search bar up as the list under it grows. So the window goes back to the
 /// corner it had, which is asked for since it may have been dragged.
-fn resize(hyprland: &Hyprland, address: &str, shape: Shape) -> Result<()> {
+fn resize(hyprland: &Hyprland, address: &str, shape: Shape, animated: bool) -> Result<()> {
     let (x, y) = corner_of(&hyprland.json("clients")?, address).context("the window is not mapped")?;
-    hyprland.dispatch_all(&[resize_dispatcher(address, shape), corner_dispatcher(address, x, y)])
+    hyprland.dispatch_all(&[
+        animation_dispatcher(address, animated),
+        resize_dispatcher(address, shape),
+        corner_dispatcher(address, x, y),
+    ])
 }
 
 /// The window's top-left corner. In the middle of an animation it is where
@@ -175,10 +181,13 @@ fn show(hyprland: &Hyprland, state: &State) -> Result<()> {
 fn hide(hyprland: &Hyprland, state: &State) -> Result<()> {
     let Some(address) = state.address.as_deref() else { return Ok(()) };
     let window = window_selector(address);
-    hyprland.dispatch(&format!(
-        "hl.dsp.window.move({{ workspace = {}, follow = false, window = {window} }})",
-        lua_string(HIDING_PLACE)
-    ))
+    hyprland.dispatch_all(&[
+        animation_dispatcher(address, false),
+        format!(
+            "hl.dsp.window.move({{ workspace = {}, follow = false, window = {window} }})",
+            lua_string(HIDING_PLACE)
+        ),
+    ])
 }
 
 /// Where the window opens: the workspace in front on a monitor, all of the
@@ -261,6 +270,7 @@ fn show_dispatchers(address: &str, shape: Shape, monitor: &Monitor) -> Vec<Strin
     let heights = Heights { bar: shape.bar.round() as i32, full: shape.full.round() as i32 };
     let (x, y) = placement(monitor.area, shape.width.round() as i32, heights);
     vec![
+        animation_dispatcher(address, false),
         format!(
             "hl.dsp.window.move({{ workspace = {}, follow = false, window = {window} }})",
             lua_string(&monitor.workspace)
@@ -275,6 +285,14 @@ fn show_dispatchers(address: &str, shape: Shape, monitor: &Monitor) -> Vec<Strin
 fn resize_dispatcher(address: &str, shape: Shape) -> String {
     let (width, height) = (shape.width.round() as i32, shape.height.round() as i32);
     format!("hl.dsp.window.resize({{ x = {width}, y = {height}, window = {} }})", window_selector(address))
+}
+
+/// Switches Hyprland's animations of the window. They are off but for a
+/// resize, or opening would slide it in from where it hides, which is time
+/// spent waiting for a launcher.
+fn animation_dispatcher(address: &str, on: bool) -> String {
+    let value = if on { "0" } else { "1" };
+    format!("hl.dsp.window.set_prop({{ prop = 'no_anim', value = '{value}', window = {} }})", window_selector(address))
 }
 
 fn corner_dispatcher(address: &str, x: i32, y: i32) -> String {
@@ -483,6 +501,7 @@ mod tests {
         assert_eq!(
             show_dispatchers("0xabc", SHAPE, &monitor),
             [
+                format!("hl.dsp.window.set_prop({{ prop = 'no_anim', value = '1', window = {window} }})"),
                 format!("hl.dsp.window.move({{ workspace = '3', follow = false, window = {window} }})"),
                 format!("hl.dsp.window.float({{ action = 'enable', window = {window} }})"),
                 format!("hl.dsp.window.resize({{ x = 760, y = 56, window = {window} }})"),
@@ -497,7 +516,9 @@ mod tests {
         let fake = FakeHyprland::start(|request| match request {
             "j/cursorpos" => r#"{"x": 10, "y": 10}"#.to_owned(),
             "j/monitors" => monitors().to_string(),
-            request if request.starts_with("[[BATCH]]") => ["ok"; 5].join("\n\n\n"),
+            request if request.starts_with("[[BATCH]]") => {
+                vec!["ok"; request.matches("dispatch ").count()].join("\n\n\n")
+            }
             _ => "ok".to_owned(),
         });
         let state = State { address: Some("0xabc".to_owned()), shown: true, shape: Some(SHAPE) };
@@ -505,10 +526,11 @@ mod tests {
         hide(&fake.hyprland, &state).unwrap();
         let requests = fake.requests();
         assert_eq!(requests.len(), 4, "{requests:?}");
-        assert!(requests[2].starts_with("[[BATCH]]dispatch hl.dsp.window.move({ workspace = '3'"), "{}", requests[2]);
+        assert!(requests[2].contains("dispatch hl.dsp.window.move({ workspace = '3'"), "{}", requests[2]);
         assert_eq!(
             requests[3],
-            "dispatch hl.dsp.window.move({ workspace = 'special:rlauncher', follow = false, window = 'address:0xabc' })"
+            "[[BATCH]]dispatch hl.dsp.window.set_prop({ prop = 'no_anim', value = '1', window = 'address:0xabc' });\
+             dispatch hl.dsp.window.move({ workspace = 'special:rlauncher', follow = false, window = 'address:0xabc' })"
         );
     }
 
@@ -516,13 +538,14 @@ mod tests {
     fn a_resize_keeps_the_corner_where_it_is() {
         let fake = FakeHyprland::start(|request| match request {
             "j/clients" => r#"[{"address": "0x1", "at": [0, 0]}, {"address": "0xabc", "at": [580, 422]}]"#.to_owned(),
-            _ => ["ok"; 2].join("\n\n\n"),
+            _ => ["ok"; 3].join("\n\n\n"),
         });
-        resize(&fake.hyprland, "0xabc", Shape { height: 300.0, ..SHAPE }).unwrap();
-        assert!(resize(&fake.hyprland, "0xdef", SHAPE).is_err(), "a window that is gone has no corner");
+        resize(&fake.hyprland, "0xabc", Shape { height: 300.0, ..SHAPE }, true).unwrap();
+        assert!(resize(&fake.hyprland, "0xdef", SHAPE, true).is_err(), "a window that is gone has no corner");
         assert_eq!(
             fake.requests()[1],
-            "[[BATCH]]dispatch hl.dsp.window.resize({ x = 760, y = 300, window = 'address:0xabc' });\
+            "[[BATCH]]dispatch hl.dsp.window.set_prop({ prop = 'no_anim', value = '0', window = 'address:0xabc' });\
+             dispatch hl.dsp.window.resize({ x = 760, y = 300, window = 'address:0xabc' });\
              dispatch hl.dsp.window.move({ x = 580, y = 422, window = 'address:0xabc' })"
         );
     }
