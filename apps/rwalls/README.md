@@ -5,7 +5,7 @@ shows the pictures in the wallpaper folder, the other Wallhaven's search, both
 as a grid of thumbnails with Vim keys. `Enter` on a picture in the folder crops
 it to the focused monitor's size and has Noctalia show it there; on one of
 Wallhaven's it saves the original, neither cut nor scaled, and sets that, so it
-can still be joined with another. `Space` opens a picture large first, with the
+can still be joined with another; `d` saves it without setting it. `Space` opens a picture large first, with the
 crop drawn on it to move and size (for Wallhaven's, once `f` asks for a crop). On an ultrawide monitor it also
 joins two 16:9 pictures into one, and a third tab shows which ones go together.
 `dd` deletes a picture from the folder. It replaces the forked `wallhaven`
@@ -124,6 +124,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `Enter`                                      | Local: crop it for the focused monitor and set it there. Wallhaven: save the original and set it there, scaled by Noctalia. Pairs: join the two and set them there |
 | `Space` or `p`                               | The picture large, with the crop (Wallhaven's opens whole: `f` crops it) |
 | `m`                                          | Join two: the left half, then the right one (`Enter` picks the right one too) |
+| `d`                                          | Wallhaven: save the original without setting it; several can be on their way at once |
 | `dd`                                         | Local: move the picture to the Trash |
 | `u`                                          | Put the picture last deleted back |
 | `/`                                          | Search Wallhaven (`Enter` searches, `Esc` leaves the line) |
@@ -133,7 +134,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, search again, or compare the pictures again |
-| `q`                                          | Quit; while a wallpaper is being set or a picture deleted, once it is done, or not if it fails (pressed again, at once) |
+| `q`                                          | Quit; while a wallpaper is being set or saved or a picture deleted, once it is done, or not if it fails (pressed again, at once) |
 | `Esc`                                        | Clear the message under the grid (what was done goes by itself once the cursor moves), then forget the left half, or quit as `q` does when there is none (after a count, `g` or `d`, only drop it) |
 
 In the preview:
@@ -141,6 +142,7 @@ In the preview:
 | Keys                             | Action |
 | -------------------------------- | ------ |
 | `Enter`                          | Set it: the crop on the focused monitor, or the whole picture on every monitor |
+| `d`                              | Wallhaven: save the original without setting it |
 | `h` `j` `k` `l`, the arrows      | Move the crop |
 | `+` or `=`, `-`                  | Grow or shrink the crop, about its middle |
 | `r`                              | The crop back as it started |
@@ -161,12 +163,14 @@ just brought from Wallhaven is at the top. `c` and `C` show one folder at a
 time, named in the status line; pictures in no folder show only among all. Wallhaven's tab shows a page
 of 24 with each one's size, and a mark on any that is not SFW, yellow for
 sketchy and red for NSFW. The tile of the picture the focused monitor shows, or
-of a crop of it, says **on screen**.
+of a crop of it, says **on screen**; one of Wallhaven's whose original is in the
+wallpaper folder says **saved**, and setting or cropping it uses that file
+rather than fetching it again.
 
 The status line is laid out as rLibrary's: blocks for the tab, the folder or
 the categories, and the sorting; then the picture under the cursor with its
-labels, each in a colour of its own, and its size; at the right the search, the
-page and the place in it. In the preview the second block
+labels, each in a colour of its own, and its size; at the right the search, what
+is being saved, the page and the place in it. In the preview the second block
 says what `Enter` would set: **Crop**, **Whole** or **Joined**. A window
 narrower than 640 pixels keeps only the tab's block.
 

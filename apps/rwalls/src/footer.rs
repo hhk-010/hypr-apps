@@ -28,6 +28,9 @@ pub enum Context {
     Paging,
 }
 
+/// In the preview only for one of Wallhaven's: the window takes it out for a file.
+pub const DOWNLOAD: Hint = ("d", "download");
+
 pub fn hints(context: Context) -> Vec<Hint> {
     match context {
         Context::Local => vec![
@@ -46,7 +49,8 @@ pub fn hints(context: Context) -> Vec<Hint> {
         ],
         Context::Wallhaven => vec![
             ("h j k l", "move"),
-            ("Enter", "save the original, set"),
+            ("Enter", "set"),
+            ("d", "download"),
             ("Space", "preview and crop"),
             ("/", "search"),
             ("n N", "page"),
@@ -82,6 +86,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
         Context::Empty => vec![("Tab", "switch"), ("/", "search Wallhaven"), ("r", "reload"), ("q", "quit")],
         Context::Fitting => vec![
             ("Enter", "set on this monitor"),
+            DOWNLOAD,
             ("h j k l", "move the crop"),
             ("+ -", "size"),
             ("r", "reset"),
@@ -91,6 +96,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
         ],
         Context::Whole => vec![
             ("Enter", "set on every monitor"),
+            DOWNLOAD,
             ("f", "crop to this monitor"),
             ("n N", "next, previous"),
             ("Esc", "back"),

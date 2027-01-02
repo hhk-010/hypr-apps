@@ -237,6 +237,8 @@ pub struct WallWindow {
     /// The picture that came back from the Trash, for the cursor once it is listed.
     came_back: Option<PathBuf>,
     progress: Option<(String, f32)>,
+    /// The Wallhaven wallpapers being saved without being set, by id.
+    downloading: Vec<String>,
     message: Option<Message>,
     columns: usize,
     rows_on_screen: usize,
@@ -336,6 +338,7 @@ impl WallWindow {
             trashing: 0,
             came_back: None,
             progress: None,
+            downloading: Vec::new(),
             message: config_problem.map(Message::Problem),
             columns: 4,
             rows_on_screen: 3,
@@ -558,6 +561,16 @@ impl WallWindow {
                     Err(problem) => self.message = Some(Message::Problem(problem)),
                 }
             }
+            Reply::Downloaded { id, saved } => {
+                self.downloading.retain(|one| *one != id);
+                self.progress.take_if(|(of, _)| *of == id);
+                self.quit_if_done(saved.is_ok(), window);
+                self.message = Some(match saved {
+                    Ok(path) => Message::Note(format!("Saved: {}", file_name(&path))),
+                    Err(problem) => Message::Problem(problem),
+                });
+                self.send(Request::ListLocal);
+            }
             Reply::Deleted(result) => {
                 self.trashing = self.trashing.saturating_sub(1);
                 self.quit_if_done(result.is_ok(), window);
@@ -584,9 +597,9 @@ impl WallWindow {
     }
 
     /// What closing the window would cut short, since it ends the program: a
-    /// wallpaper half set, or a picture half deleted.
+    /// wallpaper half set or half saved, or a picture half deleted.
     fn busy(&self) -> bool {
-        self.applying.is_some() || self.trashing > 0
+        self.applying.is_some() || self.trashing > 0 || !self.downloading.is_empty()
     }
 
     /// Closes as `q` asked, once nothing is left to finish; what failed keeps
@@ -746,7 +759,7 @@ impl WallWindow {
                 Input::Paste => Vec::new(),
             };
             for key in keys {
-                if let Some(action) = self.keys.press(key) {
+                if let Some(action) = self.keys.press(key, self.tab == Tab::Wallhaven) {
                     self.act(action, window, cx);
                 }
             }
@@ -819,6 +832,11 @@ impl WallWindow {
             Action::Apply => self.apply_selected(),
             Action::Join => self.join_selected(window, cx),
             Action::Delete => self.delete_selected(),
+            Action::Download => {
+                if let Some(Tile { picked: Picked::Wallhaven(wallpaper), .. }) = self.tile_at(self.tab, cursor) {
+                    self.download(wallpaper);
+                }
+            }
             Action::Undo => {
                 self.trashing += 1;
                 self.give(Job::Undelete);
@@ -919,12 +937,39 @@ impl WallWindow {
         self.message.take_if(|message| matches!(message, Message::Note(_)));
     }
 
+    /// `d`: saves one of Wallhaven's without setting it. Several can be on their way at once.
+    fn download(&mut self, wallpaper: Wallpaper) {
+        if self.downloading.contains(&wallpaper.id) {
+            return;
+        }
+        if self.is_saved(&wallpaper) {
+            self.message = Some(Message::Note(format!("Already saved: {}", wallpaper.file_stem())));
+            return;
+        }
+        self.message = None;
+        self.downloading.push(wallpaper.id.clone());
+        self.give(Job::Download(wallpaper));
+    }
+
+    /// Whether a Wallhaven wallpaper's original is in the wallpaper folder, or a folder in it.
+    fn is_saved(&self, wallpaper: &Wallpaper) -> bool {
+        let stem = wallpaper.file_stem();
+        self.listed.iter().any(|picture| picture.path.file_stem().is_some_and(|name| name == stem.as_str()))
+    }
+
     /// What a tile's badge says, and the status line with it.
     fn label_of(&self, tile: &Tile) -> Option<Label> {
         if self.mark.as_ref().is_some_and(|mark| mark.key == tile.key) {
             return Some(Label::LeftHalf);
         }
-        tile.showing.then_some(Label::OnScreen)
+        if tile.showing {
+            return Some(Label::OnScreen);
+        }
+        let Picked::Wallhaven(wallpaper) = &tile.picked else { return None };
+        if self.downloading.contains(&wallpaper.id) {
+            return Some(Label::Saving);
+        }
+        self.is_saved(wallpaper).then_some(Label::Saved)
     }
 
     /// `dd`: moves the picture to the Trash. It leaves the grid at once, so a
@@ -1052,6 +1097,12 @@ impl WallWindow {
                 self.apply(picked, name, |monitor| {
                     if fit { monitor.map(|monitor| Fit::Crop(crop, monitor)) } else { Some(Fit::Everywhere) }
                 });
+            }
+            PreviewAction::Download => {
+                if let Picked::Wallhaven(wallpaper) = &open.picked {
+                    let wallpaper = wallpaper.clone();
+                    self.download(wallpaper);
+                }
             }
             PreviewAction::MoveCrop(dx, dy) if fitting => {
                 let (size, screen) = (size.unwrap_or((1, 1)), screen.unwrap_or((1, 1)));
@@ -1453,6 +1504,11 @@ impl WallWindow {
         if self.tab == Tab::Wallhaven && !self.search.words.is_empty() && self.line.is_none() {
             right.push((format!("“{}”", self.search.words), ACCENT.get()));
         }
+        if !self.downloading.is_empty() {
+            let share = self.progress.as_ref().filter(|(id, _)| self.downloading.contains(id));
+            let share = share.map(|(_, share)| format!(" {:.0}%", share * 100.0)).unwrap_or_default();
+            right.push((format!("saving {}…{share}", self.downloading.len()), Label::Saving.colour()));
+        }
         if self.searching {
             right.push(("searching…".to_owned(), ACCENT.get()));
         }
@@ -1484,10 +1540,15 @@ impl WallWindow {
         let then = if self.quitting { ", then closing: q again closes now" } else { "" };
         if let Some(name) = &self.applying {
             let share = match &self.progress {
-                Some((_, share)) if *share < 1.0 => format!(" {:.0}%", share * 100.0),
+                Some((id, share)) if *share < 1.0 && !self.downloading.contains(id) => {
+                    format!(" {:.0}%", share * 100.0)
+                }
                 _ => String::new(),
             };
             return Left::Said(format!("Setting {name}…{share}{then}"), ACCENT.get());
+        }
+        if self.quitting && !self.downloading.is_empty() {
+            return Left::Said(format!("Saving…{then}"), ACCENT.get());
         }
         match &self.message {
             Some(Message::Note(text)) => return Left::Said(text.clone(), status::green()),
@@ -1520,7 +1581,7 @@ impl WallWindow {
             (true, Some(monitor)) => format!("Fit to {}: Enter crops and sets it there", monitor.name),
             (true, None) => "No monitor from Hyprland to fit to".to_owned(),
             (false, _) if matches!(open.picked, Picked::Wallhaven(_)) => {
-                "The original: Enter saves it and sets it on every monitor, f crops it".to_owned()
+                "The original: Enter sets it on every monitor, d only saves it, f crops it".to_owned()
             }
             (false, _) => "The whole picture, on every monitor".to_owned(),
         };
@@ -1638,6 +1699,10 @@ impl Render for WallWindow {
         let mut hints = footer::hints(self.hints(count));
         if self.wide().is_none() {
             hints.retain(|(key, _)| *key != "m");
+        }
+        let wallhavens = self.preview.as_ref().is_some_and(|open| matches!(open.picked, Picked::Wallhaven(_)));
+        if self.preview.is_some() && !wallhavens {
+            hints.retain(|hint| *hint != footer::DOWNLOAD);
         }
         div()
             .track_focus(&self.focus)

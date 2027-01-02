@@ -24,6 +24,8 @@ const ROOM_FOR_BLOCKS: f32 = 640.0;
 pub enum Label {
     LeftHalf,
     OnScreen,
+    Saving,
+    Saved,
 }
 
 impl Label {
@@ -31,6 +33,8 @@ impl Label {
         match self {
             Label::LeftHalf => "left half",
             Label::OnScreen => "on screen",
+            Label::Saving => "saving…",
+            Label::Saved => "saved",
         }
     }
 
@@ -38,6 +42,8 @@ impl Label {
         match self {
             Label::LeftHalf => yellow(),
             Label::OnScreen => ACCENT.get(),
+            Label::Saving => cyan(),
+            Label::Saved => green(),
         }
     }
 }
@@ -162,7 +168,7 @@ mod tests {
 
     #[test]
     fn every_label_and_every_category_has_a_colour_of_its_own() {
-        let labels = [Label::LeftHalf, Label::OnScreen];
+        let labels = [Label::LeftHalf, Label::OnScreen, Label::Saving, Label::Saved];
         assert_eq!(labels.map(Label::colour).into_iter().collect::<HashSet<_>>().len(), labels.len());
         let sets = [[true, false, false], [false, true, false], [false, false, true], [true, true, true]];
         assert_eq!(sets.map(categories_colour).into_iter().collect::<HashSet<_>>().len(), sets.len());

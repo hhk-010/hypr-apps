@@ -45,6 +45,8 @@ pub enum Action {
     Join,
     /// `dd`: this picture goes to the Trash.
     Delete,
+    /// `d` on Wallhaven's tab, where nothing can be deleted: save it without setting it.
+    Download,
     /// `u`: the picture last deleted comes back.
     Undo,
     Reload,
@@ -57,6 +59,8 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewAction {
     Apply,
+    /// `d`: save Wallhaven's original without setting it.
+    Download,
     /// The crop on screen one step across and down.
     MoveCrop(i32, i32),
     /// Bigger by steps, or smaller when negative.
@@ -84,7 +88,12 @@ impl Default for Keys {
 }
 
 impl Keys {
-    pub fn press(&mut self, key: Key) -> Option<Action> {
+    /// Takes in `key`. With `downloads`, on Wallhaven's tab, `d` acts at once rather than waiting for a second one.
+    pub fn press(&mut self, key: Key, downloads: bool) -> Option<Action> {
+        if downloads && key == Key::Char('d') && self.0.prefix().is_none() {
+            self.forget();
+            return Some(Action::Download);
+        }
         let press = self.0.press(key)?;
         // A list's moves go by rows here, as the grid's rows are its lines.
         if let Some(motion) = press.list_motion() {
@@ -139,6 +148,7 @@ impl Keys {
 pub fn preview_press(key: Key) -> Option<PreviewAction> {
     let action = match key {
         Key::Enter => PreviewAction::Apply,
+        Key::Char('d') => PreviewAction::Download,
         Key::Char('h') | Key::Left => PreviewAction::MoveCrop(-1, 0),
         Key::Char('l') | Key::Right => PreviewAction::MoveCrop(1, 0),
         Key::Char('k') | Key::Up => PreviewAction::MoveCrop(0, -1),
@@ -163,7 +173,7 @@ mod tests {
 
     fn actions(text: &str) -> Vec<Action> {
         let mut keys = Keys::default();
-        text.chars().filter_map(|character| keys.press(Key::Char(character))).collect()
+        text.chars().filter_map(|character| keys.press(Key::Char(character), false)).collect()
     }
 
     #[test]
@@ -194,9 +204,9 @@ mod tests {
             ]
         );
         let mut keys = Keys::default();
-        assert_eq!(keys.press(Key::Enter), Some(Action::Apply));
-        assert_eq!(keys.press(Key::Ctrl('d')), Some(Action::HalfPage(1)));
-        assert_eq!(keys.press(Key::Ctrl('u')), Some(Action::HalfPage(-1)));
+        assert_eq!(keys.press(Key::Enter, false), Some(Action::Apply));
+        assert_eq!(keys.press(Key::Ctrl('d'), false), Some(Action::HalfPage(1)));
+        assert_eq!(keys.press(Key::Ctrl('u'), false), Some(Action::HalfPage(-1)));
     }
 
     #[test]
@@ -204,16 +214,27 @@ mod tests {
         assert_eq!(actions("ddu"), [Action::Delete, Action::Undo]);
         assert_eq!(actions("djdgd"), [], "d and another key does nothing");
         let mut keys = Keys::default();
-        assert_eq!((keys.press(Key::Char('d')), keys.waiting()), (None, "d".to_owned()));
-        assert_eq!((keys.press(Key::Escape), keys.waiting()), (None, String::new()));
-        assert_eq!(keys.press(Key::Ctrl('u')), Some(Action::HalfPage(-1)));
+        assert_eq!((keys.press(Key::Char('d'), false), keys.waiting()), (None, "d".to_owned()));
+        assert_eq!((keys.press(Key::Escape, false), keys.waiting()), (None, String::new()));
+        assert_eq!(keys.press(Key::Ctrl('u'), false), Some(Action::HalfPage(-1)));
+    }
+
+    #[test]
+    fn on_wallhavens_tab_one_d_downloads_and_g_still_waits() {
+        let mut keys = Keys::default();
+        let mut press = |letter| keys.press(Key::Char(letter), true);
+        assert_eq!((press('d'), press('d')), (Some(Action::Download), Some(Action::Download)));
+        assert_eq!((press('3'), press('d'), press('l')), (None, Some(Action::Download), Some(Action::Move(1))));
+        assert_eq!((press('g'), press('d')), (None, None), "g and another key does nothing");
+        assert_eq!((press('g'), press('g')), (None, Some(Action::First)));
+        assert_eq!(preview_press(Key::Char('d')), Some(PreviewAction::Download));
     }
 
     #[test]
     fn escape_goes_back_and_q_quits() {
         let mut keys = Keys::default();
-        assert_eq!(keys.press(Key::Escape), Some(Action::Back));
-        assert_eq!(keys.press(Key::Char('q')), Some(Action::Quit));
+        assert_eq!(keys.press(Key::Escape, false), Some(Action::Back));
+        assert_eq!(keys.press(Key::Char('q'), false), Some(Action::Quit));
     }
 
     #[test]

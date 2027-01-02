@@ -134,6 +134,8 @@ pub enum Job {
         /// Every monitor's name, so a fitted copy another still shows is kept.
         monitors: Vec<String>,
     },
+    /// Saves this Wallhaven wallpaper's original, and sets nothing.
+    Download(Wallpaper),
     /// The preview of this Wallhaven wallpaper closed: its full picture goes.
     Discard(String),
     /// Moves this picture to the Trash, unless one of the monitors shows it.
@@ -183,6 +185,11 @@ pub enum Reply {
         preview: Result<Preview, String>,
     },
     Applied(Result<Applied, String>),
+    /// The Wallhaven wallpaper with this id is saved here.
+    Downloaded {
+        id: String,
+        saved: Result<PathBuf, String>,
+    },
     /// The picture that went to the Trash.
     Deleted(Result<PathBuf, String>),
     /// The picture that came back from it.
@@ -339,7 +346,9 @@ impl Pictures {
                     !matches!(job, Job::Preview { .. }) || at - 1 == last
                 });
             }
-            let job = waiting.remove(0);
+            // Several can be downloading while the grid is browsed: what the window waits for goes first.
+            let next = waiting.iter().position(|job| !matches!(job, Job::Download(_))).unwrap_or(0);
+            let job = waiting.remove(next);
             let progress = |id: &str, share| _ = answer(Reply::Progress { id: id.to_owned(), share });
             let reply = match job {
                 Job::Preview { generation, picked } => {
@@ -356,6 +365,10 @@ impl Pictures {
                     Reply::Previewed { generation, preview }
                 }
                 Job::Apply { picked, fit, monitors } => Reply::Applied(self.apply(&picked, fit, &monitors, &progress)),
+                Job::Download(wallpaper) => {
+                    let saved = self.save(&wallpaper, &progress);
+                    Reply::Downloaded { id: wallpaper.id, saved }
+                }
                 Job::Discard(id) => {
                     self.discard(&id);
                     continue;
@@ -386,7 +399,12 @@ impl Pictures {
         self.full.join(format!("{}.{}", wallpaper.id, wallpaper.extension()))
     }
 
-    /// The file of one picture, fetched first if it is on Wallhaven.
+    /// Where a Wallhaven picture's original is saved.
+    fn saved_path(&self, wallpaper: &Wallpaper) -> PathBuf {
+        self.wallhaven.join(format!("{}.{}", wallpaper.file_stem(), wallpaper.extension()))
+    }
+
+    /// The file of one picture, fetched first if it is on Wallhaven and not saved yet.
     fn file_of(
         &self,
         picked: &Picked,
@@ -396,6 +414,10 @@ impl Pictures {
         match picked {
             Picked::File(path) => Ok(path.clone()),
             Picked::Wallhaven(wallpaper) => {
+                let saved = self.saved_path(wallpaper);
+                if saved.exists() {
+                    return Ok(saved);
+                }
                 let path = self.full_path(wallpaper);
                 if !path.exists() {
                     let told = |share| progress(&wallpaper.id, share);
@@ -535,7 +557,8 @@ impl Pictures {
             let path = folder.join(crop::fitted_name(&stem, rect, screen, extension));
             save_whole(&fitted, &path, extension)?;
             self.show(&monitor.name, &path, monitors)?;
-            if let Picked::Wallhaven(_) = picked {
+            // Only the cache's copy: an original that was saved stays.
+            if file.starts_with(&self.full) {
                 let _ = fs::remove_file(&file);
             }
             let mut keep = vec![path.clone()];
@@ -572,9 +595,18 @@ impl Pictures {
         }
     }
 
+    /// Fetches a Wallhaven picture's original into its wallpaper folder, unless it is there already.
+    pub fn save(&self, wallpaper: &Wallpaper, progress: &dyn Fn(&str, f32)) -> Result<PathBuf, String> {
+        let file = self.file_of(&Picked::Wallhaven(wallpaper.clone()), progress, &|| false)?;
+        self.keep(&file, wallpaper)
+    }
+
     /// Moves a Wallhaven picture from the cache into its wallpaper folder, whole.
     fn keep(&self, file: &Path, wallpaper: &Wallpaper) -> Result<PathBuf, String> {
-        let path = self.wallhaven.join(format!("{}.{}", wallpaper.file_stem(), wallpaper.extension()));
+        let path = self.saved_path(wallpaper);
+        if file == path {
+            return Ok(path);
+        }
         fs::create_dir_all(&self.wallhaven).map_err(|error| format!("Could not make the folder: {error}"))?;
         move_file(file, &path)?;
         Ok(path)
@@ -972,6 +1004,32 @@ mod tests {
         assert_eq!(files_in(&folder), ["wallhaven-94x38z.jpg"]);
         let log = fs::read_to_string(&place.log).unwrap();
         assert_eq!(log, format!("msg wallpaper-set DP-1 {}\n", applied.path.display()));
+    }
+
+    #[test]
+    fn a_download_saves_the_original_sets_nothing_and_is_used_from_then_on() {
+        let place = place("");
+        let folder = place.root.join("Wallpapers/wallhaven");
+        let (_, progress) = recorder();
+        let server = PictureServer::start(jpeg(64, 48));
+        let wallpaper = wallpaper(&server.address);
+        let saved = place.pictures.save(&wallpaper, &progress).unwrap();
+        assert_eq!(saved, folder.join("wallhaven-94x38z.jpg"));
+        assert_eq!(fs::read(&saved).unwrap(), jpeg(64, 48));
+        assert!(files_in(&place.root.join("cache/full")).is_empty());
+        assert!(!place.log.exists(), "Noctalia was not asked to show it");
+
+        // Nothing answers any more, so these only work from the saved original.
+        drop(server);
+        let gone = Wallpaper { path: "http://127.0.0.1:1/wallhaven-94x38z.jpg".to_owned(), ..wallpaper };
+        assert_eq!(place.pictures.save(&gone, &progress).unwrap(), saved);
+        let picked = Picked::Wallhaven(gone);
+        let fit = Fit::Crop(Crop::default(), screen(32, 18));
+        place.pictures.apply(&picked, fit, &["DP-1".to_owned()], &progress).unwrap();
+        let fitted = "wallhaven-94x38z-fit-32x18-16-15-32x18.jpg";
+        assert_eq!(files_in(&folder), [fitted, "wallhaven-94x38z.jpg"], "cropping it leaves the original");
+        let whole = place.pictures.apply(&picked, Fit::Whole(screen(32, 18)), &["DP-1".to_owned()], &progress);
+        assert_eq!(whole.unwrap().path, saved);
     }
 
     fn pair(left: Picked, right: Picked, size: Size) -> Picked {
