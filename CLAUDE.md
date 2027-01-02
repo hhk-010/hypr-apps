@@ -203,7 +203,7 @@ The parts that span several files:
 
 - **Drawn with GPUI** (Zed's UI framework, gpui 0.3), the first app here not on egui, as a try of it. `app.rs`'s
   `TaskWindow` is a GPUI entity whose `render` builds the view from its state each frame; the task list is a
-  `uniform_list` of 48-pixel rows. The platform comes from `gpui_platform_linux` (Wayland only), named directly, because `gpui_platform` also pulls in its web platform,
+  `uniform_list` of 56-pixel rows. The platform comes from `gpui_platform_linux` (Wayland only), named directly, because `gpui_platform` also pulls in its web platform,
   whose pinned `unicode-properties` clashes with egui's in the one lockfile. It takes only `viewer`'s egui-free
   parts (`default-features = false`).
 - **One thread does every network call** (`worker.rs`), as rPDF's document thread: the window sends `Request`s

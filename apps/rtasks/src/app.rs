@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FocusHandle, KeyDownEvent, Keystroke, Rgba, ScrollStrategy, Stateful,
-    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
+    AnyElement, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Keystroke, Rgba, ScrollStrategy,
+    Stateful, UniformListScrollHandle, Window, div, px, relative, rgb, uniform_list,
 };
 use viewer::bars::{FOOTER_HEIGHT, PADDING, STATUS_HEIGHT};
 use viewer::gpui::{Status, faded, hint_row, note, ring, status_line};
 use viewer::keys::{Key, LineOutcome};
-use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
+use viewer::palette::{ACCENT, BACKGROUND, BAR, BORDER, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
 use crate::board::{Board, Kind, ListKey, due_text};
 use crate::card::{Card, Entered, FIELDS, Field};
@@ -42,7 +42,7 @@ const STALE: Duration = Duration::from_secs(60);
 const SIDEBAR_FROM_WIDTH: f32 = 560.0;
 const SIDEBAR_WIDTH: f32 = 220.0;
 const LIST_ROW: f32 = 26.0;
-const TASK_ROW: f32 = 48.0;
+const TASK_ROW: f32 = 56.0;
 const INDENT: f32 = 20.0;
 const ROW_PADDING: f32 = 12.0;
 /// Above and below the task list, inside the view.
@@ -869,8 +869,9 @@ impl TaskWindow {
         .py(px(LIST_MARGIN))
     }
 
-    /// One task: the circle that ticks it off, its title, and under them when
-    /// it is due, its labels and where it is.
+    /// One task: the circle that ticks it off, its title and, at the right edge
+    /// so the dates read as a column, when it is due; under them its labels,
+    /// its person and where it is. A faint line parts it from the next.
     fn task_row(&self, index: usize, row: &Shown, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = index == self.cursor;
         let done = self.changes.is_ticked(&row.task.id);
@@ -884,11 +885,18 @@ impl TaskWindow {
                 this.act(Action::Done, &shown, window);
                 cx.notify();
             }));
-        let mut second = div().flex().flex_row().items_center().gap(px(12.0)).pl(px(26.0)).overflow_hidden();
-        if let Some((due, overdue)) = &row.due {
+        // Todoist's own words for a repeating date can be long; the title keeps most of the row.
+        let due = row.due.as_ref().map(|(due, overdue)| {
             let colour = if *overdue { PROBLEM.get() } else { ACCENT.get() };
-            second = second.child(div().flex_none().text_color(rgb(colour)).child(due.clone()));
-        }
+            div()
+                .flex_none()
+                .max_w(relative(0.4))
+                .truncate()
+                .text_size(px(13.0))
+                .text_color(rgb(colour))
+                .child(due.clone())
+        });
+        let mut second = div().flex().flex_row().items_center().gap(px(12.0)).pl(px(26.0)).overflow_hidden();
         for label in &row.task.labels {
             let colour =
                 self.board.list(&ListKey { kind: Kind::Label, id: label.clone() }).and_then(|list| list.colour);
@@ -910,10 +918,8 @@ impl TaskWindow {
             second =
                 second.child(div().flex_1().min_w_0().truncate().text_color(rgb(MUTED.get())).child(row.place.clone()));
         }
-        div()
-            .id(("task", index))
-            .h(px(TASK_ROW))
-            .w_full()
+        let task = div()
+            .size_full()
             .flex()
             .flex_col()
             .justify_center()
@@ -931,9 +937,26 @@ impl TaskWindow {
                     .items_center()
                     .gap(px(11.0))
                     .child(circle)
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(14.5)).child(row.task.content.clone())),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(row.task.content.clone()),
+                    )
+                    .children(due),
             )
-            .child(second.text_size(px(11.5)))
+            .child(second.text_size(px(12.5)));
+        div()
+            .id(("task", index))
+            .h(px(TASK_ROW))
+            .w_full()
+            .py(px(2.0))
+            .border_b_1()
+            .border_color(faded(BORDER.get(), 0.4))
+            .child(task)
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 this.cursor = index;
                 if event.click_count() >= 2

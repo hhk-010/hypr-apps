@@ -184,8 +184,8 @@ ticks it off, and a double click opens it in Todoist.
 ## What a task shows
 
 Each task shows its circle in its priority's colour (p1 red, p2 orange, p3
-blue), its name, and under it the due date, its labels, the person it is
-assigned to and where it sits. The
+blue), its name and, at the right edge, the due date; under them its labels,
+the person it is assigned to and where it sits. The
 due date reads `Today` or `Tomorrow`, with the time if it has one, or Todoist's
 own words (`23 Dec`, `every sunday`), with `↻` when it repeats and in red when
 overdue. In a project, subtasks sit indented under their parent and the place
