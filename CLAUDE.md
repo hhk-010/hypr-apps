@@ -320,6 +320,9 @@ every network call and process on a thread. A later start of any of the three ha
 through `resident::popup`, as rTasks' does, and the `Resident` it returns is held while the window is open. Their real windows are tested as rTasks' are: a headless sway of the
 test's own, Mesa's lavapipe for Vulkan, `grim` and one `wtype` per batch of keys.
 
+rPDF, rView, rLibrary and rLauncher stay on egui: it is lighter and suits drawing pages and pictures, rLauncher has the most
+window workarounds, and moving any of them would rewrite its window for looks alone.
+
 - **rServers** (`apps/rservers`): `crates/servers`, shared with rRemote, asks every server rule for rule as the dotfiles' `servers.py` (Tailscale's
   CLI, Jellyfin and its clients, Moonshine's game-stream port and its system unit, Gluetun's control server,
   qBittorrent's web API, `/ping` and the queues of Sonarr and Radarr, whose API keys come from their `config.xml`).
