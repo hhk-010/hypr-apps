@@ -41,14 +41,19 @@ const STALE: Duration = Duration::from_secs(60);
 /// Below this width the lists down the side give their room to the tasks.
 const SIDEBAR_FROM_WIDTH: f32 = 560.0;
 const SIDEBAR_WIDTH: f32 = 220.0;
-const LIST_ROW: f32 = 26.0;
+const LIST_ROW: f32 = 32.0;
+/// The names of lists and tasks, and a task's parts in its card: one size on
+/// both sides, so they read as one page.
+const NAME_SIZE: f32 = 15.0;
+/// What stands beside or under a name: headings, counts, dates, labels, places.
+const DETAIL_SIZE: f32 = 12.5;
 const TASK_ROW: f32 = 56.0;
 const INDENT: f32 = 20.0;
 const ROW_PADDING: f32 = 12.0;
 /// Red under every palette: a theme may give problems and the accent, which the
 /// other dates have, one colour.
 const OVERDUE: Fixed = Fixed(0xf4514e);
-/// Above and below the task list, inside the view.
+/// Above and below the lists and the tasks, so their first rows line up.
 const LIST_MARGIN: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -782,7 +787,7 @@ impl TaskWindow {
             .flex()
             .flex_col()
             .px(px(6.0))
-            .py(px(8.0))
+            .py(px(LIST_MARGIN))
             .bg(rgb(BAR.get()))
             .border_r_1()
             .border_color(rgb(EDGE.get()));
@@ -799,12 +804,12 @@ impl TaskWindow {
                 column = column.child(
                     div()
                         .flex_none()
-                        .h(px(18.0))
-                        .mt(px(10.0))
+                        .h(px(22.0))
+                        .mt(px(12.0))
                         .pl(px(8.0))
                         .flex()
                         .items_center()
-                        .text_size(px(11.0))
+                        .text_size(px(DETAIL_SIZE))
                         .text_color(rgb(MUTED.get()))
                         .child(heading),
                 );
@@ -813,7 +818,7 @@ impl TaskWindow {
             let is_active = active == Some(&list.key);
             let colour = list.colour.map_or(rgb(ACCENT.get()), colour_of);
             let mark = match list.key.kind {
-                Kind::Label => div().text_size(px(13.0)).text_color(colour).child("@"),
+                Kind::Label => div().text_size(px(NAME_SIZE)).text_color(colour).child("@"),
                 Kind::Filter => ring(div().size(px(9.0)).rounded_full(), colour),
                 _ => div().size(px(8.0)).rounded_full().bg(colour),
             };
@@ -835,7 +840,14 @@ impl TaskWindow {
                     .rounded(px(6.0))
                     .when(is_active, |row| row.bg(rgb(SELECTED.get())))
                     .when(!is_active, |row| row.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
-                    .child(div().flex_none().w(px(12.0)).text_size(px(11.0)).text_color(rgb(MUTED.get())).child(number))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(15.0))
+                            .text_size(px(DETAIL_SIZE))
+                            .text_color(rgb(MUTED.get()))
+                            .child(number),
+                    )
                     .child(div().flex_none().w(px(16.0)).flex().justify_center().child(mark))
                     .child(
                         div()
@@ -843,11 +855,19 @@ impl TaskWindow {
                             .min_w_0()
                             .ml(px(6.0))
                             .truncate()
-                            .text_size(px(13.5))
+                            .text_size(px(NAME_SIZE))
+                            .when(is_active, |name| name.font_weight(FontWeight::MEDIUM))
                             .text_color(name_colour)
                             .child(list.name.clone()),
                     )
-                    .child(div().flex_none().ml(px(8.0)).text_size(px(12.0)).text_color(rgb(MUTED.get())).child(count))
+                    .child(
+                        div()
+                            .flex_none()
+                            .ml(px(8.0))
+                            .text_size(px(DETAIL_SIZE))
+                            .text_color(rgb(MUTED.get()))
+                            .child(count),
+                    )
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.select_list(index);
                         cx.notify();
@@ -895,7 +915,7 @@ impl TaskWindow {
                 .flex_none()
                 .max_w(relative(0.4))
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(DETAIL_SIZE))
                 .text_color(rgb(colour))
                 .child(due.clone())
         });
@@ -945,13 +965,13 @@ impl TaskWindow {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(15.0))
+                            .text_size(px(NAME_SIZE))
                             .font_weight(FontWeight::MEDIUM)
                             .child(row.task.content.clone()),
                     )
                     .children(due),
             )
-            .child(second.text_size(px(12.5)));
+            .child(second.text_size(px(DETAIL_SIZE)));
         div()
             .id(("task", index))
             .h(px(TASK_ROW))
@@ -1018,7 +1038,7 @@ impl TaskWindow {
                     let text = editing.line.text();
                     let date = (field == Field::Date).then(|| crate::dates::find(text, |_| false)).flatten();
                     let parts: Vec<_> = date.into_iter().map(|range| (range, Part::Date)).collect();
-                    draw::typed_line(text, editing.line.cursor(), &parts, 14.5, room, window)
+                    draw::typed_line(text, editing.line.cursor(), &parts, NAME_SIZE, room, window)
                 }
                 None => {
                     let (text, colour) =
@@ -1037,7 +1057,7 @@ impl TaskWindow {
                     .px(px(12.0))
                     .py(px(7.0))
                     .rounded(px(6.0))
-                    .text_size(px(14.5))
+                    .text_size(px(NAME_SIZE))
                     .when(selected, |row| row.bg(rgb(SELECTED.get())))
                     .when(!selected, |row| row.hover(|style| style.bg(faded(SELECTED.get(), 0.5))))
                     .child(div().flex_none().w(px(TITLES)).text_color(rgb(MUTED.get())).child(field.title()))
