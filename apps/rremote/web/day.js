@@ -140,15 +140,21 @@ function choice(name, options, className = "") {
   return { whole: make("div", `field ${className}`, make("span", "", name), control), value: () => control.value };
 }
 
+// The same with every choice in sight, which takes one tap.
+function oneOf(name, options, className = "", look) {
+  const control = pick(name, Object.entries(options), undefined, look);
+  return { whole: make("div", `field ${className}`, make("span", "", name), control), value: () => control.value };
+}
+
 const named = (names) => Object.fromEntries(names.map((name) => [name, capital(name)]));
 
 function expenseForm(categories) {
   const fields = {
     amount: amount(),
-    currency: choice("Currency", CURRENCIES),
-    category: choice("Category", named(categories)),
+    currency: oneOf("Currency", CURRENCIES),
+    category: oneOf("Category", named(categories), "across", "chips"),
     day: dayField(),
-    note: text("Note", {}, "across"),
+    note: text("Note"),
   };
   return spelled(form("Add expense", fields, (values) => ({ change: "expense", ...values })), fields, SHORT.expense);
 }
@@ -156,9 +162,9 @@ function expenseForm(categories) {
 function savingsForm(who) {
   const fields = {
     amount: amount(),
-    currency: choice("Currency", CURRENCIES),
-    kind: choice("This is", { added: "Added", taken: "Taken out", counted: "The whole balance" }),
-    who: choice("Whose", Object.fromEntries(who.map((name) => [name, name]))),
+    currency: oneOf("Currency", CURRENCIES),
+    kind: oneOf("This is", { added: "Added", taken: "Taken out", counted: "Whole balance" }, "across"),
+    who: oneOf("Whose", Object.fromEntries(who.map((name) => [name, name])), "across"),
     day: dayField(),
     note: text("Note"),
   };
@@ -181,7 +187,7 @@ const sums = ({ total }) => Object.entries(total).filter(([currency, sum]) => su
 // Without a rate someone has a sum for each currency.
 function apart(balances) {
   const whose = [...new Set(balances.map(({ who }) => who))];
-  return whose.length ? make("div", "apart", ...whose.map((name) => make("div", "",
+  return whose.length ? make("div", "apart tiles", ...whose.map((name) => make("div", "",
     make("p", "muted", name),
     ...balances.filter(({ who }) => who === name).flatMap(({ shown, currency, was }) => [
       make("strong", "", `${shown} ${currency}`),
@@ -195,21 +201,21 @@ function drawDay({ habits, money, dashboards, recipes }) {
   if (habits) {
     drawn.push(make("h2", "", "Habits"));
     drawn.push(active.length
-      ? make("ul", "", ...active.map((habit) => drawTick(habit)))
-      : make("p", "muted", "None yet."));
-    drawn.push(make("ul", "rows", way("#today/habits", active.length ? "All habits" : "Add a habit", active.length ? "Past days, pauses and new ones" : null)));
+      ? make("ul", "panel", ...active.map((habit) => drawTick(habit)), way("#today/habits", "All habits"))
+      : make("ul", "panel", way("#today/habits", "Add a habit")));
   }
   if (money) {
     drawn.push(
       make("h2", "", "Money"),
-      make("p", "sum", ...sums(money).map((sum) => make("strong", "", sum)), make("span", "muted", "spent this month")),
-      expenseForm(money.categories),
+      make("section", "panel padded",
+        make("p", "sum", ...sums(money).map((sum) => make("strong", "", sum)), make("span", "muted", "spent this month")),
+        expenseForm(money.categories)),
       ...(money.balances.length ? [make("h2", "", "Savings"), apart(money.balances)] : []),
-      make("ul", "rows", way("#today/money", "Spending and savings")));
+      make("ul", "panel", way("#today/money", "Spending and savings")));
   }
   const ways = dashboards.map(({ note, name }) => make("li", "whole", noteLink(note, make("strong", "", name), make("span", "muted", "Dashboard"))));
   if (recipes) ways.push(make("li", "whole", noteLink(recipes, make("strong", "", "Recipes"))));
-  if (ways.length) drawn.push(make("h2", "", "Open"), make("ul", "rows", ...ways));
+  if (ways.length) drawn.push(make("h2", "", "Open"), make("ul", "panel", ...ways));
   return drawn;
 }
 
@@ -234,7 +240,20 @@ function drawTick(habit) {
     button.setAttribute("aria-pressed", on);
     button.setAttribute("aria-label", `${habit.name} done today`);
   }
-  return make("li", "habit", make("div", "", plain("strong", habit.name), make("p", "muted", says(habit))), button);
+  return make("li", "habit", make("div", "", plain("strong", habit.name), make("p", "muted", says(habit)), week(habit)), button);
+}
+
+// The last seven days at a glance, today at the end.
+function week({ days, kind }) {
+  const done = new Set(days);
+  const marks = Array.from({ length: 7 }, (_, at) => {
+    const date = new Date();
+    date.setDate(date.getDate() - 6 + at);
+    return make("i", done.has(isoDay(date)) ? "on" : "");
+  });
+  const whole = make("div", `week ${kind}`, ...marks);
+  whole.setAttribute("aria-hidden", "true"); // the line above says it in words
+  return whole;
 }
 
 const WEEKS = 5;
@@ -266,7 +285,7 @@ function calendar(habit) {
 
 function drawHabits({ habits }) {
   const way = { active: [["Pause", "paused"], ["Drop", "dropped"]], paused: [["Resume", "active"], ["Drop", "dropped"]], dropped: [["Resume", "active"]] };
-  const drawn = habits.map((habit) => make("section", `habit-card ${habit.status}`,
+  const drawn = habits.map((habit) => make("section", `panel padded habit-card ${habit.status}`,
     make("h3", "", noteLink(habit.note, habit.name), habit.status === "active" ? null : make("span", "muted", capital(habit.status))),
     make("p", "muted", says(habit)),
     habit.status === "active" ? calendar(habit) : null,
@@ -278,11 +297,10 @@ function drawHabits({ habits }) {
     change: "new_habit", name, quit: often === "quit", times: Number(often.split("-")[1]) || null,
   }));
   return [
-    make("p", "crumbs", link("#today", "‹ Today")),
     habits.some((habit) => habit.kind === "quit") ? make("p", "muted", "For one you are stopping, mark only the days you slipped.") : null,
     ...drawn,
     make("h2", "", "New habit"),
-    add,
+    make("section", "panel padded", add),
   ].filter(Boolean);
 }
 
@@ -298,35 +316,34 @@ function bars(rows, unit) {
 function drawMoney({ month, months, by, days, errors, categories, who, balances, worth, rate, savings, history, total }) {
   const all = [...new Set([...months, isoDay(new Date()).slice(0, 7), month])].sort().reverse();
   const select = menu("Month", all.map((name) => [name, spoken(`${name}-01`, { month: "long", year: "numeric" })]), month);
-  select.addEventListener("change", () => location.replace(`#today/money?${new URLSearchParams({ month: select.value })}`));
+  select.addEventListener("change", () => swap(`#today/money?${new URLSearchParams({ month: select.value })}`));
   const line = (day, { line: written, amount, currency, was, category, note }) => make("li", "spent",
     make("div", "", plain("strong", note || capital(category)), make("p", "muted", [note ? capital(category) : "", was].filter(Boolean).join(" · "))),
     make("span", "", `${amount} ${currency}`),
     carefully("plain", "Remove", "Really?", { change: "remove_expense", day, line: written }));
   const past = (key, rows) => rows.map((row) => ({ name: row.label, value: row[key], says: row[`${key}_shown`] || "–" }));
   return [
-    make("p", "crumbs", link("#today", "‹ Today")),
     select,
     errors.length ? make("p", "warning-line", `These lines cannot be read, and are in no sum: ${errors.join("; ")}`) : null,
     make("p", "sum", ...sums({ total }).map((sum) => make("strong", "", sum)), make("span", "muted", rate ? `spent, dollars at ${rate.shown} IQD` : "spent")),
-    fold("Add an expense", expenseForm(categories)),
+    make("div", "panel", fold("Add an expense", expenseForm(categories))),
     ...Object.keys(CURRENCIES).flatMap((currency) => {
       const some = by.filter((one) => one.currency === currency).toSorted((a, b) => b.amount - a.amount);
-      return some.length ? [make("h2", "", `By category, ${currency}`), bars(some.map(({ category, amount, shown: says }) => ({ name: capital(category), value: amount, says })))] : [];
+      return some.length ? [make("h2", "", `By category, ${currency}`), make("section", "panel padded", bars(some.map(({ category, amount, shown: says }) => ({ name: capital(category), value: amount, says }))))] : [];
     }),
     ...(days.length ? [make("h2", "", "Day by day")] : []),
-    ...days.map(({ day, lines }) => make("section", "", make("h3", "day", spoken(day)), make("ul", "", ...lines.map((one) => line(day, one))))),
+    ...days.map(({ day, lines }) => make("section", "", make("h3", "day", spoken(day)), make("ul", "panel", ...lines.map((one) => line(day, one))))),
     make("h2", "", "Savings"),
     apart(balances),
     worth ? make("p", "muted", `${worth} IQD together, at ${rate.shown} IQD for a dollar (${spoken(rate.day)})`) : null,
-    fold("Change the savings", savingsForm(who)),
-    savings.length ? fold("Every change", make("ul", "", ...savings.map((row) => make("li", "spent",
+    make("div", "panel", fold("Change the savings", savingsForm(who)), savings.length ? fold("Every change", make("ul", "", ...savings.map((row) => make("li", "spent",
       make("div", "", make("strong", "", `${row.who}, ${row.kind}`), plain("p", [spoken(row.day), row.was, row.note].filter(Boolean).join(" · "))),
-      make("span", "", `${row.change || row.balance} ${row.currency}`))))) : null,
+      make("span", "", `${row.change || row.balance} ${row.currency}`))))) : null),
     make("h2", "", "Over time, in IQD, up to today"),
-    fold("Savings by month", bars(past("saved", history.month))),
-    fold("Savings by week", bars(past("saved", history.week))),
-    fold("Spending by month", bars(past("spent", history.month))),
-    fold("Spending by week", bars(past("spent", history.week))),
+    make("div", "panel",
+      fold("Savings by month", bars(past("saved", history.month))),
+      fold("Savings by week", bars(past("saved", history.week))),
+      fold("Spending by month", bars(past("spent", history.month))),
+      fold("Spending by week", bars(past("spent", history.week)))),
   ].filter(Boolean);
 }

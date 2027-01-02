@@ -65,16 +65,16 @@ function crumbs(folder) {
 }
 
 function rows(entries) {
-  return make("ul", "rows", ...entries.map(({ note, name, folder, line }) =>
+  return entries.length ? make("ul", "panel", ...entries.map(({ note, name, folder, line }) =>
     make("li", "whole", noteLink(note,
       make("strong", "", name),
       folder ? make("span", "muted", folder.replaceAll("/", " / ")) : null,
-      line ? plain("span", line) : null))));
+      line ? plain("span", line) : null)))) : "";
 }
 
 function folders(some) {
-  return make("ul", "rows", ...some.map(({ path, name, notes }) =>
-    make("li", "whole", link(hash("folder", { path }), make("strong", "", name), make("span", "muted", `${notes} ${notes === 1 ? "note" : "notes"}`)))));
+  return some.length ? make("ul", "tiles ways", ...some.map(({ path, name, notes }) =>
+    make("li", "", link(hash("folder", { path }), icon("folder"), make("strong", "", name), make("span", "muted", `${notes} ${notes === 1 ? "note" : "notes"}`))))) : "";
 }
 
 // Arabic runs from the right.
@@ -85,7 +85,7 @@ function plain(tag, ...children) {
 }
 
 const listed = (heading, items) => (items.length
-  ? [make("h2", "", heading), make("ul", "rows", ...items.map((item) => plain("li", ...item.map(build))))]
+  ? [make("h2", "", heading), make("ul", "panel", ...items.map((item) => plain("li", ...item.map(build))))]
   : []);
 
 function drawHome({ unread, todo, folders: some }) {
@@ -93,7 +93,7 @@ function drawHome({ unread, todo, folders: some }) {
     ...listed("To read", unread),
     ...listed("To do", todo),
     make("h2", "", "Browse"),
-    make("ul", "rows", make("li", "whole", link("#vault/library", make("strong", "", "Library"), make("span", "muted", "Covers, by kind and status")))),
+    make("ul", "ways", make("li", "", link("#vault/library", icon("covers"), make("strong", "", "Library"), make("span", "muted", "Covers, by kind and status")))),
     folders(some),
   ];
 }
@@ -105,18 +105,9 @@ function drawFound({ found, more }) {
 
 const drawFolder = (path, { folders: some, notes }) => [crumbs(path.split("/").slice(0, -1).join("/")), folders(some), rows(notes)];
 
-function drawBase(path, { folder, views, view, blocks }) {
-  const choices = make("p", "views", ...views.map((name) => {
-    const choice = link(noteHash(path, name), name);
-    if (name === view) choice.setAttribute("aria-current", "true");
-    // In place of the last view, so back leaves the Base at once.
-    choice.addEventListener("click", (event) => {
-      event.preventDefault();
-      location.replace(choice.href);
-    });
-    return choice;
-  }));
-  return [crumbs(folder), views.length > 1 ? choices : "", make("article", "", ...blocks.map(build))];
+function drawBase(path, { folder, views: names, view, blocks }) {
+  const choices = names.length > 1 ? views(names.map((name) => [noteHash(path, name), name, name === view])) : "";
+  return [crumbs(folder), choices, make("article", "", ...blocks.map(build))];
 }
 
 // What is done while cooking is struck out with a tap, on this phone only.
@@ -150,7 +141,7 @@ function drawNote(path, { name, folder, facts, cover, blocks }) {
   const drawn = [crumbs(folder)];
   if (cover) drawn.push(picture(path, "cover"));
   if (facts.length) {
-    drawn.push(make("dl", "", ...facts.flatMap(([key, value]) =>
+    drawn.push(make("dl", "panel padded", ...facts.flatMap(([key, value]) =>
       [make("dt", "", key.replaceAll("_", " ")), plain("dd", ...value.map(build))])));
   }
   const pieces = blocks.map(build);
@@ -172,10 +163,11 @@ function picture(path, className) {
 }
 
 function drawLibrary(all, with_, { records }) {
-  const choices = make("div", "choices", ...Object.entries(FILTERS).map(([key, names]) => {
+  const { kind, ...others } = FILTERS;
+  const kinds = views(Object.entries(kind).map(([value, name]) => [with_({ kind: value }), name, value === (all.kind ?? "")]));
+  const choices = make("div", "choices", ...Object.entries(others).map(([key, names]) => {
     const select = menu(key, Object.entries(names), all[key] ?? "");
-    // In place of the last choice, so back leaves the library at once.
-    select.addEventListener("change", () => location.replace(with_({ [key]: select.value })));
+    select.addEventListener("change", () => swap(with_({ [key]: select.value })));
     return select;
   }));
   // A guest gets the covers, and no notes to open behind them.
@@ -184,7 +176,7 @@ function drawLibrary(all, with_, { records }) {
     make("span", "art", make("span", "", record.title), record.cover ? picture(record.note, "") : null),
     make("strong", "", record.title),
     make("span", "muted", about(record)))));
-  return [guest ? "" : crumbs(""), choices, make("p", "muted", `${records.length} ${records.length === 1 ? "record" : "records"}`), make("ul", "covers", ...cards)];
+  return [kinds, choices, make("p", "muted", `${records.length} ${records.length === 1 ? "record" : "records"}`), make("ul", "covers", ...cards)];
 }
 
 function about({ status, score, progress, total, year }) {

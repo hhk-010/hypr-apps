@@ -149,6 +149,45 @@ function menu(label, options, chosen = options[0]?.[0]) {
   return whole;
 }
 
+// Drawn once in index.html, in the colour of the words beside it.
+function icon(name) {
+  const [svg, use] = ["svg", "use"].map((tag) => document.createElementNS("http://www.w3.org/2000/svg", tag));
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", `#icon-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+// A few choices all in sight, one of them taken. It has a value and tells of a
+// new one as `menu` does, which is for the longer lists.
+function pick(label, options, chosen = options[0]?.[0], className = "segments") {
+  const name = crypto.randomUUID();
+  const whole = make("div", className, ...options.map(([value, says]) => {
+    const input = make("input");
+    Object.assign(input, { type: "radio", name, value, checked: value === chosen });
+    return make("label", "", input, make("span", "", says));
+  }));
+  whole.setAttribute("role", "radiogroup");
+  whole.setAttribute("aria-label", label);
+  Object.defineProperty(whole, "value", { get: () => whole.querySelector(":checked")?.value });
+  return whole;
+}
+
+// Ways to the same page seen otherwise, in a row that scrolls on its own. Each
+// takes the place of the last, so back leaves the page at once.
+function views(choices) {
+  return make("p", "views", ...choices.map(([to, name, current]) => {
+    const choice = link(to, name);
+    if (current) choice.setAttribute("aria-current", "true");
+    choice.addEventListener("click", (event) => {
+      event.preventDefault();
+      swap(to);
+    });
+    return choice;
+  }));
+}
+
 function bar(fraction) {
   const fill = make("i");
   fill.style.width = `${Math.round(fraction * 100)}%`;
@@ -170,31 +209,39 @@ function prompt(text) {
   return element;
 }
 
+// What needs a look comes first, and what only runs takes little room.
+const GROUPS = [["Needs a look", ["wrong"]], ["In use", ["busy"]], ["Running", ["on", "asking"]], ["Off", ["off"]]];
+
 function drawServers({ servers }) {
   const here = servers.filter((server) => server.state !== "unwanted");
-  const list = make("ul", "", ...here.map((server) => {
-    const all = opened.has(server.title);
-    const items = byInterest(server.items).slice(0, all ? undefined : SHOWN);
-    const row = make("li", server.state,
-      make("div", "line",
-        make("span", "dot"),
-        make("strong", "", server.title),
-        make("span", "", server.status),
-        server.facts.length ? make("p", "muted", server.facts.join(" · ")) : null),
-      items.length ? make("ul", "items", ...items.map(drawItem)) : null);
-    if (server.items.length > SHOWN) {
-      const button = make("button", "", all ? "Show fewer" : `Show all ${server.items.length}`);
-      button.type = "button";
-      button.setAttribute("aria-expanded", all);
-      button.addEventListener("click", () => {
-        if (all) opened.delete(server.title); else opened.add(server.title);
-        draw();
-      });
-      row.append(button);
-    }
-    return row;
-  }));
-  return here.length ? [list] : [make("h2", "", "This PC runs none of the servers.")];
+  if (!here.length) return [make("p", "muted", "This PC runs none of the servers.")];
+  return GROUPS.flatMap(([heading, states]) => {
+    const some = here.filter(({ state }) => states.includes(state));
+    return some.length ? [make("h2", "", heading), make("ul", "panel", ...some.map(drawServer))] : [];
+  });
+}
+
+function drawServer(server) {
+  const all = opened.has(server.title);
+  const items = byInterest(server.items).slice(0, all ? undefined : SHOWN);
+  const row = make("li", server.state,
+    make("div", "line",
+      make("span", "dot"),
+      make("strong", "", server.title),
+      make("span", "", server.status),
+      server.facts.length ? make("p", "muted", server.facts.join(" · ")) : null),
+    items.length ? make("ul", "items", ...items.map(drawItem)) : null);
+  if (server.items.length > SHOWN) {
+    const button = make("button", "more", all ? "Show fewer" : `Show all ${server.items.length}`);
+    button.type = "button";
+    button.setAttribute("aria-expanded", all);
+    button.addEventListener("click", () => {
+      if (all) opened.delete(server.title); else opened.add(server.title);
+      draw();
+    });
+    row.append(button);
+  }
+  return row;
 }
 
 // What needs a look, then what is moving, nearest its end first: the servers
@@ -217,7 +264,7 @@ const STATES = { waiting: "Waiting", working: "Working", done: "Done", idle: "Id
 
 function drawLimits(limits) {
   if (!limits.length) return null;
-  return make("section", "limits", ...limits.map((limit) =>
+  return make("section", "limits tiles", ...limits.map((limit) =>
     make("div", `limit ${limit.level}`,
       make("p", "", make("span", "", limit.name === "5h" ? "5 hours" : limit.name), make("strong", "", `${limit.percent}%`)),
       bar(limit.percent / 100),
@@ -235,21 +282,25 @@ function drawSessions(now, sessions, className) {
       asked && prompt(asked)))));
 }
 
+function drawProject(now, { name, branch, changed, unpushed, behind, at, subject, problem: broken, sessions }) {
+  const work = [changed && `${changed} changed`, unpushed && `${unpushed} unpushed`].filter(Boolean).join(" · ");
+  return make("li", broken ? "project wrong" : work ? "project unsaved" : "project", make("div", "line",
+    make("strong", "", name),
+    make("span", "", broken ? "Cannot be read" : work || (at ? ago(now - at) : "")),
+    make("p", "muted", broken ?? [branch, behind && `${behind} behind`, work && at && `last commit ${ago(now - at)}`].filter(Boolean).join(" · ")),
+    subject ? prompt(subject) : null),
+  drawSessions(now, sessions, "sessions"));
+}
+
 function drawProjects({ now, limits, projects, elsewhere }) {
-  const loose = elsewhere.length ? [make("h2", "", "Sessions in no project"), drawSessions(now, elsewhere, "")] : [];
-  const busy = projects.filter(({ changed, unpushed }) => changed || unpushed).length;
-  const head = busy ? `${busy} of ${projects.length} have work to commit or push` : "Everything is committed and pushed";
-  const list = make("ul", "", ...projects.map((project) => {
-    const { name, branch, changed, unpushed, behind, at, subject, problem: broken, sessions } = project;
-    const work = [changed && `${changed} changed`, unpushed && `${unpushed} unpushed`].filter(Boolean).join(" · ");
-    return make("li", broken ? "project wrong" : work ? "project unsaved" : "project", make("div", "line",
-      make("strong", "", name),
-      make("span", "", broken ? "Cannot be read" : work || "Clean"),
-      make("p", "muted", broken ?? [branch, behind && `${behind} behind`].filter(Boolean).join(" · ")),
-      subject ? make("div", "commit", prompt(subject), make("span", "muted", ago(now - at))) : null),
-    drawSessions(now, sessions, "sessions"));
-  }));
-  const all = [make("h2", "", projects.length ? head : "No repositories were found."), list];
+  const loose = elsewhere.length ? [make("h2", "", "Sessions in no project"), drawSessions(now, elsewhere, "panel")] : [];
+  // What nothing happens in is one short list under the others.
+  const open = projects.filter((one) => one.sessions.length || one.changed || one.unpushed || one.problem);
+  const rest = projects.filter((one) => !open.includes(one));
+  const list = (heading, some) => (some.length ? [make("h2", "", heading), make("ul", "panel", ...some.map((one) => drawProject(now, one)))] : []);
+  const all = projects.length
+    ? [...list("In progress", open), ...list("Committed and pushed", rest)]
+    : [make("p", "muted", "No repositories were found.")];
   // One that waits for an answer is not left under every project.
   const asks = elsewhere.some(({ state }) => state === "waiting");
   return [drawLimits(limits), ...(asks ? [...loose, ...all] : [...all, ...loose])].filter(Boolean);
@@ -267,9 +318,11 @@ function badge(id, count) {
 
 function draw() {
   if (holding) return;
-  const { name, address, draw: drawn, title, search } = view();
+  const { name, part, address, draw: drawn, title, search } = view();
   const seen = last[address];
   $("title").textContent = typeof title === "function" ? title(seen?.data) : title;
+  $("back").hidden = !part || guest; // a guest's pages have no others behind them
+  $("back").href = `#${name}`;
   showSearch(search);
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === `#${name}`) link.setAttribute("aria-current", "page");
@@ -277,6 +330,9 @@ function draw() {
   }
   keepAwake(seen?.data);
   $("view").replaceChildren(...(seen ? drawn(seen.data) : problem ? [] : [make("p", "muted", "Asking your PC…")]));
+  // The one in view is not left past the edge of its row.
+  const current = document.querySelector(".views [aria-current]");
+  if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.clientWidth / 3;
   $("fresh").textContent = seen && problem ? `As of ${seen.at.toLocaleTimeString([], { timeStyle: "short" })}` : "";
   const says = refused ?? problem ?? seen?.data.problem;
   $("trouble").hidden = !says;
@@ -333,9 +389,29 @@ addEventListener("click", ({ target }) => {
   if (hash && hash !== location.hash) tapped = true;
 });
 let tapped = false;
+// Marks what was come to from another page of rRemote, which the back button
+// returns to. Installed on a phone, the page has no other button for it.
+const INSIDE = { inside: true };
+$("back").addEventListener("click", (event) => {
+  if (!history.state?.inside) return; // opened right here: its link goes up
+  event.preventDefault();
+  event.stopPropagation();
+  history.back();
+});
+
+// Another address in place of this one.
+function swap(to) {
+  history.replaceState(history.state, "", to);
+  left = view().address;
+  delete places[left];
+  turn();
+}
 addEventListener("hashchange", () => {
   left = view().address;
-  if (tapped) delete places[left];
+  if (tapped) {
+    delete places[left];
+    history.replaceState(INSIDE, "");
+  }
   tapped = false;
   turn();
 });
@@ -356,11 +432,8 @@ function find() {
   const to = view().search?.to(box.value.trim());
   if (!to || to === location.hash) return;
   // One step back leaves the search, not one for each letter.
-  if (view().search.query) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
-  left = view().address;
-  delete places[left];
-  turn();
+  if (!view().search.query) history.pushState(INSIDE, "", to);
+  swap(to);
 }
 
 box.addEventListener("input", () => {
@@ -460,7 +533,7 @@ navigator.serviceWorker?.addEventListener("message", ({ data }) => (location.has
 if (guest) {
   for (const link of document.querySelectorAll("nav a")) {
     if (!(link.hash.slice(1) in PAGES)) link.remove();
-    else if (link.hash === "#vault") link.firstElementChild.textContent = "Library";
+    else if (link.hash === "#vault") link.querySelector("span").textContent = "Library";
   }
 }
 

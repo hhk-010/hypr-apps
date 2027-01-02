@@ -23,7 +23,7 @@ function lasted(seconds) {
 // Full is trouble for a disk, and for memory; a processor may well be busy.
 function meter(name, fraction, says, fills = true) {
   const level = !fills || fraction < 0.8 ? "" : fraction < 0.9 ? "high" : "full";
-  return make("div", level, make("p", "", make("span", "", name), make("strong", "", percent(fraction))), bar(fraction), says ? make("p", "muted", says) : null);
+  return make("div", level, make("p", "muted", name), make("strong", "", percent(fraction)), bar(fraction), says ? make("p", "muted", says) : null);
 }
 
 function drawPc({ processor, memory, graphics, disks, temperatures, down, up, uptime, switches }) {
@@ -35,16 +35,16 @@ function drawPc({ processor, memory, graphics, disks, temperatures, down, up, up
     ["Running for", lasted(uptime)],
   ];
   return [
-    make("ul", "switches", ...drawSwitches(switches)),
+    make("div", "switches", ...drawSwitches(switches)),
     make("h2", "", "In use"),
-    make("div", "meters",
+    make("div", "meters tiles",
       meter("Processor", processor.used, processor.name, false),
       meter("Memory", memory.total ? memory.used / memory.total : 0, of(memory)),
       graphics ? meter("Graphics card", graphics.used, graphics.name, false) : null,
       graphics?.memory.total ? meter("Graphics memory", graphics.memory.used / graphics.memory.total, of(graphics.memory)) : null,
       ...disks.map(({ path, used, free, size }) => meter(`Disk ${path}`, used, `${space(free)} free of ${space(size)}`))),
     make("h2", "", "Temperatures and network"),
-    make("dl", "facts", ...facts.flatMap(([name, says]) => [make("dt", "", name), make("dd", "", says)])),
+    make("dl", "facts panel padded", ...facts.flatMap(([name, says]) => [make("dt", "", name), make("dd", "", says)])),
   ];
 }
 
@@ -62,29 +62,30 @@ async function turnSwitch(name, to, control) {
 
 // One that this PC does not have, or that does not say what it is at, is left out.
 function drawSwitches({ caffeine, do_not_disturb: quiet, mute, volume, power }) {
-  const row = (name, ...controls) => make("li", "", make("span", "", name), ...controls);
-  const onOff = (name, key, on) => {
-    if (on === null) return null;
-    const button = make("button");
-    button.type = "button";
-    button.setAttribute("role", "switch");
-    button.setAttribute("aria-checked", on);
-    button.setAttribute("aria-label", name);
-    button.addEventListener("click", () => turnSwitch(key, on ? "off" : "on", button));
-    return row(name, button);
-  };
   return [
-    onOff("Keep awake", "caffeine", caffeine),
-    onOff("Do not disturb", "do_not_disturb", quiet),
-    nightLight(row),
-    onOff("Mute", "mute", mute),
-    volume === null ? null : row("Volume", volumeSlider(volume)),
-    power === null ? null : row("Power", powerChoice(power)),
+    onOff("Keep awake", "awake", "caffeine", caffeine),
+    onOff("Do not disturb", "quiet", "do_not_disturb", quiet),
+    onOff("Mute", "mute", "mute", mute),
+    nightLight(),
+    volume === null ? null : volumeSlider(volume),
+    power === null ? null : powerChoice(power),
   ].filter(Boolean);
 }
 
+// The whole tile is the switch, and lit while it is on.
+function onOff(name, drawing, key, on) {
+  if (on === null) return null;
+  const button = make("button", "switch", icon(drawing), make("strong", "", name), make("span", "", on ? "On" : "Off"));
+  button.type = "button";
+  button.setAttribute("role", "switch");
+  button.setAttribute("aria-checked", on);
+  button.setAttribute("aria-label", name);
+  button.addEventListener("click", () => turnSwitch(key, on ? "off" : "on", button));
+  return button;
+}
+
 // The PC cannot say whether it is on, so it is not shown as if it could.
-function nightLight(row) {
+function nightLight() {
   const buttons = ["on", "off"].map((to) => {
     const button = make("button", "", to === "on" ? "On" : "Off");
     button.type = "button";
@@ -92,23 +93,32 @@ function nightLight(row) {
     button.addEventListener("click", () => turnSwitch("night_light", to, button));
     return button;
   });
-  return row("Night light", make("span", "pair", ...buttons));
+  return make("div", "switch", icon("night"), make("strong", "", "Night light"), make("span", "pair", ...buttons));
 }
 
 function volumeSlider(volume) {
   const slider = make("input");
+  const says = make("span", "", `${volume}%`);
   Object.assign(slider, { type: "range", min: 0, max: 100, step: 5, value: volume });
   slider.setAttribute("aria-label", "Volume");
-  slider.addEventListener("input", () => (holding = true));
+  const fill = () => {
+    slider.style.setProperty("--at", `${slider.value}%`);
+    says.textContent = `${slider.value}%`;
+  };
+  fill();
+  slider.addEventListener("input", () => {
+    holding = true;
+    fill();
+  });
   // Let go where it was: nothing has changed, so nothing else says it is over.
   for (const end of ["pointerup", "pointercancel", "blur"]) slider.addEventListener(end, () => (holding = false));
   slider.addEventListener("change", () => turnSwitch("volume", Number(slider.value), slider));
-  return slider;
+  return make("div", "volume", slider, icon("volume"), make("strong", "", "Volume"), says);
 }
 
 function powerChoice(power) {
   const names = { "power-saver": "Saver", balanced: "Balanced", performance: "Performance" };
-  const select = menu("Power", Object.entries(names), power);
-  select.addEventListener("change", () => turnSwitch("power", select.value, select.firstChild));
-  return select;
+  const choice = pick("Power", Object.entries(names), power);
+  choice.addEventListener("change", () => turnSwitch("power", choice.value, choice));
+  return choice;
 }

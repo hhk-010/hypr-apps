@@ -3,21 +3,25 @@
 This PC on your phone. rRemote serves one page, which the phone keeps on its
 home screen like an app:
 
-- **Today**: [habits](#habits-and-money) to tick, an expense to add, what this month
+- **Today**: [habits](#habits-and-money) to tick, each with its last seven days, an expense to add, what this month
   has cost, and the ways to the savings, the dashboards and the recipes.
 - **Vault**: the Obsidian vault, to read. The notes `todo.md` lists as unread, a
   search over names and text, and every note by folder with working `[[links]]`.
   The library is there as rLibrary shows it: covers by kind, status and sort.
-- **Servers**: each server with its state, and the downloads and queues under
-  qBittorrent, Sonarr and Radarr, the ones that are moving first.
+- **Servers**: each server with its state, those that need a look first, then the ones
+  in use, and the downloads and queues under qBittorrent, Sonarr and Radarr, the ones
+  that are moving first.
 - **Projects**: every repository rProjects lists, with its branch, its uncommitted
   and unpushed work, how far it is behind and its last commit. Under each are its
   Claude Code sessions, with what each is doing and was last asked, and on top how much
   of the plan's limits is used. A project whose session waits for you comes first, then
-  the others with sessions, then the ones with work. Nothing is fetched, so this is as
+  the others with sessions, then the ones with work; those with neither have a list of
+  their own below. Nothing is fetched, so this is as
   the PC last saw the remotes.
 - **PC**: how busy the processor and the NVIDIA graphics card are, memory, disks,
   temperatures, network speed and uptime, under a few [switches](#the-switches).
+
+The arrow at the top of a page behind a tab goes back to where you were.
 
 The bell at the top turns on notifications for that phone: it buzzes when a
 session has waited for you for 30 seconds, and when a download finishes.
