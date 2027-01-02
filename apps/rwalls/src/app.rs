@@ -192,8 +192,8 @@ pub struct WallWindow {
     search_generation: u64,
     /// The pairs last found, the best first, and the monitor's size they are for.
     suggestions: Option<(Size, Vec<Suggestion>)>,
-    /// The theme Pairs shows, or all of them.
-    shown_theme: Option<String>,
+    /// The folder whose pairs Pairs shows, or all of them.
+    pairs_folder: Option<String>,
     /// The folder has changed since the pairs were last asked for.
     pairs_stale: bool,
     finding_pairs: bool,
@@ -303,7 +303,7 @@ impl WallWindow {
             searching: false,
             search_generation: 0,
             suggestions: None,
-            shown_theme: None,
+            pairs_folder: None,
             pairs_stale: true,
             finding_pairs: false,
             pairs_generation: 0,
@@ -377,11 +377,11 @@ impl WallWindow {
 
     /// The pairs Pairs shows.
     fn pairs(&self) -> impl Iterator<Item = (Size, &Suggestion)> {
-        let shown = self.shown_theme.as_deref();
+        let shown = self.pairs_folder.as_deref();
         self.suggestions
             .iter()
             .flat_map(|(size, pairs)| pairs.iter().map(|pair| (*size, pair)))
-            .filter(move |(_, pair)| shown.is_none_or(|shown| pair.theme == shown))
+            .filter(move |(_, pair)| shown.is_none_or(|shown| pair.left.folder == shown))
     }
 
     fn send(&self, request: Request) {
@@ -469,8 +469,8 @@ impl WallWindow {
                 self.finding_pairs = false;
                 let keys: HashSet<String> = suggestions.iter().map(pair_key).collect();
                 self.forget_thumbs(|key, _| key.starts_with("pair:") && !keys.contains(key), window, cx);
-                let themes = pairs::themes(&suggestions);
-                self.shown_theme = self.shown_theme.take().filter(|shown| themes.contains(&shown.as_str()));
+                let folders = pairs::folders(&suggestions);
+                self.pairs_folder = self.pairs_folder.take().filter(|shown| folders.contains(&shown.as_str()));
                 self.suggestions = Some((size, suggestions));
                 // Changed again while these were being found.
                 self.find_pairs();
@@ -822,8 +822,8 @@ impl WallWindow {
                 }
                 Tab::Wallhaven => self.change_search(|search| search.cycle_categories(step)),
                 Tab::Pairs => {
-                    let themes = self.suggestions.as_ref().map(|(_, pairs)| pairs::themes(pairs)).unwrap_or_default();
-                    self.shown_theme = local::next_folder(&themes, self.shown_theme.as_deref(), step);
+                    let folders = self.suggestions.as_ref().map(|(_, pairs)| pairs::folders(pairs)).unwrap_or_default();
+                    self.pairs_folder = local::next_folder(&folders, self.pairs_folder.as_deref(), step);
                     self.asked.clear();
                     self.set_cursor(0);
                 }
@@ -1123,7 +1123,7 @@ impl WallWindow {
                 chips.child(chip(if purity.is_empty() { "SFW".to_owned() } else { purity.join(" + ") }, MUTED.get()));
         } else if self.tab == Tab::Pairs {
             chips =
-                chips.child(chip(self.shown_theme.clone().unwrap_or_else(|| "All themes".to_owned()), ACCENT.get()));
+                chips.child(chip(self.pairs_folder.clone().unwrap_or_else(|| "All folders".to_owned()), ACCENT.get()));
         } else {
             chips = chips.child(
                 div()
@@ -1436,7 +1436,7 @@ impl WallWindow {
         }
         let left = match self.tab {
             Tab::Pairs if self.finding_pairs => "Comparing the pictures…".to_owned(),
-            Tab::Pairs => format!("{count} pairs whose edges match, the best first"),
+            Tab::Pairs => format!("{count} pairs whose edges and colours match, the best first"),
             Tab::Local => match &self.local {
                 Some(Ok(pictures)) => {
                     let folder =
@@ -1497,10 +1497,7 @@ impl WallWindow {
             Tab::Pairs if self.finding_pairs || self.suggestions.is_none() => {
                 note("Comparing the pictures…", MUTED.get())
             }
-            Tab::Pairs => note(
-                "No new pairs among the pictures named <theme>-<number>-<name>: m joins any two you pick",
-                MUTED.get(),
-            ),
+            Tab::Pairs => note("No new pairs whose edges and colours match: m joins any two you pick", MUTED.get()),
         }
     }
 }
@@ -1700,7 +1697,7 @@ mod tests {
             bytes: 1,
         };
         let (left, right) = (picture("nord-1-a.jpg"), picture("nord-2-b.jpg"));
-        let tile = pair_tile(&Suggestion { left, right, theme: "nord".to_owned(), score: 0.1 }, (7680, 2160));
+        let tile = pair_tile(&Suggestion { left, right, score: 0.1 }, (7680, 2160));
         assert_eq!(tile.name, "nord-1-a + nord-2-b");
         assert!(!of_folder(&tile.key) && of_folder(&picture("a.jpg").version()));
         let Picked::Pair(pair) = tile.picked else { panic!("not a pair") };

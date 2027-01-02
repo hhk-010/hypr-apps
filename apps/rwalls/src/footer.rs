@@ -65,7 +65,7 @@ pub fn hints(context: Context) -> Vec<Hint> {
             ("h j k l", "move"),
             ("Enter", "join and set"),
             ("Space", "preview"),
-            ("c", "theme"),
+            ("c", "folder"),
             ("Tab", "local"),
             ("gg G", "first, last"),
             ("Ctrl+d u", "half a page"),

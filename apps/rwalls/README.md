@@ -33,14 +33,14 @@ and sets the result, and `Esc` goes back with the left half still picked (`Esc`
 again forgets it). Each picture fills its half, cut about its middle, and the
 two fade into each other over a third of the height.
 
-The **Pairs** tab finds them for you: pictures in one folder and of one theme
-(named `<theme>-<number>-<name>`, as the dotfiles' install names Omarchy's)
-whose edges match, the best first, each as it would look. `Enter` joins and
-sets one, `Space` shows it large first, and `c` shows one theme. A picture is
-in two pairs at most, and one that is half of a joined picture already is left
-out, until that one is deleted; `m` still joins it with any other. Only the strips
-that would be blended are compared: whether two scenes make sense side by side
-is yours to judge.
+The **Pairs** tab finds them for you: pictures in one folder whose edges match
+and whose colours are close, the best first, each as it would look. `Enter`
+joins and sets one, `Space` shows it large first, and `c` shows one folder. A
+picture is in two pairs at most, and one that is half of a joined picture
+already is left out, until that one is deleted; `m` still joins it with any
+other. Of the edges, only the strips that would be blended are compared; the
+colours are the whole picture's, so two with plain black edges do not pair up
+for that alone. Whether two scenes make sense side by side is yours to judge.
 
 A joined picture is saved at the monitor's size in `ultrawide/` as
 `pair-<left>+<right>.jpg`, and shows under Local like any other. One that is
@@ -125,7 +125,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `/`                                          | Search Wallhaven (`Enter` searches, `Esc` leaves the line) |
 | `n` `N`                                      | Wallhaven's next or previous page |
 | `:`                                          | Go to a page of Wallhaven's results: type its number, `Enter` |
-| `c` `C`                                      | Local: the next or previous folder, or all of them. Wallhaven: next or previous categories: Anime, General, People, all three. Pairs: the next or previous theme, or all of them |
+| `c` `C`                                      | Local: the next or previous folder, or all of them. Wallhaven: next or previous categories: Anime, General, People, all three. Pairs: the next or previous folder, or all of them |
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, search again, or compare the pictures again |
@@ -214,7 +214,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | `src/thumbs.rs` | The thumbnail threads; their cache on disk is `crates/picture-cache`, shared with rLibrary's covers |
 | `src/crop.rs` | Pure: the crop box, moved and sized as the plugin's, and the cut scaled to the monitor |
 | `src/trash.rs` | Moves a picture to the Trash every program shares, and back |
-| `src/pairs.rs` | Two pictures joined into one, and which go together by comparing their edges |
+| `src/pairs.rs` | Two pictures joined into one, and which go together by comparing their edges and colours |
 | `src/grid.rs` | Pure: tiles across, cursor moves, which thumbnails to fetch first and which to keep |
 | `src/local.rs` | The wallpaper folder's pictures and those of the folders in it, newest first, and the round of folders |
 | `src/monitor.rs` | The monitors, from Hyprland's `j/monitors` |
