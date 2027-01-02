@@ -83,6 +83,10 @@ changed in Obsidian is changed here. A board is shown as a table for each column
 A Base that uses something `src/bases.rs` does not know says that it can only be
 seen in Obsidian.
 
+Code too wide for the screen scrolls sideways, or has its long lines wrapped with
+**Wrap lines** above it, which that phone remembers for every note. A wide table
+scrolls too, and its first column stays in view.
+
 A recipe keeps the screen on while it is in view, and a tap strikes out an
 ingredient or a step, on that phone only.
 

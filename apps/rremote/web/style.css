@@ -254,7 +254,17 @@ article li:has(> input) { list-style: none; margin-inline-start: -1.25rem; }
 article code, pre { font-family: ui-monospace, monospace; font-size: .875em; }
 article :not(pre) > code { padding: .1em .3em; border-radius: .25rem; background: var(--raised); }
 pre { padding: .75rem; border-radius: .75rem; background: var(--panel); overflow-x: auto; overflow-wrap: normal; }
+pre { tab-size: 4; }
+.row { display: block; }
+.wrap pre:not(.straight) { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What is carried over starts further in than its line does. */
+.wrap pre:not(.straight) > .row { padding-inline-start: var(--indent); text-indent: calc(-1 * var(--indent)); }
+.code { display: grid; }
+.code > pre { min-width: 0; }
+.wrapper { justify-self: end; min-height: 2.5rem; padding-inline: .75rem; color: var(--accent); font-size: .875rem; }
 .wide { overflow-x: auto; overflow-wrap: normal; }
+.wide :is(th, td):first-child { position: sticky; left: 0; max-width: 45vw; background: var(--page); }
+.slid :is(th, td):first-child { box-shadow: inset -1px 0 var(--muted); }
 table { border-collapse: collapse; font-size: .9375rem; }
 th, td { min-width: 6rem; padding: .375rem .75rem .375rem 0; border-bottom: 1px solid var(--edge); text-align: start; vertical-align: top; }
 .right { text-align: right; }

@@ -219,8 +219,13 @@ function build(node) {
       return box;
     }
     // Wide ones scroll on their own, not the page.
-    case "table": return make("div", "wide", make("table", "", ...inside()));
-    case "pre": return make("pre", "", ...inside());
+    case "table": {
+      const wide = make("div", "wide", make("table", "", ...inside()));
+      // Its first column stays; a line tells it from what slides under it.
+      wide.addEventListener("scroll", () => wide.classList.toggle("slid", wide.scrollLeft > 0), { passive: true });
+      return wide;
+    }
+    case "pre": return code(inside());
     case "c": return make("span", `code-${kind}`, ...inside());
     case "count": return make("p", "muted", ...inside());
     case "maths": return maths(children[0]);
@@ -247,6 +252,55 @@ function build(node) {
     case "svg": return drawing(children[0]);
     default: return make("span", "", ...inside());
   }
+}
+
+// Code scrolls sideways or has its long lines wrapped, as this phone last chose.
+const WRAP = "wrap";
+const wraps = () => document.documentElement.classList.contains(WRAP);
+document.documentElement.classList.toggle(WRAP, localStorage.getItem(WRAP) === "on");
+
+// Each line of code in an element of its own, so that one which is wrapped can
+// be told from two. A coloured piece may run over several lines.
+function lines(pieces) {
+  const all = [[]];
+  for (const piece of pieces) {
+    const coloured = typeof piece !== "string";
+    (coloured ? piece.textContent : piece).split("\n").forEach((text, at) => {
+      if (at) all.push([]);
+      if (text) all.at(-1).push(coloured ? make("span", piece.className, text) : text);
+    });
+  }
+  if (!all.at(-1).length) all.pop();
+  return all.map((line) => {
+    const row = make("span", "row", ...(line.length ? line : [make("br")]));
+    const [indent] = row.textContent.match(/^[ \t]*/);
+    row.style.setProperty("--indent", `${indent.replaceAll("\t", "    ").length + 2}ch`);
+    return row;
+  });
+}
+
+const wrapWords = () => (wraps() ? "Unwrap lines" : "Wrap lines");
+
+function code(pieces) {
+  const pre = make("pre", "", ...lines(pieces));
+  const button = make("button", "wrapper", wrapWords());
+  button.type = "button";
+  button.hidden = true;
+  button.addEventListener("click", () => {
+    const top = button.getBoundingClientRect().top;
+    const on = document.documentElement.classList.toggle(WRAP);
+    localStorage.setItem(WRAP, on ? "on" : "off");
+    for (const one of document.querySelectorAll(".wrapper")) one.textContent = wrapWords();
+    // The blocks above have changed their height too: this one stays under the finger.
+    scrollBy(0, button.getBoundingClientRect().top - top);
+  });
+  // Only what is too long for the screen has the button, however it is shown now.
+  new ResizeObserver(() => {
+    pre.classList.add("straight");
+    button.hidden = pre.scrollWidth <= pre.clientWidth;
+    pre.classList.remove("straight");
+  }).observe(pre);
+  return make("div", "code", button, pre);
 }
 
 // MathML made anew from the names it may have, so nothing else comes with it.
