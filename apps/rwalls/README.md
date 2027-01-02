@@ -134,7 +134,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `s` `S`                                      | Next or previous sorting: Relevance, Random, Date added, Views, Favorites, Toplist, Hot |
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, search again, or compare the pictures again |
-| `q`                                          | Quit; while a wallpaper is being set or saved or a picture deleted, once it is done, or not if it fails (pressed again, at once) |
+| `q`                                          | Quit; while a wallpaper is being set or saved or a picture deleted, once it is done, or not if it fails (pressed again, at once). Closing the window from Hyprland waits the same way |
 | `Esc`                                        | Clear the message under the grid (what was done goes by itself once the cursor moves), then forget the left half, or quit as `q` does when there is none (after a count, `g` or `d`, only drop it) |
 
 In the preview:

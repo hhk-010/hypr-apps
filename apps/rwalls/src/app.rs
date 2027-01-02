@@ -267,6 +267,15 @@ impl WallWindow {
             }
         })
         .detach();
+        // Hyprland closing the window, as SUPER+Q does, waits as `q` does.
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            let closes = this.update(cx, |this, cx| {
+                cx.notify();
+                this.may_close()
+            });
+            closes.unwrap_or(true)
+        });
         let woken = threads.woken;
         cx.spawn_in(window, async move |this, cx| {
             while woken.recv().await.is_ok() {
@@ -602,6 +611,14 @@ impl WallWindow {
         self.applying.is_some() || self.trashing > 0 || !self.downloading.is_empty()
     }
 
+    /// Whether the window may close now. Asked while something is unfinished, it
+    /// closes by itself once that is done; asked again, at once.
+    fn may_close(&mut self) -> bool {
+        let now = self.quitting || !self.busy();
+        self.quitting = true;
+        now
+    }
+
     /// Closes as `q` asked, once nothing is left to finish; what failed keeps
     /// the window open to say why.
     fn quit_if_done(&mut self, worked: bool, window: &mut Window) {
@@ -887,8 +904,8 @@ impl WallWindow {
             // Esc clears a note or a problem first, as the other popups clear before they close.
             Action::Back if self.message.is_some() => self.message = None,
             Action::Back if self.mark.is_some() => self.mark = None,
-            Action::Quit | Action::Back if self.busy() && !self.quitting => self.quitting = true,
-            Action::Quit | Action::Back => window.remove_window(),
+            Action::Quit | Action::Back if self.may_close() => window.remove_window(),
+            Action::Quit | Action::Back => {}
         }
     }
 
