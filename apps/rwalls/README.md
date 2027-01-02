@@ -134,7 +134,7 @@ In the grid. A number before a move repeats it (`3l`).
 | `o`                                          | Descending or ascending (Random shuffles again) |
 | `r`                                          | Read the folder again, search again, or compare the pictures again |
 | `q`                                          | Quit; while a wallpaper is being set or a picture deleted, once it is done, or not if it fails (pressed again, at once) |
-| `Esc`                                        | Clear the message under the grid, then forget the left half, or quit as `q` does when there is none (after a count, `g` or `d`, only drop it) |
+| `Esc`                                        | Clear the message under the grid (what was done goes by itself once the cursor moves), then forget the left half, or quit as `q` does when there is none (after a count, `g` or `d`, only drop it) |
 
 In the preview:
 
@@ -158,9 +158,17 @@ while the picture is still coming are kept and done once it is there. In the sea
 The folder's tab lists its JPEG, PNG and WebP pictures and those of the folders
 in it (one level down, hidden ones left out), the newest first, so a picture
 just brought from Wallhaven is at the top. `c` and `C` show one folder at a
-time, named at the top right; pictures in no folder show only among all. Wallhaven's tab shows a page
-of 24 with each one's size, and a red mark on any that is not SFW. The tile of
-the picture the focused monitor shows, or of a crop of it, says **on screen**.
+time, named in the status line; pictures in no folder show only among all. Wallhaven's tab shows a page
+of 24 with each one's size, and a mark on any that is not SFW, yellow for
+sketchy and red for NSFW. The tile of the picture the focused monitor shows, or
+of a crop of it, says **on screen**.
+
+The status line is laid out as rLibrary's: blocks for the tab, the folder or
+the categories, and the sorting; then the picture under the cursor with its
+labels, each in a colour of its own, and its size; at the right the search, the
+page and the place in it. In the preview the second block
+says what `Enter` would set: **Crop**, **Whole** or **Joined**. A window
+narrower than 640 pixels keeps only the tab's block.
 
 Thumbnails are fetched by four threads, those on screen first, then the rows
 below, then the rest of the page; a newer list replaces what still waits, so
@@ -225,6 +233,7 @@ Sorting by relevance with no words skips Wallhaven's empty first page.
 | `src/noctalia.rs` | `noctalia msg wallpaper-set` and `wallpaper-get`, with a time limit, and sweeping older fitted copies |
 | `src/keys.rs` | Pure: what each key does in the grid and in the preview |
 | `src/footer.rs` | Pure: which key hints the bottom row shows |
+| `src/status.rs` | The status line: its blocks, and the colour of each label |
 | `src/config.rs`, `src/paths.rs` | The config, and where it and the cache live, both through `crates/settings` |
 | `src/testing.rs` | The tests' small server for pictures |
 

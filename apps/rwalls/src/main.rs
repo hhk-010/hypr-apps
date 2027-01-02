@@ -15,6 +15,7 @@ mod monitor;
 mod noctalia;
 mod pairs;
 mod paths;
+mod status;
 #[cfg(test)]
 mod testing;
 mod thumbs;

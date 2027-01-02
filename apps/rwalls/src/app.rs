@@ -19,7 +19,7 @@ use gpui::{
     uniform_list,
 };
 use viewer::bars::{FOOTER_HEIGHT, STATUS_HEIGHT};
-use viewer::gpui::{Status, faded, hint_row, note, status_line};
+use viewer::gpui::{faded, hint_row, note};
 use viewer::keys::{Key, LineOutcome};
 use viewer::palette::{ACCENT, BACKGROUND, BAR, EDGE, MUTED, PROBLEM, SELECTED, TEXT};
 
@@ -31,6 +31,7 @@ use crate::keys::{Action, Input, Keys, PreviewAction, input_of, preview_press};
 use crate::local::{self, Picture};
 use crate::monitor::Monitor;
 use crate::pairs::{self, Suggestion};
+use crate::status::{self, Label, Left, Span, StatusLine};
 use crate::thumbs::{self, Thumbnail, Thumbnails, Wanted};
 use crate::wallhaven::{self, Order, Page, Search, Sorting, Wallpaper};
 use crate::worker::{Fit, Job, Pair, Picked, Reply, Request};
@@ -51,6 +52,14 @@ pub enum Tab {
 }
 
 impl Tab {
+    fn name(self) -> &'static str {
+        match self {
+            Tab::Local => "Local",
+            Tab::Wallhaven => "Wallhaven",
+            Tab::Pairs => "Pairs",
+        }
+    }
+
     /// The tab `step` on, round through those there are: Pairs is only for a
     /// monitor wide enough to take two.
     fn next(self, step: isize, pairs: bool) -> Tab {
@@ -574,11 +583,17 @@ impl WallWindow {
         }
     }
 
-    /// Closes as `q` asked, once the wallpaper is set and nothing is on its
-    /// way to the Trash; what failed keeps the window open to say why.
+    /// What closing the window would cut short, since it ends the program: a
+    /// wallpaper half set, or a picture half deleted.
+    fn busy(&self) -> bool {
+        self.applying.is_some() || self.trashing > 0
+    }
+
+    /// Closes as `q` asked, once nothing is left to finish; what failed keeps
+    /// the window open to say why.
     fn quit_if_done(&mut self, worked: bool, window: &mut Window) {
         self.quitting &= worked;
-        if self.quitting && self.applying.is_none() && self.trashing == 0 {
+        if self.quitting && !self.busy() {
             window.remove_window();
         }
     }
@@ -771,6 +786,19 @@ impl WallWindow {
         let count = self.tile_count(self.tab);
         let cursor = self.cursor();
         let columns = self.columns as isize;
+        if matches!(
+            action,
+            Action::Move(_)
+                | Action::Rows(_)
+                | Action::HalfPage(_)
+                | Action::First
+                | Action::Last
+                | Action::GoTo(_)
+                | Action::SwitchTab(_)
+                | Action::Page(_)
+        ) {
+            self.forget_note();
+        }
         match action {
             Action::Move(step) => self.set_cursor(grid::step(cursor, step, count)),
             Action::Rows(rows) => self.set_cursor(grid::step(cursor, rows * columns, count)),
@@ -841,10 +869,7 @@ impl WallWindow {
             // Esc clears a note or a problem first, as the other popups clear before they close.
             Action::Back if self.message.is_some() => self.message = None,
             Action::Back if self.mark.is_some() => self.mark = None,
-            // Closing ends the program, and with it a wallpaper half set or a picture half deleted.
-            Action::Quit | Action::Back if (self.applying.is_some() || self.trashing > 0) && !self.quitting => {
-                self.quitting = true;
-            }
+            Action::Quit | Action::Back if self.busy() && !self.quitting => self.quitting = true,
             Action::Quit | Action::Back => window.remove_window(),
         }
     }
@@ -886,6 +911,20 @@ impl WallWindow {
         self.applying_from = self.preview.as_ref().map(|open| open.generation);
         let monitors = self.monitors.iter().map(|monitor| monitor.name.clone()).collect();
         self.give(Job::Apply { picked, fit, monitors });
+    }
+
+    /// What was done is said until the cursor moves on, when the picture under
+    /// it is of more use; a problem stays until `Esc`.
+    fn forget_note(&mut self) {
+        self.message.take_if(|message| matches!(message, Message::Note(_)));
+    }
+
+    /// What a tile's badge says, and the status line with it.
+    fn label_of(&self, tile: &Tile) -> Option<Label> {
+        if self.mark.as_ref().is_some_and(|mark| mark.key == tile.key) {
+            return Some(Label::LeftHalf);
+        }
+        tile.showing.then_some(Label::OnScreen)
     }
 
     /// `dd`: moves the picture to the Trash. It leaves the grid at once, so a
@@ -1078,7 +1117,7 @@ impl WallWindow {
     // ── Drawing ──────────────────────────────────────────────────────────
 
     fn header(&self) -> Div {
-        let tab = |name: &'static str, which: Tab| {
+        let tab = |which: Tab| {
             let active = self.tab == which && self.preview.is_none();
             div()
                 .flex_none()
@@ -1088,7 +1127,7 @@ impl WallWindow {
                 .text_size(px(13.5))
                 .when(active, |pill| pill.bg(rgb(SELECTED.get())).text_color(rgb(TEXT.get())))
                 .when(!active, |pill| pill.text_color(rgb(MUTED.get())))
-                .child(name)
+                .child(which.name())
         };
         let mut chips =
             div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap(px(6.0)).overflow_hidden();
@@ -1100,16 +1139,6 @@ impl WallWindow {
                 chips = chips.child(chip(format!("{width} × {height}"), MUTED.get()));
             }
         } else if self.tab == Tab::Wallhaven {
-            if !self.search.words.is_empty() {
-                chips = chips.child(chip(format!("“{}”", self.search.words), TEXT.get()));
-            }
-            chips = chips.child(chip(self.search.category_names(), ACCENT.get()));
-            let arrow = match (self.search.sorting, self.search.order) {
-                (Sorting::Random, _) => "",
-                (_, Order::Desc) => " ↓",
-                (_, Order::Asc) => " ↑",
-            };
-            chips = chips.child(chip(format!("{}{arrow}", self.search.sorting.name()), ACCENT.get()));
             if !self.search.ratio.is_empty() {
                 chips = chips.child(chip(self.search.ratio.replace('x', ":"), MUTED.get()));
             }
@@ -1121,10 +1150,7 @@ impl WallWindow {
                 .collect();
             chips =
                 chips.child(chip(if purity.is_empty() { "SFW".to_owned() } else { purity.join(" + ") }, MUTED.get()));
-        } else if self.tab == Tab::Pairs {
-            chips =
-                chips.child(chip(self.pairs_folder.clone().unwrap_or_else(|| "All folders".to_owned()), ACCENT.get()));
-        } else {
+        } else if self.tab == Tab::Local {
             chips = chips.child(
                 div()
                     .min_w_0()
@@ -1133,10 +1159,6 @@ impl WallWindow {
                     .text_color(rgb(MUTED.get()))
                     .child(shown_path(&self.folder)),
             );
-            if !local::folders(&self.listed).is_empty() {
-                let shown = self.shown_folder.clone().unwrap_or_else(|| "All folders".to_owned());
-                chips = chips.child(chip(shown, ACCENT.get()));
-            }
         }
         if let Some(monitor) = self.monitors.first() {
             chips = chips.child(chip(format!("{} {}×{}", monitor.name, monitor.width, monitor.height), MUTED.get()));
@@ -1151,9 +1173,9 @@ impl WallWindow {
             .px(px(grid::MARGIN))
             .border_b_1()
             .border_color(rgb(EDGE.get()))
-            .child(tab("Local", Tab::Local))
-            .child(tab("Wallhaven", Tab::Wallhaven))
-            .children(self.wide().map(|_| tab("Pairs", Tab::Pairs)))
+            .child(tab(Tab::Local))
+            .child(tab(Tab::Wallhaven))
+            .children(self.wide().map(|_| tab(Tab::Pairs)))
             .child(div().w(px(14.0)))
             .child(chips)
     }
@@ -1237,18 +1259,14 @@ impl WallWindow {
                     .flex_none()
                     .px(px(5.0))
                     .rounded(px(4.0))
-                    .bg(faded(PROBLEM.get(), 0.25))
-                    .text_color(rgb(PROBLEM.get()))
+                    .bg(faded(status::purity_colour(mark), 0.25))
+                    .text_color(rgb(status::purity_colour(mark)))
                     .child(mark.clone()),
             );
         }
         let mut frame =
             div().relative().w(px(width)).h(px(height)).rounded(px(TILE_RADIUS - 2.0)).overflow_hidden().child(picture);
-        let badge = match &self.mark {
-            Some(mark) if mark.key == tile.key => Some("left half"),
-            _ => tile.showing.then_some("on screen"),
-        };
-        if let Some(badge) = badge {
+        if let Some(badge) = self.label_of(tile) {
             frame = frame.child(
                 div()
                     .absolute()
@@ -1259,8 +1277,8 @@ impl WallWindow {
                     .rounded(px(6.0))
                     .bg(faded(BACKGROUND.get(), 0.85))
                     .text_size(px(11.0))
-                    .text_color(rgb(ACCENT.get()))
-                    .child(badge),
+                    .text_color(rgb(badge.colour()))
+                    .child(badge.words()),
             );
         }
         let body = div()
@@ -1275,6 +1293,7 @@ impl WallWindow {
             .child(frame)
             .child(label)
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                this.forget_note();
                 this.set_cursor(index);
                 cx.notify();
             }));
@@ -1306,7 +1325,11 @@ impl WallWindow {
                     _ if matches!(open.picked, Picked::Pair(_)) => "Joining…".to_owned(),
                     _ => "Opening…".to_owned(),
                 };
-                let share = self.progress.as_ref().map_or(0.0, |(_, share)| *share);
+                let share = self
+                    .progress
+                    .as_ref()
+                    .filter(|(id, _)| open.picked.wallhavens().iter().any(|wallpaper| wallpaper.id == *id))
+                    .map_or(0.0, |(_, share)| *share);
                 return div()
                     .size_full()
                     .flex()
@@ -1384,75 +1407,157 @@ impl WallWindow {
         view.into_any_element()
     }
 
-    fn status(&self, count: usize) -> (String, u32, bool, String) {
-        let right = match &self.preview {
-            Some(open) => format!("{} / {}", open.index + 1, self.tile_count(open.tab)),
-            None if count > 0 => format!("{} / {count}", self.cursor() + 1),
-            None => String::new(),
+    fn status(&self, count: usize) -> StatusLine {
+        StatusLine {
+            tab: self.tab.name(),
+            blocks: self.status_blocks(),
+            left: self.status_left(),
+            right: self.status_right(count),
+        }
+    }
+
+    /// What the tab is narrowed to and how it is sorted, or what the preview
+    /// would do with the picture.
+    fn status_blocks(&self) -> Vec<Span> {
+        if let Some(open) = &self.preview {
+            return vec![match &open.picked {
+                Picked::Pair(_) => ("Joined".to_owned(), status::purple()),
+                _ if open.fit => ("Crop".to_owned(), status::yellow()),
+                _ => ("Whole".to_owned(), status::cyan()),
+            }];
+        }
+        let folder = |shown: &Option<String>| match shown {
+            Some(shown) => (shown.clone(), status::cyan()),
+            None => ("All folders".to_owned(), TEXT.get()),
         };
-        let right = match (self.tab, &self.page, self.preview.is_none()) {
-            (Tab::Wallhaven, Some(Ok(page)), true) => format!("{right}   page {} of {}", self.search.page, page.pages),
-            _ => right,
-        };
-        let right = if self.searching { format!("{right}  searching…") } else { right };
+        match self.tab {
+            Tab::Local if local::folders(&self.listed).is_empty() => Vec::new(),
+            Tab::Local => vec![folder(&self.shown_folder)],
+            Tab::Pairs => vec![folder(&self.pairs_folder)],
+            Tab::Wallhaven => {
+                let arrow = match (self.search.sorting, self.search.order) {
+                    (Sorting::Random, _) => "",
+                    (_, Order::Desc) => " ↓",
+                    (_, Order::Asc) => " ↑",
+                };
+                vec![
+                    (self.search.category_names(), status::categories_colour(self.search.categories)),
+                    (format!("{}{arrow}", self.search.sorting.name()), TEXT.get()),
+                ]
+            }
+        }
+    }
+
+    fn status_right(&self, count: usize) -> Vec<Span> {
+        let mut right = Vec::new();
+        if self.tab == Tab::Wallhaven && !self.search.words.is_empty() && self.line.is_none() {
+            right.push((format!("“{}”", self.search.words), ACCENT.get()));
+        }
+        if self.searching {
+            right.push(("searching…".to_owned(), ACCENT.get()));
+        }
+        let waiting = self.keys.waiting();
+        if !waiting.is_empty() {
+            right.push((waiting, TEXT.get()));
+        }
+        if let Some(open) = &self.preview {
+            right.push((format!("{} / {}", open.index + 1, self.tile_count(open.tab)), TEXT.get()));
+            return right;
+        }
+        if let (Tab::Wallhaven, Some(Ok(page))) = (self.tab, &self.page) {
+            right.push((format!("page {} of {}", self.search.page, page.pages), MUTED.get()));
+        }
+        if count > 0 {
+            right.push((format!("{} / {count}", self.cursor() + 1), TEXT.get()));
+        }
+        right
+    }
+
+    fn status_left(&self) -> Left {
         if let Some(line) = &self.line {
             let asked = match line.kind {
                 LineKind::Search => "Search Wallhaven",
                 LineKind::Page => &format!("Go to page (1 to {})", self.pages()),
             };
-            return (format!("{asked}: {}", line.text), TEXT.get(), true, right);
+            return Left::Typed(format!("{asked}: {}", line.text));
         }
+        let then = if self.quitting { ", then closing: q again closes now" } else { "" };
         if let Some(name) = &self.applying {
             let share = match &self.progress {
                 Some((_, share)) if *share < 1.0 => format!(" {:.0}%", share * 100.0),
                 _ => String::new(),
             };
-            let then = if self.quitting { ", then closing: q again closes now" } else { "" };
-            return (format!("Setting {name}…{share}{then}"), ACCENT.get(), false, right);
+            return Left::Said(format!("Setting {name}…{share}{then}"), ACCENT.get());
         }
-        if let Some(message) = &self.message {
-            return match message {
-                Message::Note(text) => (text.clone(), TEXT.get(), false, right),
-                Message::Problem(text) => (text.clone(), PROBLEM.get(), false, right),
-            };
+        match &self.message {
+            Some(Message::Note(text)) => return Left::Said(text.clone(), status::green()),
+            Some(Message::Problem(text)) => return Left::Said(text.clone(), PROBLEM.get()),
+            None => {}
         }
         if let Some(open) = &self.preview {
-            let left = match (open.fit, self.monitors.first()) {
-                (_, Some(monitor)) if matches!(open.picked, Picked::Pair(_)) => {
-                    format!("Joined for {}: Enter saves it in {} and sets it there", monitor.name, self.joined_folder())
-                }
-                (true, Some(monitor)) => format!("Fit to {}: Enter crops and sets it there", monitor.name),
-                (true, None) => "No monitor from Hyprland to fit to".to_owned(),
-                (false, _) if matches!(open.picked, Picked::Wallhaven(_)) => {
-                    "The original: Enter saves it and sets it on every monitor, f crops it".to_owned()
-                }
-                (false, _) => "The whole picture, on every monitor".to_owned(),
-            };
-            return (left, MUTED.get(), false, right);
+            return Left::About(self.about_preview(open));
         }
         if let Some(mark) = self.mark.as_ref().filter(|_| self.tab != Tab::Pairs) {
-            let left = format!("Left half: {}. Pick the right one{}", name_of(&mark.picked), self.keys.waiting());
-            return (left, ACCENT.get(), false, right);
+            return Left::About(vec![
+                (name_of(&mark.picked), TEXT.get()),
+                (Label::LeftHalf.words().to_owned(), Label::LeftHalf.colour()),
+                ("now pick the right one".to_owned(), MUTED.get()),
+            ]);
         }
-        let left = match self.tab {
-            Tab::Pairs if self.finding_pairs => "Comparing the pictures…".to_owned(),
-            Tab::Pairs => format!("{count} pairs whose edges and colours match, the best first"),
-            Tab::Local => match &self.local {
-                Some(Ok(pictures)) => {
-                    let folder =
-                        self.shown_folder.as_ref().map_or(self.folder.clone(), |shown| self.folder.join(shown));
-                    format!("{} pictures in {}", pictures.len(), shown_path(&folder))
-                }
-                Some(Err(problem)) => problem.clone(),
-                None => "Reading the folder…".to_owned(),
-            },
-            Tab::Wallhaven => match &self.page {
-                Some(Err(problem)) => return (problem.clone(), PROBLEM.get(), false, right),
-                _ if self.search.words.is_empty() => format!("Wallhaven: {}", self.search.sorting.name()),
-                _ => format!("Wallhaven: “{}”", self.search.words),
-            },
+        match (self.tab, &self.local, &self.page) {
+            (Tab::Local, Some(Err(problem)), _) | (Tab::Wallhaven, _, Some(Err(problem))) => {
+                Left::Said(problem.clone(), PROBLEM.get())
+            }
+            _ => Left::About(self.about_selected()),
+        }
+    }
+
+    fn about_preview(&self, open: &Preview) -> Vec<Span> {
+        let does = match (open.fit, self.monitors.first()) {
+            (_, Some(monitor)) if matches!(open.picked, Picked::Pair(_)) => {
+                format!("For {}: Enter saves it in {} and sets it there", monitor.name, self.joined_folder())
+            }
+            (true, Some(monitor)) => format!("Fit to {}: Enter crops and sets it there", monitor.name),
+            (true, None) => "No monitor from Hyprland to fit to".to_owned(),
+            (false, _) if matches!(open.picked, Picked::Wallhaven(_)) => {
+                "The original: Enter saves it and sets it on every monitor, f crops it".to_owned()
+            }
+            (false, _) => "The whole picture, on every monitor".to_owned(),
         };
-        (format!("{left}{}", self.keys.waiting()), MUTED.get(), false, right)
+        let label = self.tile_at(open.tab, open.index).filter(|tile| tile.picked == open.picked);
+        let label = label.and_then(|tile| self.label_of(&tile));
+        let label = label.map(|label| (label.words().to_owned(), label.colour()));
+        [(does, MUTED.get())].into_iter().chain(label).collect()
+    }
+
+    /// The picture under the cursor: its name, its label, then what is known of it.
+    fn about_selected(&self) -> Vec<Span> {
+        let Some(tile) = self.tile_at(self.tab, self.cursor()) else { return Vec::new() };
+        let mut spans = vec![(tile.name.clone(), TEXT.get())];
+        spans.extend(self.label_of(&tile).map(|label| (label.words().to_owned(), label.colour())));
+        spans.extend(tile.mark.as_ref().map(|mark| (mark.clone(), status::purity_colour(mark))));
+        let bytes = match &tile.picked {
+            Picked::File(_) => {
+                let picture = self.local.iter().flatten().flatten().nth(self.cursor());
+                if let Some(picture) = picture.filter(|one| self.shown_folder.is_none() && !one.folder.is_empty()) {
+                    spans.push((picture.folder.clone(), status::cyan()));
+                }
+                picture.map_or(0, |picture| picture.bytes)
+            }
+            Picked::Wallhaven(wallpaper) => {
+                spans.push((tile.detail.clone(), MUTED.get()));
+                wallpaper.file_size
+            }
+            Picked::Pair(_) => {
+                spans.push(("edges and colours match, the best first".to_owned(), MUTED.get()));
+                0
+            }
+        };
+        if bytes > 0 {
+            spans.push((format!("{:.1} MB", bytes as f64 / 1e6), MUTED.get()));
+        }
+        spans.retain(|(words, _)| !words.is_empty());
+        spans
     }
 
     fn hints(&self, count: usize) -> Hints {
@@ -1544,10 +1649,7 @@ impl Render for WallWindow {
             .text_color(rgb(TEXT.get()))
             .child(self.header())
             .child(div().flex_1().min_h_0().child(view))
-            .child(status_line({
-                let (left, colour, typing, right) = status;
-                Status { left, colour, typing, right }
-            }))
+            .child(status::draw(status, width))
             .child(hint_row(&hints, window))
     }
 }
