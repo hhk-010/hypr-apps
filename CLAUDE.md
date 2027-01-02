@@ -433,7 +433,12 @@ palette; `dialog.rs` is the file dialog and crash message; `run` opens the windo
 at the top of its frame, which reads the file Noctalia fills in for rLauncher (`~/.config/rLauncher/system-colours.toml`)
 when its date changed, and falls back to Tokyo Night without it. So a colour is asked for each time, `TEXT.get()`, never
 kept; colours that mean something (rProjects' states) are `palette::Fixed`, the same under every palette but darker on a
-light one. The `egui` feature (the window, the painting, the
+light one. The font follows the desktop too: `font.rs` asks fontconfig for `sans-serif` (the dotfiles' `desktop-look ui-font`),
+again once `~/.config/fontconfig` changes, since egui brings its own font and GPUI picks from a list of its own. The egui
+apps call `font::follow_text` beside `palette::refresh` (rLauncher `theme::follow_fonts`, when its window opens: semibold and
+`monospace` too); a GPUI window sets `viewer::gpui::font_family()` on its outermost element, and measures text in
+`viewer::gpui::text_style`, as `window.text_style()` is still GPUI's own font while a window is being built. One file may
+hold every weight, so a font is a file and an index. The `egui` feature (the window, the painting, the
 egui key events) and `file-dialog` (rfd) are on by default; the GPUI apps turn both off and keep the key reader, the
 typed line, `bars::fitting`, the palette and the crash message, and turn on `gpui`, which gives them
 `viewer::gpui`: `input_of` (GPUI's `Keystroke`s into keys, typed text and paste), `TypedLine::take_input`

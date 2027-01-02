@@ -731,6 +731,7 @@ impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         viewer::palette::refresh();
         let ctx = ui.ctx().clone();
+        viewer::font::follow_text(&ctx);
         self.take_replies(&ctx);
         self.take_new_file(&ctx);
         let areas = Areas::of(ctx.content_rect());

@@ -1,12 +1,10 @@
 //! Colours, sizes and fonts of the window.
 
-use std::fs;
-use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use eframe::egui::style::ScrollAnimation;
-use eframe::egui::{self, Color32, FontData, FontFamily, FontId};
-use eframe::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+use eframe::egui::{self, Color32, FontFamily, FontId};
+use viewer::font;
 
 use crate::config::{Colours, Rgb};
 use crate::system_theme;
@@ -31,15 +29,12 @@ const DIVIDER_STRENGTH: f32 = 0.55;
 /// Short enough that fast typing never runs ahead of it.
 const ANIMATION_SECONDS: f32 = 0.1;
 
-/// The system font, so text looks like the rest of the desktop, and its
-/// semibold weight, for the few things that should stand out: the
-/// calculator's result, the active view's name and the key caps. These are
-/// fontconfig patterns for the font the desktop uses.
-const UI_FONT: &str = "sans-serif";
+/// The desktop font's semibold weight, for the few things that should stand
+/// out: the calculator's result, the active view's name and the key caps.
 const STRONG_FONT: &str = "sans-serif:weight=semibold";
 const STRONG_FAMILY: &str = "strong";
-/// Set once the semibold font is loaded; until then strong text is regular.
-static STRONG_FONT_LOADED: OnceLock<()> = OnceLock::new();
+/// Set once egui has the strong family; until then strong text is regular.
+static STRONG_FAMILY_GIVEN: OnceLock<()> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
@@ -137,40 +132,30 @@ pub fn set_animations(ctx: &egui::Context, on: bool) {
     });
 }
 
-/// Puts the system's UI font first, and its semibold weight in a family of
-/// its own. egui's built-in fonts stay as the fallback when a file is
-/// missing.
-pub fn install_fonts(ctx: &egui::Context) {
-    install_font(ctx, UI_FONT, FontFamily::Proportional);
-    if install_font(ctx, STRONG_FONT, FontFamily::Name(STRONG_FAMILY.into())) {
-        let _ = STRONG_FONT_LOADED.set(());
+/// Gives egui the desktop's fonts, and again once fontconfig's settings
+/// change. egui's built-in fonts stay as the fallback.
+pub fn follow_fonts(ctx: &egui::Context) {
+    let strong = FontFamily::Name(STRONG_FAMILY.into());
+    let given = font::follow(
+        ctx,
+        &[
+            font::Use { family: FontFamily::Proportional, pattern: font::TEXT, weight: 400.0 },
+            font::Use { family: strong, pattern: STRONG_FONT, weight: 600.0 },
+            font::Use { family: FontFamily::Monospace, pattern: font::CODE, weight: 400.0 },
+        ],
+    );
+    if given {
+        let _ = STRONG_FAMILY_GIVEN.set(());
     }
-}
-
-/// True when the font file was found and handed to egui.
-fn install_font(ctx: &egui::Context, font: &str, family: FontFamily) -> bool {
-    let Some(bytes) = font_file(font).and_then(|file| fs::read(file).ok()) else {
-        return false;
-    };
-    let first_choice = InsertFontFamily { family, priority: FontPriority::Highest };
-    ctx.add_font(FontInsert::new(font, FontData::from_owned(bytes), vec![first_choice]));
-    true
 }
 
 /// A family egui has not been given cannot be drawn with, so strong text
-/// falls back to the regular family until its font is loaded.
+/// falls back to the regular family until it has been.
 fn strong_family() -> FontFamily {
-    match STRONG_FONT_LOADED.get() {
+    match STRONG_FAMILY_GIVEN.get() {
         Some(()) => FontFamily::Name(STRONG_FAMILY.into()),
         None => FontFamily::Proportional,
     }
-}
-
-/// The file fontconfig picks for `pattern`, as every other program gets it.
-fn font_file(pattern: &str) -> Option<PathBuf> {
-    let output = std::process::Command::new("fc-match").args(["--format=%{file}", pattern]).output().ok()?;
-    let file = String::from_utf8(output.stdout).ok()?;
-    Some(PathBuf::from(file.trim())).filter(|file| output.status.success() && file.is_file())
 }
 
 #[cfg(test)]
@@ -189,18 +174,9 @@ mod tests {
     }
 
     #[test]
-    fn fontconfig_names_a_font_file_when_it_is_installed() {
-        if std::process::Command::new("fc-match").arg("--version").output().is_err() {
-            return;
-        }
-        assert!(font_file(UI_FONT).is_some());
-        assert!(font_file("sans-serif:rlauncher-no-such-property=").is_none_or(|file| file.is_file()));
-    }
-
-    #[test]
     fn strong_text_is_regular_until_its_font_is_loaded() {
         assert_eq!(Theme::key_font().family, strong_family());
-        if STRONG_FONT_LOADED.get().is_none() {
+        if STRONG_FAMILY_GIVEN.get().is_none() {
             assert_eq!(strong_family(), FontFamily::Proportional);
         }
     }

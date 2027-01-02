@@ -5739,6 +5739,7 @@ dependencies = [
  "tempfile",
  "todoist",
  "toml",
+ "viewer",
  "walkdir",
  "wayland-client",
  "wayland-protocols-wlr",

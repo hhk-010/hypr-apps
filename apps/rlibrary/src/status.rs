@@ -119,7 +119,7 @@ fn block(text: String, colour: u32, fill: u32) -> Div {
 
 /// The status line of a window `width` wide.
 pub fn draw(line: StatusLine, width: f32, window: &mut Window) -> Div {
-    let style = window.text_style();
+    let style = viewer::gpui::text_style(window);
     let wide = |text: &str| {
         let run = style.to_run(text.len());
         window.text_system().shape_line(text.to_owned().into(), px(TEXT_SIZE), &[run], None).width.as_f32()

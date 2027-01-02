@@ -28,6 +28,7 @@ the same name in lower case, as Cargo requires.
 Their windows take the desktop's colours when Noctalia is the shell and rLauncher is installed: they read
 the palette Noctalia fills in for it ([how to set that up](apps/rlauncher/README.md#hyprland)) and follow a new
 wallpaper or light mode by themselves. Otherwise they are dark blue, Tokyo Night's colours.
+Their text is in the desktop's font, the one fontconfig gives for `sans-serif`.
 
 ## Layout
 

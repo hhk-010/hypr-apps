@@ -781,6 +781,7 @@ impl Render for Library {
             .flex()
             .flex_col()
             .bg(rgb(BACKGROUND.get()))
+            .font_family(viewer::gpui::font_family())
             .text_color(rgb(TEXT.get()))
             .child(
                 div()

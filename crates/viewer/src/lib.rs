@@ -1,12 +1,14 @@
 //! What rPDF, rView and the GPUI apps share, so they look and answer keys the
 //! same way: Vim keys with counts and a typed line, the status line and the row
-//! of key hints under it, the palette, the file dialog and the crash message,
+//! of key hints under it, the palette, the desktop's font, the file dialog and the crash message,
 //! and the window. Without the `egui` feature only the parts that draw nothing
 //! are here, for the apps drawn with GPUI, which take its status line, hints
 //! and key reader from the `gpui` feature.
 
 pub mod bars;
 pub mod dialog;
+#[cfg(any(feature = "egui", feature = "gpui"))]
+pub mod font;
 #[cfg(feature = "gpui")]
 pub mod gpui;
 pub mod keys;

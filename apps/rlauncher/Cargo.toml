@@ -29,6 +29,8 @@ serde_json = "1.0.154"
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 todoist = { path = "../../crates/todoist" }
 toml = "1.2.3"
+# The desktop's font for egui; the window is rLauncher's own.
+viewer = { path = "../../crates/viewer", default-features = false, features = ["egui"] }
 walkdir = "2.5.1"
 # Icon themes are mostly SVG.
 resvg = { version = "0.51.0", default-features = false }

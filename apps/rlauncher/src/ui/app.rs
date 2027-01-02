@@ -202,7 +202,7 @@ impl RLauncherApp {
 
     /// One-time look of the window, plus the sign-in entry.
     fn style_window(&self, ctx: &egui::Context) {
-        theme::install_fonts(ctx);
+        theme::follow_fonts(ctx);
         self.theme.apply(ctx);
         theme::set_animations(ctx, self.config.window.animations);
         window::style();
@@ -252,6 +252,7 @@ impl RLauncherApp {
     fn show(&mut self, ctx: &egui::Context, mode: Mode, previous_window: isize) {
         self.reload_config_if_edited(ctx);
         self.read_system_theme();
+        theme::follow_fonts(ctx);
         self.reload_external_commands();
         self.services.rescan_if_stale(&self.config.files);
         self.window.shown = true;

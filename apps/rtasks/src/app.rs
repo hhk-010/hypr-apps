@@ -1095,7 +1095,7 @@ impl TaskWindow {
             Some(Message::Problem(problem)) => (problem.clone(), PROBLEM.get()),
             _ => ("New task:".to_owned(), MUTED.get()),
         };
-        let run = window.text_style().to_run(before.len());
+        let run = viewer::gpui::text_style(window).to_run(before.len());
         let taken = window.text_system().shape_line(before.clone().into(), px(13.5), &[run], None).width.as_f32();
         let room = window.viewport_size().width.as_f32() - 2.0 * PADDING - taken - 8.0;
         let parts = entry.reading(&self.board.names).parts;
@@ -1283,6 +1283,7 @@ impl Render for TaskWindow {
             .flex()
             .flex_col()
             .bg(rgb(BACKGROUND.get()))
+            .font_family(viewer::gpui::font_family())
             .text_color(rgb(TEXT.get()))
             .child(div().relative().flex_1().min_h_0().child(view).children(list))
             .child(line)

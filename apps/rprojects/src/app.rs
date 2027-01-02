@@ -814,6 +814,7 @@ impl Render for ProjectsWindow {
             .flex()
             .flex_col()
             .bg(rgb(BACKGROUND.get()))
+            .font_family(viewer::gpui::font_family())
             .text_color(rgb(TEXT.get()))
             .child(self.header())
             .child(div().flex_1().min_h_0().child(view))

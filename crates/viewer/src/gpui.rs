@@ -6,9 +6,12 @@
 //! included, so `input_of` sorts them into keys, text and paste first.
 
 use ::gpui::prelude::*;
-use ::gpui::{AbsoluteLength, AnyElement, Div, EdgesRefinement, Keystroke, Rgba, SharedString, Window, div, px, rgb};
+use ::gpui::{
+    AbsoluteLength, AnyElement, Div, EdgesRefinement, Keystroke, Rgba, SharedString, TextStyle, Window, div, px, rgb,
+};
 
 use crate::bars::{FOOTER_GAP, FOOTER_HEIGHT, Hint, PADDING, STATUS_HEIGHT, fitting};
+use crate::font;
 use crate::keys::{Key, LineOutcome, TypedLine};
 use crate::palette::{BAR, MUTED, TEXT};
 
@@ -121,10 +124,22 @@ pub fn status_line(status: Status) -> Div {
         .child(div().flex_none().text_color(rgb(MUTED.get())).child(status.right))
 }
 
+/// The desktop's font, for a window's outermost element, or GPUI's own choice
+/// without fontconfig.
+pub fn font_family() -> SharedString {
+    font::text_family().map_or_else(|| ".SystemUIFont".into(), SharedString::from)
+}
+
+/// The style to measure text in while a window is being built: its elements
+/// only take on the window's font once they are laid out.
+pub fn text_style(window: &Window) -> TextStyle {
+    TextStyle { font_family: font_family(), ..window.text_style() }
+}
+
 /// The key hints, each key bright and what it does dimmer, as many as fit.
 pub fn hint_row(hints: &[Hint], window: &mut Window) -> Div {
     let size = px(12.0);
-    let style = window.text_style();
+    let style = text_style(window);
     let width = |text: &'static str| {
         window.text_system().shape_line(text.into(), size, &[style.to_run(text.len())], None).width.as_f32()
     };

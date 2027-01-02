@@ -50,7 +50,7 @@ pub fn typed_line(
 ) -> Div {
     let shown = |text: &str| SharedString::from(text.replace('\n', "↵"));
     let before = shown(&text[..cursor]);
-    let style = window.text_style();
+    let style = viewer::gpui::text_style(window);
     let run = style.to_run(before.len());
     let width = window.text_system().shape_line(before, px(size), &[run], None).width.as_f32();
     let past = (width + 12.0 - room).max(0.0);

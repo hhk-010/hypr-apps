@@ -577,6 +577,7 @@ impl Render for ServerWindow {
             .flex()
             .flex_col()
             .bg(rgb(BACKGROUND.get()))
+            .font_family(viewer::gpui::font_family())
             .text_color(rgb(TEXT.get()))
             .child(div().flex_1().min_h_0().child(view))
             .child(status_line(Status { left, colour, typing, right }))
