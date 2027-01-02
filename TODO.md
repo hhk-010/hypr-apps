@@ -4,31 +4,6 @@ Ideas and planned work. Tick a task when it lands; delete it once it has been ti
 the history.
 `/work-through-todo` works through it from the top, one item at a time.
 
-## rDictate on the desktop's GPU
-
-hhk is still thinking about these (2026-12-31): ask before starting.
-
-- [x] Let rDictate use the desktop's RTX 4080 with `large-v3`. whisper-rs has `cuda` and `vulkan` features, both off now,
-      so whisper.cpp runs on the CPU everywhere. With `whisper-cli` on an 11-second clip, `large-v3` on CUDA took about
-      0.3 to 0.4 s once loaded, and `base.en` on the CPU about 0.45 s.
-  - CUDA rather than Vulkan: it is already on the desktop, for jmr-quarto's `whisper-cli` (`ggml-cuda` in the dotfiles'
-    `packages/desktop.txt`). A Cargo feature of rDictate's turns on whisper-rs's `cuda`, and `install.sh` builds with it
-    on the desktop only. The laptop stays on the CPU with `base.en`.
-  - The model is already there: `~/whisper/ggml-large-v3.bin`, which jmr-quarto uses. The desktop's
-    `~/.config/rDictate/config.toml` names it in `model.file`. There is no Whisper v4, and turbo is faster, not more
-    accurate.
-  - Turn on `flash_attn` in `transcribe.rs`: whisper-rs leaves it off, `whisper-cli` has it on.
-  - `update.sh` and `install.sh --download` would put GitHub's CPU build over the desktop's own: keep them from it.
-  - Say all this in rDictate's README.
-  - Check that the GPU is used, time a short dictation, compare the medical words with `base.en`'s, and see how much
-    video memory the running copy holds (`whisper-cli` took about 3.8 GB).
-- [x] Use fewer threads on the CPU. `threads = 0` takes all 24 on the desktop, and `--transcribe` then took 1.2 to 1.5 s,
-      against about 0.65 s with 8. Set 8 in the desktop's config, or make 0 choose better, timing the laptop too.
-- [x] A glow that follows the voice along the bottom edge of the window dictated into, in the desktop's colours, instead of
-      only the "Listening…" pill. Omarchy's overlay is the model (`shell/plugins/dictation/Dictation.qml` and `effect.frag`
-      in omacom/omarchy). rDictate already has the sound, so it could draw this itself on a click-through layer surface,
-      with no Noctalia plugin.
-
 ## Later: system updates in a window
 
 `system-update` runs yay, then lists the `.pacnew` files and says whether to reboot. A window could show what will
